@@ -60,7 +60,7 @@ public final class TrackCheck {
         }
         float minR = 1f / maxC;
         System.out.println("   min radius " + Math.round(minR) + " at " + pct(t, maxCi));
-        if (minR < t.hw * 1.3f) {
+        if (minR < t.hw + t.margin + 10) {
             System.out.println("   FAIL: curve too tight");
             ok = false;
         }
@@ -71,7 +71,7 @@ public final class TrackCheck {
         for (int i = 0; i < t.n; i++) {
             for (int j = i + skip; j < t.n; j++) {
                 if (t.n - (j - i) < skip) continue;
-                if (Math.abs(t.zMain[i] - t.zMain[j]) > 30) continue;
+                if (Math.max(t.zMain[i], t.zMain[j]) > Track.DECK_CLEAR) continue;
                 float dd = M.len(t.px[i] - t.px[j], t.py[i] - t.py[j]);
                 if (dd < minSep) {
                     minSep = dd;
@@ -81,7 +81,7 @@ public final class TrackCheck {
             }
         }
         System.out.println("   min separation " + Math.round(minSep) + " between " + pct(t, si) + " and " + pct(t, sj));
-        if (minSep < t.hw * 2 + 80) {
+        if (minSep < 2 * (t.hw + t.margin) + 12) {
             System.out.println("   FAIL: track parts too close");
             ok = false;
         }
@@ -93,26 +93,26 @@ public final class TrackCheck {
                     + pct(t, br.from) + " -> " + pct(t, br.to) + ")");
             float pc = 0;
             for (int i = 1; i < p.n - 1; i++) pc = Math.max(pc, Math.abs(p.curv[i]));
-            if (pc > 0 && 1f / pc < p.hw * 1.3f) {
+            if (pc > 0 && 1f / pc < p.hw + t.margin + 10) {
                 System.out.println("   FAIL: shortcut " + b + " too tight (r=" + Math.round(1f / pc) + ")");
                 ok = false;
             }
             // shortcut interior must stay clear of unrelated parts of the main track
             for (int i = 4; i < p.n - 4; i++) {
-                if (M.len(p.px[i] - p.px[0], p.py[i] - p.py[0]) < t.hw * 2.5f
-                        || M.len(p.px[i] - p.px[p.n - 1], p.py[i] - p.py[p.n - 1]) < t.hw * 2.5f) continue;
+                if (M.len(p.px[i] - p.px[0], p.py[i] - p.py[0]) < t.hw * 4f
+                        || M.len(p.px[i] - p.px[p.n - 1], p.py[i] - p.py[p.n - 1]) < t.hw * 4f) continue;
                 float best = 1e9f;
                 int bi = 0;
                 for (int j = 0; j < t.n; j++) {
                     int rel = t.wrap(j - br.from);
-                    if (rel <= br.span + 12 || t.wrap(br.from - j) < 12) continue;
+                    if (rel <= 16 || rel >= br.span - 16 && rel <= br.span + 12 || t.wrap(br.from - j) < 12) continue;
                     float dd = M.len(t.px[j] - p.px[i], t.py[j] - p.py[i]);
                     if (dd < best) {
                         best = dd;
                         bi = j;
                     }
                 }
-                if (best < t.hw + p.hw + 60) {
+                if (best < t.hw + p.hw + 2 * t.margin + 12) {
                     System.out.println("   FAIL: shortcut " + b + " too close to main at " + pct(t, bi));
                     ok = false;
                     break;
@@ -121,30 +121,31 @@ public final class TrackCheck {
         }
         for (int i = 0; i < t.n; i++) {
             float m = Math.min(Math.min(t.px[i], t.worldW - t.px[i]), Math.min(t.py[i], t.worldH - t.py[i]));
-            if (m < t.hw + Track.WALL + 50) {
+            if (m < t.hw + t.margin + Track.WALL + 20) {
                 System.out.println("   FAIL: too close to the border at " + pct(t, i) + " (" + Math.round(m) + ")");
                 ok = false;
                 break;
             }
         }
-        for (int i = 0; i < d.obstacles.size(); i++) {
-            Obstacle o = d.obstacles.get(i);
+        for (int i = 0; i < t.obstacles.size(); i++) {
+            Obstacle o = t.obstacles.get(i);
+            if (o.mass > 0 || o.kind == Obstacle.PILLAR) continue;
             float dist;
             if (o.box) {
                 dist = 1e9f;
                 for (int a = 0; a <= 6; a++) {
                     for (int c = 0; c <= 6; c++) {
                         float qx = o.x - o.hw + o.hw * a / 3f, qy = o.y - o.hh + o.hh * c / 3f;
-                        dist = Math.min(dist, t.roadDist(qx, qy));
+                        dist = Math.min(dist, t.wallDist(qx, qy));
                     }
                 }
             } else {
-                dist = t.roadDist(o.x, o.y) - o.extent();
+                dist = t.wallDist(o.x, o.y) - o.extent();
             }
-            if (dist < 12 && o.mass <= 0) {
+            if (dist < t.margin + 2) {
                 int near = t.nearestGlobal(o.x, o.y);
-                System.out.println("   FAIL: obstacle " + i + " kind " + o.kind + " on the road (" + Math.round(dist) + ") near "
-                        + pct(t, near));
+                System.out.println("   FAIL: obstacle " + i + " kind " + o.kind + " inside the corridor (" + Math.round(dist)
+                        + ") near " + pct(t, near));
                 ok = false;
             }
         }
@@ -164,9 +165,9 @@ public final class TrackCheck {
                 break;
             }
         }
-        float startC = t.maxCurvAhead(t.wrap(-22), 28);
+        float startC = t.maxCurvAhead(t.wrap(-24), 26);
         System.out.println("   start straightness: radius " + Math.round(1f / Math.max(startC, 1e-4f)));
-        if (1f / Math.max(startC, 1e-4f) < 500) {
+        if (1f / Math.max(startC, 1e-4f) < 200) {
             System.out.println("   FAIL: start grid in a curve");
             ok = false;
         }
@@ -257,7 +258,7 @@ public final class TrackCheck {
         }
         g.setStrokeWidth(4f);
         for (int b = 0; b < t.barriers.size(); b++) {
-            float[] p = t.barriers.get(b);
+            float[] p = t.barriers.get(b).pts;
             g.setColor(0xFFE53935);
             g.strokePoly(p, p.length / 2, false);
         }

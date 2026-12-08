@@ -145,7 +145,7 @@ public final class PropPainter {
                 crate(g, o);
                 break;
             case Obstacle.REEDS:
-                reeds(g, x, y, r, h, v);
+                reeds(g, x, y, r, h, v, time);
                 break;
             case Obstacle.BARRICADE:
                 barricade(g, o);
@@ -384,14 +384,16 @@ public final class PropPainter {
         branch(g, x2, y, z + dz, w * 0.62f, a + 0.5f, len * 0.7f, depth - 1);
     }
 
-    private static void reeds(Gfx g, float x, float y, float r, float h, int v) {
+    private static void reeds(Gfx g, float x, float y, float r, float h, int v, float time) {
+        // a gust running through the stalks
+        float gust = M.sin(time * 1.7f + x * 0.013f + y * 0.007f) + 0.4f * M.sin(time * 3.9f + v);
         g.setStrokeWidth(2f);
         for (int i = 0; i < 14; i++) {
             float a = i * 2.39996f;
             float d = r * M.sqrt((i + 0.5f) / 14f);
             float px = x + M.cos(a) * d, py = y + M.sin(a) * d * 0.8f;
             float hh = h * (0.65f + 0.35f * ((i * 7 + v) % 5) / 4f);
-            float bend = ((i * 13) % 7 - 3) * 2.5f;
+            float bend = ((i * 13) % 7 - 3) * 2.5f + gust * (2.5f + (i % 4)) * (hh / h);
             g.setColor(i % 3 == 0 ? 0xFF7C9A3C : (i % 3 == 1 ? 0xFF5E7E2C : 0xFF8FA84A));
             g.line(px, G3.vy(py, 0), px + bend, G3.vy(py, hh));
             if (i % 3 == 0) {

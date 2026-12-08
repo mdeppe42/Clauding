@@ -15,6 +15,13 @@ public final class Theme {
     public static final int BARRIER_EDGING = 3;
     public static final int BARRIER_CURB = 4;
     public static final int BARRIER_IRON = 5;
+    public static final int BARRIER_LOGS = 6;
+    public static final int BARRIER_TIRES = 7;
+    public static final int BARRIER_TUBE = 8;
+    public static final int BARRIER_BRICK = 9;
+    public static final int BARRIER_JERSEY = 10;
+    public static final int BARRIER_PLANKS = 11;
+    public static final int BARRIER_HEDGE = 12;
 
     public final int theme;
     // ground
@@ -63,7 +70,7 @@ public final class Theme {
                 r1 = 0xFF9C8058;
                 r2 = 0xFFB8996A;
                 rEdge = 0xFF6E5A3A;
-                barrier = BARRIER_STONES;
+                barrier = BARRIER_LOGS;
                 border1 = 0xFF2E4F1A;
                 border2 = 0xFF3C6522;
                 tracksOffroad = true;
@@ -119,7 +126,7 @@ public final class Theme {
                 r2 = 0xFFD3CCBC;
                 rEdge = 0xFF8C8576;
                 edgeSoft = 2.5f;
-                barrier = BARRIER_EDGING;
+                barrier = BARRIER_BRICK;
                 border1 = 0xFF8D6E4F;
                 border2 = 0xFFB08B62;
                 shallow = 0xFF7FC8E0;
@@ -158,7 +165,7 @@ public final class Theme {
                 rEdge = 0xFF2E2A26;
                 edgeSoft = 3f;
                 night = true;
-                barrier = BARRIER_IRON;
+                barrier = BARRIER_STONES;
                 border1 = 0xFF4E4A48;
                 border2 = 0xFF6E6A66;
                 shallow = 0xFF3E4F55;

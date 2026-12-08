@@ -442,7 +442,74 @@ public final class GroundPainter {
             if (d.x + ext < l || d.x - ext > r || d.y + ext < top || d.y - ext > b) continue;
             decor(g, d);
         }
+        tireMarks(g, l, top, r, b);
         startLine(g);
+    }
+
+    // ------------------------------------------------------------------ tyre marks
+
+    /** Tyre mark strokes: point count, then x, y pairs; with bounding boxes for culling. */
+    private float[][] marks;
+    private float[] markBox;
+
+    private void buildMarks() {
+        java.util.Random r = new java.util.Random(t.def.name.hashCode());
+        java.util.ArrayList<float[]> out = new java.util.ArrayList<float[]>();
+        int n = t.n;
+        float hw = t.hw;
+        int strokes = Math.round(t.length / 38f);
+        for (int k = 0; k < strokes; k++) {
+            int i0 = r.nextInt(n);
+            // more marks in the corners, where cars slide
+            float c = Math.abs(t.curv[i0]) * 90f;
+            if (r.nextFloat() > 0.35f + c) continue;
+            if (t.zMain[i0] > 0.5f || t.tunnelAt(i0) >= 0) continue;
+            int len = 6 + r.nextInt(18);
+            float lat0 = (r.nextFloat() * 2 - 1) * hw * 0.62f, lat1 = (r.nextFloat() * 2 - 1) * hw * 0.62f;
+            // drift outwards in the curve
+            float bow = -M.sign(t.curv[i0]) * Math.min(hw * 0.5f, c * hw * 1.6f) * r.nextFloat();
+            float track = 17f + r.nextFloat() * 5f;
+            for (int wheel = -1; wheel <= 1; wheel += 2) {
+                float[] pts = new float[len * 2];
+                for (int q = 0; q < len; q++) {
+                    int i = t.wrap(i0 + q);
+                    float u = q / (float) (len - 1);
+                    float lat = lat0 + (lat1 - lat0) * u * u * (3 - 2 * u) + bow * M.sin(u * M.PI) + wheel * track * 0.5f;
+                    lat = M.clamp(lat, -hw + 6, hw - 6);
+                    pts[q * 2] = t.offX(i, lat);
+                    pts[q * 2 + 1] = t.offY(i, lat);
+                }
+                out.add(pts);
+            }
+        }
+        marks = out.toArray(new float[0][]);
+        markBox = new float[marks.length * 4];
+        for (int m = 0; m < marks.length; m++) {
+            float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+            float[] p = marks[m];
+            for (int q = 0; q < p.length; q += 2) {
+                x0 = Math.min(x0, p[q]);
+                x1 = Math.max(x1, p[q]);
+                y0 = Math.min(y0, p[q + 1]);
+                y1 = Math.max(y1, p[q + 1]);
+            }
+            markBox[m * 4] = x0;
+            markBox[m * 4 + 1] = y0;
+            markBox[m * 4 + 2] = x1;
+            markBox[m * 4 + 3] = y1;
+        }
+    }
+
+    private void tireMarks(Gfx g, float l, float top, float r, float b) {
+        if (marks == null) buildMarks();
+        int a = (th.skidRoad >>> 24) & 255;
+        int col = (th.skidRoad & 0xFFFFFF) | ((a * 3 / 5) << 24);
+        g.setColor(col);
+        for (int m = 0; m < marks.length; m++) {
+            if (markBox[m * 4 + 2] < l || markBox[m * 4] > r || markBox[m * 4 + 3] < top || markBox[m * 4 + 1] > b) continue;
+            g.setStrokeWidth(2.6f + (m % 3) * 0.9f);
+            g.strokePoly(marks[m], marks[m].length / 2, false);
+        }
     }
 
     private void startLine(Gfx g) {

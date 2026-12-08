@@ -6,6 +6,13 @@ Vier kleine RC-Flitzer rasen über sechs Strecken – am Seerosenteich, quer üb
 Mit Sprungschanzen, Brücken, Tunneln, Abkürzungen, Schlamm, Sand, Wasser und Glibber sowie
 Tieren und beweglichen Hindernissen, die einem in die Quere kommen.
 
+Die Strecken sind eng gewundene Serpentinenkurse auf kleinem Raum: Jede Fahrbahn ist durchgehend
+eingefasst (Holzpalisaden, Strohballen, Reifenstapel, Betonbaken, Mauern, Hecken, Eisenzaun …), und
+zwischen den Kurven stehen dicht an dicht Bäume, Büsche, Kisten, Fässer und andere Deko.
+Wasser glitzert und kräuselt sich, Schilf wiegt sich im Wind, Fahnen wehen, Warnlampen blinken,
+Wolkenschatten ziehen über die Strecke, nachts wabert Nebel; alle Elemente werfen Schatten, und auf
+dem Boden liegen Reifenspuren.
+
 Alles (Grafik, Sound, Strecken) wird im Code erzeugt: Boden, Wasser, Schatten, 3D-Autos und
 Requisiten werden beim Laden einer Strecke berechnet und als Bildkacheln vorbereitet. Es gibt keine
 Bilddateien außer dem App-Icon und keine Bibliotheken.
@@ -29,18 +36,18 @@ Bilddateien außer dem App-Icon und keine Bibliotheken.
 | Pause | ❚❚ oben rechts oder Zurück-Taste | Esc / P / Start |
 
 * **6 Strecken** (eigene Entwürfe):
-  * **Seerosenteich** – Holzsteg über den Teicharm, Bach mit Sprungschanze, Abkürzung durch die Schilf-Furt,
+  * **Seerosenteich** – Holzsteg über den Teich, Bach mit Sprungschanze, Abkürzung durch die Schilf-Furt,
     Frösche hüpfen über die Strecke, Enten auf dem Teich
-  * **Baustelle** – Achterkurs mit Rampenbrücke über die Kreuzung, Betonrohr-Tunnel, Sand-Abkürzung,
-    Abrissbirnen, Walze, Hütchen und Fässer zum Umfahren (oder Umschubsen)
-  * **Bauernhof** – Wasserfurten, Durchfahrt durch die Scheune, Bodenwellen, Schlamm-Abkürzung über die Weide,
+  * **Baustelle** – Achterkurs mit Rampenbrücke über die Kreuzung, Betonrohr-Tunnel, Sprungschanze,
+    Abrissbirnen, Walze, Hütchen und Fässer, Baustellenbaken mit Warnlampen
+  * **Bauernhof** – Bach-Furt, Durchfahrt durch die Scheune, Bodenwellen, Schlamm-Abkürzung über die Weide,
     Reifenschaukeln, Maulwürfe, die Autos hochwerfen, und Hühner
-  * **Hinterhof** – Tunnel unter dem Gartentisch, Sandkasten-Abkürzung, Rampe am Gartenschlauch,
-    Hund an der Hundehütte (Achtung, er schnappt!), Katzen, Gartenzwerge
+  * **Hinterhof** – Tunnel unter dem Gartentisch, Sandkasten-Abkürzung, Sprungschanze,
+    Hund an der Hundehütte (Achtung, er schnappt!), Katzen, Planschbecken
   * **Minigolf** – Kunstrasenbahn durch die Windmühle (die Flügel drehen sich), Brücke über den Teich,
-    Abkürzung durch den Bunker, rollende Golfbälle
+    Abkürzung durch den Bunker, Schanze über das Wasserhindernis, rollende Golfbälle
   * **Geisterfriedhof** – nachts mit Laternenlicht und Nebel: Gruft-Tunnel, Sensenpendel, Fallgruben,
-    Hände aus dem Boden, Geister, Fledermäuse und eine Glibber-Abkürzung
+    Hände aus dem Boden, Geister, Fledermäuse und Glibber-Pfützen
 * **3 Autos:** *Blitz* (schnell, rutschig), *Buggy* (beschleunigt stark, fährt gut im Gelände),
   *Brummi* (schwer, griffig, schiebt andere weg) – jeweils in 8 Farben
 * **3 computergesteuerte Gegner**, Schwierigkeit Leicht / Mittel / Schwer, 2, 3 oder 5 Runden
@@ -95,12 +102,13 @@ app/src/main/java/de/rccars/flitzer/
   core/Proj, G3, Noise                                             Schrägprojektion, 3D-Grundformen, Rauschen
   core/GroundPainter                                               Boden pro Pixel (Gras, Erde, Wasser, Schlamm …)
   core/PropPainter, CarRenderer, CritterPainter, StructurePainter  Requisiten, 3D-Autos, Tiere, Brücken/Tunnel
+  core/WallPainter, Ambient                                        Streckenbegrenzungen, Animationen (Wasser, Lampen, Wolken, Nebel)
   core/Scenery, TrackTiles, WorldRenderer                          Tiefensortierung, Bildkacheln, Bildaufbau
   core/Particles, SkidMarks, Synth, Sfx                            Effekte, Reifenspuren, Sound-Synthese
 desktop/src/de/rccars/flitzer/desktop/                             Desktop-Fenster, Tests, Screenshots, Icons
 ```
 
-Eine neue Strecke ist eine Liste von Kontrollpunkten in `TrackDefs` (geschlossener Catmull-Rom-Spline)
+Eine neue Strecke wird in `TrackDefs` aus Kreisen und ihren Tangenten gelegt (`belt(...)`, daraus ein geschlossener Spline)
 plus Brücken, Tunnel, Rampen, Abkürzungen, Zonen (Wasser, Schlamm, Sand, Eis), Tiere, Hindernisse und Deko.
 `./build.sh test` meldet zu enge Kurven, zu nahe Streckenteile oder Hindernisse auf der Fahrbahn und legt
 Plan- und Vorschaubilder unter `build/preview` ab.

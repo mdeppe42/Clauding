@@ -26,7 +26,10 @@ public final class TrackDef {
     /** Off-road behaviour: top speed multiplier, grip multiplier, extra drag. */
     public float offroadSpeed = 0.62f, offroadGrip = 0.85f, offroadDrag = 0.9f;
     public float roadGrip = 1f;
-    public boolean autoBarriers = true;
+    /** Free strip between the road edge and the face of the walls that line every road. */
+    public float wallMargin = 8f;
+    /** Wall style of the shortcuts (-1: theme default). */
+    public int branchWall = -1;
 
     public TrackDef(String name, String subtitle, int theme, float worldW, float worldH, float halfWidth,
                     float startFrac, float... ctrl) {
@@ -301,6 +304,24 @@ public final class TrackDef {
 
     public TrackDef decor(int type, float x, float y, float w, float h, float angle, int color) {
         decor.add(new Decor(type, x, y, w, h, angle, color));
+        return this;
+    }
+
+    // ------------------------------------------------------------------ walls
+
+    /** Wall style overrides along the main loop: from, to, side (-1 left, 1 right, 0 both), style. */
+    public final ArrayList<float[]> borderStyles = new ArrayList<float[]>();
+
+    public TrackDef border(float from, float to, int side, int style) {
+        borderStyles.add(new float[]{from, to, side, style});
+        return this;
+    }
+
+    /** Open areas (ellipses) that widen the drivable corridor: no walls inside. */
+    public final ArrayList<Zone> openAreas = new ArrayList<Zone>();
+
+    public TrackDef open(float cx, float cy, float rx, float ry, float angle) {
+        openAreas.add(new Zone(0, cx, cy, rx, ry, angle));
         return this;
     }
 

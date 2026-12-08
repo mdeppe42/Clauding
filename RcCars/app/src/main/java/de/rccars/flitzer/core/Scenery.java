@@ -47,7 +47,7 @@ public final class Scenery {
             float vr = PropPainter.visualRadius(o), vh = PropPainter.visualHeight(o);
             float ext = o.box ? o.hh : o.r;
             float front = o.box ? o.y + o.hh : o.y;
-            boolean anim = o.kind == Obstacle.FLAG || o.kind == Obstacle.LANTERN;
+            boolean anim = o.kind == Obstacle.FLAG || o.kind == Obstacle.LANTERN || o.kind == Obstacle.REEDS;
             int k = add(OBST, o, 0, 0, Proj.depth(front, 0), o.x - vr - 4, G3.vy(o.y - Math.max(ext, vr), vh) - 6,
                     o.x + vr + 4, G3.vy(o.y + Math.max(ext, vr * 0.6f), 0) + 6);
             live[k] = anim;
@@ -61,21 +61,22 @@ public final class Scenery {
                 addDeck(i0 + k, len);
             }
         }
-        // barriers in chunks of 4 points
+        // walls in chunks of 3 segments
         for (int p = 0; p < tr.barriers.size(); p++) {
-            float[] pts = tr.barriers.get(p);
+            Track.Wall w = tr.barriers.get(p);
+            float[] pts = w.pts;
             int np = pts.length / 2;
-            for (int s = 0; s < np; s += 4) {
-                int e = Math.min(np, s + 4);
+            float h = WallPainter.height(w.style) + 8;
+            for (int s = 0; s < np - 1; s += 3) {
+                int e = Math.min(np - 1, s + 3);
                 float minX = 1e9f, maxX = -1e9f, minY = 1e9f, maxY = -1e9f;
-                for (int q = s; q <= Math.min(np - 1, e); q++) {
+                for (int q = s; q <= e; q++) {
                     minX = Math.min(minX, pts[q * 2]);
                     maxX = Math.max(maxX, pts[q * 2]);
                     minY = Math.min(minY, pts[q * 2 + 1]);
                     maxY = Math.max(maxY, pts[q * 2 + 1]);
                 }
-                float h = StructurePainter.barrierHeight(theme.barrier) + 8;
-                add(BARRIER, pts, s, e, Proj.depth(maxY, 0), minX - 22, G3.vy(minY - 16, h) - 4, maxX + 22,
+                add(BARRIER, w, s, e, Proj.depth(maxY, 0), minX - 22, G3.vy(minY - 16, h) - 4, maxX + 22,
                         G3.vy(maxY + 16, 0) + 4);
             }
         }
@@ -101,7 +102,7 @@ public final class Scenery {
 
     /** Half span of the beam over the road for pendulum hazards (posts stand at the ends). */
     public static float beamSpan(Track tr) {
-        return tr.hw + 58;
+        return tr.hw + tr.margin + 30;
     }
 
     private void addDeck(int i0, int count) {
@@ -225,7 +226,7 @@ public final class Scenery {
                 StructurePainter.frontRailing(g, track, a[i], b[i]);
                 break;
             case BARRIER:
-                StructurePainter.barrier(g, (float[]) ref[i], a[i], b[i], theme);
+                WallPainter.draw(g, (Track.Wall) ref[i], a[i], b[i]);
                 break;
             case FRAME: {
                 float[] cs = (float[]) ref[i];

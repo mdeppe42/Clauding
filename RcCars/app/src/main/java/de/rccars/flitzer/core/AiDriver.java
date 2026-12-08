@@ -11,7 +11,7 @@ public final class AiDriver {
     public float corner;
     private final float bias;
     private float lane;
-    private float stuck, reverse, reverseSteer;
+    private float stuck, reverse, reverseSteer, forward, forwardSteer;
     private float wobbleT;
     private float offTrack;
     private final Random rnd;
@@ -108,6 +108,24 @@ public final class AiDriver {
             c.inThrottle = 0;
             c.inBrake = 1;
             c.inSteer = reverseSteer;
+            // backed up against a wall: turn forward instead
+            if (reverse < 0.55f && blocked(c, t, -1)) {
+                reverse = 0;
+                forward = 0.8f;
+                forwardSteer = -reverseSteer;
+            }
+            return;
+        }
+        if (forward > 0) {
+            forward -= dt;
+            c.inThrottle = 0.75f;
+            c.inBrake = 0;
+            c.inSteer = forwardSteer;
+            if (forward < 0.4f && blocked(c, t, 1)) {
+                forward = 0;
+                reverse = 0.6f;
+                reverseSteer = -forwardSteer;
+            }
             return;
         }
 
@@ -199,21 +217,40 @@ public final class AiDriver {
         }
 
         if (Math.abs(diff) > 2.1f && Math.abs(v) < 140f) {
-            reverse = 0.7f;
-            reverseSteer = -M.sign(diff);
+            if (blocked(c, t, -1)) {
+                forward = 0.7f;
+                forwardSteer = M.sign(diff);
+            } else {
+                reverse = 0.7f;
+                reverseSteer = -M.sign(diff);
+            }
         }
         if (c.inThrottle > 0.5f && Math.abs(v) < 30f && !c.air) stuck += dt;
         else stuck = Math.max(0, stuck - dt * 0.5f);
-        if (stuck > 0.8f) {
+        if (stuck > 1.0f) {
             stuck = 0;
-            reverse = 0.9f;
-            reverseSteer = -M.sign(diff == 0 ? 1 : diff);
+            if (blocked(c, t, -1)) {
+                forward = 0.8f;
+                forwardSteer = diff >= 0 ? 1 : -1;
+            } else {
+                reverse = 0.9f;
+                reverseSteer = -M.sign(diff == 0 ? 1 : diff);
+            }
         }
+    }
+
+    /** True if a wall is right in front of (dir 1) or behind (dir -1) the car. */
+    private static boolean blocked(Car c, Track t, int dir) {
+        float fx = M.cos(c.a), fy = M.sin(c.a);
+        float reach = c.spec.length * 0.5f + 10f;
+        float x = c.x + fx * reach * dir, y = c.y + fy * reach * dir;
+        return c.level == 0 && t.wallDist(x, y) > t.margin - 2f;
     }
 
     public void resetRescue() {
         offTrack = 0;
         stuck = 0;
         reverse = 0;
+        forward = 0;
     }
 }

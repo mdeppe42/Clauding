@@ -14,6 +14,7 @@ public final class WorldRenderer {
     public final Scenery scenery;
     private final TrackTiles tiles;
     private final float[] roofAlpha;
+    private final Ambient ambient;
 
     private long[] items = new long[512];
     private int count;
@@ -32,6 +33,7 @@ public final class WorldRenderer {
         this.th = Theme.of(track.def.theme);
         this.scenery = sc;
         this.tiles = tiles;
+        this.ambient = new Ambient(track, th);
         roofAlpha = new float[track.tunnelRanges.size()];
         java.util.Arrays.fill(roofAlpha, 1f);
         marked = new boolean[sc.n];
@@ -77,6 +79,7 @@ public final class WorldRenderer {
         g.scale(1, Proj.K);
         race.skids.draw(g, l, t / Proj.K, r, b / Proj.K + 40, 3.4f);
         g.restore();
+        ambient.under(g, l, t, r, b, time);
 
         float ml = l - 120, mr = r + 120, mt = t - 160, mb = b + 160;
         // shadows of moving things
@@ -190,6 +193,7 @@ public final class WorldRenderer {
         }
 
         race.particles.draw(g, l, t, r, b);
+        ambient.over(g, l, t, r, b, time, race.cars);
         if (th.night) nightLights(g, l, t, r, b);
         g.restore();
         atmosphere(g, sw, sh);

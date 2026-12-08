@@ -35,7 +35,7 @@ public final class Race {
     public boolean autopilot;
 
     // camera (ground point in the middle of the screen, visible height in view units)
-    public float camX, camY, viewH = 560f;
+    public float camX, camY, viewH = 470f;
     float shake, shakeX, shakeY;
 
     public final SkidMarks skids;
@@ -105,7 +105,7 @@ public final class Race {
         for (int i = 0; i < track.obstacles.size(); i++) {
             Obstacle o = track.obstacles.get(i);
             if (o.dynamic()) dynamics.add(o.copy());
-            else statics.add(o);
+            else if (track.wallDist(o.x, o.y) - o.extent() < track.margin + 40f) statics.add(o);
         }
         critters = new Critter[track.critterSpawns.size()];
         for (int i = 0; i < critters.length; i++) {
@@ -309,6 +309,11 @@ public final class Race {
         boolean wasAir = c.air;
         float impact = c.stepHeight(dt, g);
         if (wasAir && impact > 0) landed(c, impact);
+        if (!c.air && c.level == 0 && track.wallDist(c.x, c.y) > track.margin + 30f) {
+            // squeezed through a wall somehow: back onto the road
+            startRespawn(c, false);
+            return;
+        }
         if (!c.air && c.z < 2f && c.level == 0) {
             if (c.surface == Track.DEEP) {
                 startRespawn(c, true);
@@ -430,7 +435,7 @@ public final class Race {
                     }
                 }
             }
-            if (barrierContact(o.x, o.y, o.r)) {
+            if (wallContact(o.x, o.y, o.r)) {
                 o.x += cn[0] * cn[2];
                 o.y += cn[1] * cn[2];
                 float vn = o.vx * cn[0] + o.vy * cn[1];
@@ -511,38 +516,15 @@ public final class Race {
         return true;
     }
 
-    private boolean barrierContact(float cx, float cy, float rad) {
-        float[] s = track.barrierSegs;
-        float rr = rad + Track.BARRIER_R;
-        float best = 0;
-        boolean hit = false;
-        for (int i = 0; i < track.barrierSegCount; i++) {
-            float x1 = s[i * 4], y1 = s[i * 4 + 1], x2 = s[i * 4 + 2], y2 = s[i * 4 + 3];
-            if (Math.abs(cx - x1) > 60 + rr || Math.abs(cy - y1) > 60 + rr) continue;
-            float vx = x2 - x1, vy = y2 - y1;
-            float l2 = vx * vx + vy * vy;
-            float t = l2 > 0 ? M.clamp(((cx - x1) * vx + (cy - y1) * vy) / l2, 0, 1) : 0;
-            float qx = x1 + vx * t, qy = y1 + vy * t;
-            float dx = cx - qx, dy = cy - qy;
-            float d2 = dx * dx + dy * dy;
-            if (d2 < rr * rr) {
-                float d = M.sqrt(d2);
-                float pen = rr - d;
-                if (pen > best) {
-                    best = pen;
-                    hit = true;
-                    if (d > 1e-3f) {
-                        cn[0] = dx / d;
-                        cn[1] = dy / d;
-                    } else {
-                        cn[0] = -vy / M.sqrt(l2);
-                        cn[1] = vx / M.sqrt(l2);
-                    }
-                    cn[2] = pen;
-                }
-            }
-        }
-        return hit;
+    /** Contact with the walls along the roads (the edge of the drivable corridor). */
+    private boolean wallContact(float cx, float cy, float rad) {
+        float pen = track.wallDist(cx, cy) + rad - track.margin;
+        if (pen <= 0) return false;
+        track.wallNormal(cx, cy, cn);
+        cn[0] = -cn[0];
+        cn[1] = -cn[1];
+        cn[2] = pen;
+        return true;
     }
 
     private void collisions() {
@@ -565,7 +547,7 @@ public final class Race {
                         if (Math.abs(o.x - cx) > o.extent() + rad + 4 || Math.abs(o.y - cy) > o.extent() + rad + 4) continue;
                         if (contact(cx, cy, rad, o)) hitStatic(c, cx, cy, cn[0], cn[1], cn[2], rad);
                     }
-                    if (c.z < 22 && barrierContact(cx, cy, rad)) hitStatic(c, cx, cy, cn[0], cn[1], cn[2], rad);
+                    if (wallContact(cx, cy, rad)) hitStatic(c, cx, cy, cn[0], cn[1], cn[2], rad);
                 }
                 walls(c, cx, cy, rad);
                 for (int j = 0; j < dynamics.size(); j++) {
@@ -957,7 +939,7 @@ public final class Race {
         float k = 1f - M.exp(-4.5f * dt);
         camX += (tx - camX) * k;
         camY += (ty - camY) * k;
-        float vh = 500f + f.speed() * 0.15f;
+        float vh = 430f + f.speed() * 0.12f;
         viewH += (vh - viewH) * (1f - M.exp(-1.5f * dt));
         shake *= M.exp(-7f * dt);
         shakeX = (rnd.nextFloat() - 0.5f) * shake;
