@@ -1,0 +1,44 @@
+package de.rccars.flitzer;
+
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+
+import de.rccars.flitzer.core.GImage;
+import de.rccars.flitzer.core.Gfx;
+
+/** Bitmap backed {@link GImage}. Opaque images use RGB_565 to halve memory. */
+final class AndroidImage implements GImage {
+    Bitmap bitmap;
+
+    AndroidImage(int w, int h, boolean opaque) {
+        bitmap = Bitmap.createBitmap(Math.max(1, w), Math.max(1, h), opaque ? Bitmap.Config.RGB_565 : Bitmap.Config.ARGB_8888);
+    }
+
+    @Override
+    public int width() {
+        return bitmap.getWidth();
+    }
+
+    @Override
+    public int height() {
+        return bitmap.getHeight();
+    }
+
+    @Override
+    public Gfx graphics() {
+        return new AndroidGfx(new Canvas(bitmap));
+    }
+
+    @Override
+    public void finishDrawing() {
+        bitmap.prepareToDraw();
+    }
+
+    @Override
+    public void dispose() {
+        if (bitmap != null) {
+            bitmap.recycle();
+            bitmap = null;
+        }
+    }
+}

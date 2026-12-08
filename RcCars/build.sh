@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+# Baut RC Flitzer ohne Gradle direkt mit den Android-Build-Tools (aapt2, dx/d8, zipalign, apksigner).
+#
+#   ./build.sh          -> apk/RcFlitzer.apk
+#   ./build.sh test     -> Strecken-Check + KI-Simulation auf dem Desktop (nur JDK nötig)
+#   ./build.sh shots    -> Screenshots nach build/shots (headless, Java2D)
+#
+# Werkzeuge werden gesucht in $ANDROID_HOME/build-tools/<neueste> oder /usr/lib/android-sdk
+# (Debian/Ubuntu: apt install android-sdk android-sdk-platform-23).
+set -euo pipefail
+cd "$(dirname "$0")"
+ROOT=$(pwd)
+OUT=build/android
+
+die() { echo "FEHLER: $*" >&2; exit 1; }
+
+desktop_compile() {
+    rm -rf build/desk && mkdir -p build/desk
+    javac -encoding UTF-8 -Xlint:-options -d build/desk \
+        $(find app/src/main/java/de/rccars/flitzer/core desktop/src -name '*.java')
+}
+
+case "${1:-apk}" in
+    test)
+        desktop_compile
+        java -cp build/desk de.rccars.flitzer.desktop.TrackCheck build/preview
+        java -cp build/desk de.rccars.flitzer.desktop.SimTest
+        exit 0 ;;
+    shots)
+        desktop_compile
+        java -Djava.awt.headless=true -cp build/desk de.rccars.flitzer.desktop.Screens build/shots "${2:-2400}" "${3:-1080}" all
+        exit 0 ;;
+    play)
+        desktop_compile
+        java -cp build/desk de.rccars.flitzer.desktop.DesktopMain
+        exit 0 ;;
+    icons)
+        desktop_compile
+        java -Djava.awt.headless=true -cp build/desk de.rccars.flitzer.desktop.IconGen app/src/main/res build/icon512.png
+        exit 0 ;;
+    apk) ;;
+    *) die "unbekannter Befehl: $1 (apk | test | shots | play | icons)" ;;
+esac
+
+# ---------------------------------------------------------------- tools
+SDK_DIR=""
+for d in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}" "$HOME/Android/Sdk" /usr/lib/android-sdk; do
+    [ -n "$d" ] && [ -d "$d" ] && { SDK_DIR=$d; break; }
+done
+[ -n "$SDK_DIR" ] || die "kein Android SDK gefunden (ANDROID_HOME setzen)"
+
+BT=$(ls -d "$SDK_DIR"/build-tools/* 2>/dev/null | sort -V | tail -n 1)
+[ -n "$BT" ] || die "keine build-tools in $SDK_DIR"
+PLATFORM_JAR=$(ls -d "$SDK_DIR"/platforms/android-*/android.jar 2>/dev/null | sort -V | tail -n 1)
+[ -n "$PLATFORM_JAR" ] || die "keine Plattform (android.jar) in $SDK_DIR"
+
+tool() { if [ -x "$BT/$1" ]; then echo "$BT/$1"; elif command -v "$1" >/dev/null; then command -v "$1"; else echo ""; fi; }
+AAPT2=$(tool aapt2);   [ -n "$AAPT2" ] || die "aapt2 fehlt"
+ZIPALIGN=$(tool zipalign); [ -n "$ZIPALIGN" ] || die "zipalign fehlt"
+APKSIGNER=$(tool apksigner); [ -n "$APKSIGNER" ] || die "apksigner fehlt"
+D8=$(tool d8); DX=$(tool dx)
+[ -n "$D8" ] || [ -n "$DX" ] || die "weder d8 noch dx gefunden"
+
+echo "SDK:       $SDK_DIR"
+echo "Tools:     $BT"
+echo "Plattform: $PLATFORM_JAR"
+
+VERSION_CODE=1
+VERSION_NAME=1.0
+
+rm -rf "$OUT" && mkdir -p "$OUT/classes" "$OUT/dex" apk
+
+# ---------------------------------------------------------------- resources
+# The manifest has no package attribute (Gradle style); inject it for aapt2.
+sed 's#<manifest #<manifest package="de.rccars.flitzer" #' app/src/main/AndroidManifest.xml > "$OUT/AndroidManifest.xml"
+"$AAPT2" compile --dir app/src/main/res -o "$OUT/res.zip"
+"$AAPT2" link -I "$PLATFORM_JAR" \
+    --manifest "$OUT/AndroidManifest.xml" \
+    --min-sdk-version 21 --target-sdk-version 34 \
+    --version-code $VERSION_CODE --version-name $VERSION_NAME \
+    --java "$OUT/gen" \
+    -o "$OUT/base.apk" "$OUT/res.zip"
+
+# ---------------------------------------------------------------- code
+find app/src/main/java "$OUT/gen" -name '*.java' > "$OUT/sources.txt"
+javac -encoding UTF-8 -source 8 -target 8 -Xlint:-options -nowarn \
+    -bootclasspath "$PLATFORM_JAR" -classpath "$PLATFORM_JAR" \
+    -d "$OUT/classes" @"$OUT/sources.txt"
+
+if [ -n "$D8" ]; then
+    "$D8" --release --min-api 21 --lib "$PLATFORM_JAR" --output "$OUT/dex" $(find "$OUT/classes" -name '*.class')
+else
+    "$DX" --dex --output="$OUT/dex/classes.dex" "$OUT/classes"
+fi
+
+# ---------------------------------------------------------------- package + sign
+cp "$OUT/base.apk" "$OUT/unsigned.apk"
+(cd "$OUT/dex" && zip -q -j "$ROOT/$OUT/unsigned.apk" classes.dex)
+"$ZIPALIGN" -f -p 4 "$OUT/unsigned.apk" "$OUT/aligned.apk"
+
+KS=keystore/debug.jks
+if [ ! -f "$KS" ]; then
+    mkdir -p keystore
+    keytool -genkeypair -keystore "$KS" -storepass android -keypass android -alias rcflitzer \
+        -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=RC Flitzer Debug" >/dev/null
+fi
+"$APKSIGNER" sign --ks "$KS" --ks-pass pass:android --key-pass pass:android \
+    --out apk/RcFlitzer.apk "$OUT/aligned.apk"
+"$APKSIGNER" verify apk/RcFlitzer.apk
+rm -f apk/RcFlitzer.apk.idsig
+echo "Fertig: $ROOT/apk/RcFlitzer.apk ($(du -k apk/RcFlitzer.apk | cut -f1) KB)"

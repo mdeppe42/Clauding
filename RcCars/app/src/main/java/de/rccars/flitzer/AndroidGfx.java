@@ -1,0 +1,170 @@
+package de.rccars.flitzer;
+
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.Rect;
+import android.graphics.RectF;
+import android.graphics.Typeface;
+
+import de.rccars.flitzer.core.GImage;
+import de.rccars.flitzer.core.Gfx;
+
+/** {@link Gfx} on top of an Android {@link Canvas}. */
+final class AndroidGfx implements Gfx {
+    private Canvas canvas;
+    private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
+    private final Paint bitmapPaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
+    private final Path path = new Path();
+    private final Rect src = new Rect();
+    private final RectF dst = new RectF();
+    private static final float RAD2DEG = (float) (180.0 / Math.PI);
+
+    AndroidGfx() {
+        fill.setStyle(Paint.Style.FILL);
+        stroke.setStyle(Paint.Style.STROKE);
+        stroke.setStrokeCap(Paint.Cap.ROUND);
+        stroke.setStrokeJoin(Paint.Join.ROUND);
+        text.setStyle(Paint.Style.FILL);
+    }
+
+    AndroidGfx(Canvas c) {
+        this();
+        canvas = c;
+    }
+
+    void setCanvas(Canvas c) {
+        canvas = c;
+    }
+
+    @Override
+    public void save() {
+        canvas.save();
+    }
+
+    @Override
+    public void restore() {
+        canvas.restore();
+    }
+
+    @Override
+    public void translate(float dx, float dy) {
+        canvas.translate(dx, dy);
+    }
+
+    @Override
+    public void rotate(float rad) {
+        canvas.rotate(rad * RAD2DEG);
+    }
+
+    @Override
+    public void scale(float sx, float sy) {
+        canvas.scale(sx, sy);
+    }
+
+    @Override
+    public void clipRect(float l, float t, float r, float b) {
+        canvas.clipRect(l, t, r, b);
+    }
+
+    @Override
+    public void setColor(int argb) {
+        fill.setColor(argb);
+        stroke.setColor(argb);
+        text.setColor(argb);
+    }
+
+    @Override
+    public void setStrokeWidth(float w) {
+        stroke.setStrokeWidth(w);
+    }
+
+    @Override
+    public void fillRect(float l, float t, float r, float b) {
+        canvas.drawRect(l, t, r, b, fill);
+    }
+
+    @Override
+    public void fillRoundRect(float l, float t, float r, float b, float radius) {
+        canvas.drawRoundRect(l, t, r, b, radius, radius, fill);
+    }
+
+    @Override
+    public void strokeRoundRect(float l, float t, float r, float b, float radius) {
+        canvas.drawRoundRect(l, t, r, b, radius, radius, stroke);
+    }
+
+    @Override
+    public void fillOval(float cx, float cy, float rx, float ry) {
+        canvas.drawOval(cx - rx, cy - ry, cx + rx, cy + ry, fill);
+    }
+
+    @Override
+    public void fillCircle(float cx, float cy, float r) {
+        canvas.drawCircle(cx, cy, r, fill);
+    }
+
+    @Override
+    public void strokeCircle(float cx, float cy, float r) {
+        canvas.drawCircle(cx, cy, r, stroke);
+    }
+
+    @Override
+    public void line(float x1, float y1, float x2, float y2) {
+        canvas.drawLine(x1, y1, x2, y2, stroke);
+    }
+
+    @Override
+    public void lines(float[] pts, int count) {
+        if (count > 0) canvas.drawLines(pts, 0, count * 4, stroke);
+    }
+
+    private void buildPath(float[] xy, int n, boolean closed) {
+        path.reset();
+        path.moveTo(xy[0], xy[1]);
+        for (int i = 1; i < n; i++) path.lineTo(xy[i * 2], xy[i * 2 + 1]);
+        if (closed) path.close();
+    }
+
+    @Override
+    public void fillPoly(float[] xy, int n) {
+        buildPath(xy, n, true);
+        canvas.drawPath(path, fill);
+    }
+
+    @Override
+    public void strokePoly(float[] xy, int n, boolean closed) {
+        buildPath(xy, n, closed);
+        canvas.drawPath(path, stroke);
+    }
+
+    private void textStyle(float size, boolean bold, int align) {
+        text.setTextSize(size);
+        text.setTypeface(bold ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+        text.setTextAlign(align == ALIGN_CENTER ? Paint.Align.CENTER : (align == ALIGN_RIGHT ? Paint.Align.RIGHT : Paint.Align.LEFT));
+    }
+
+    @Override
+    public void text(String s, float x, float y, float size, int align, boolean bold) {
+        textStyle(size, bold, align);
+        canvas.drawText(s, x, y, text);
+    }
+
+    @Override
+    public float textWidth(String s, float size, boolean bold) {
+        textStyle(size, bold, ALIGN_LEFT);
+        return text.measureText(s);
+    }
+
+    @Override
+    public void image(GImage img, float sx, float sy, float sw, float sh, float dx, float dy, float dw, float dh) {
+        Bitmap b = ((AndroidImage) img).bitmap;
+        if (b == null) return;
+        src.set(Math.round(sx), Math.round(sy), Math.round(sx + sw), Math.round(sy + sh));
+        dst.set(dx, dy, dx + dw, dy + dh);
+        canvas.drawBitmap(b, src, dst, bitmapPaint);
+    }
+}

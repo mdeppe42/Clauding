@@ -1,0 +1,42 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'de.rccars.flitzer'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'de.rccars.flitzer'
+        minSdk 21
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+    }
+
+    // same key as build.sh, so both builds can update each other on the phone
+    signingConfigs {
+        shared {
+            storeFile rootProject.file('keystore/debug.jks')
+            storePassword 'android'
+            keyAlias 'rcflitzer'
+            keyPassword 'android'
+        }
+    }
+
+    buildTypes {
+        debug {
+            signingConfig signingConfigs.shared
+        }
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.shared
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+        encoding 'UTF-8'
+    }
+}
