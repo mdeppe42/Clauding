@@ -6,6 +6,11 @@ import de.rccars.flitzer.core.Gfx;
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Font;
+import java.awt.GradientPaint;
+import java.awt.MultipleGradientPaint;
+import java.awt.Paint;
+import java.awt.RadialGradientPaint;
+import java.awt.geom.Point2D;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.Shape;
@@ -27,6 +32,8 @@ public final class J2DGfx implements Gfx {
     private final ArrayDeque<Shape> clips = new ArrayDeque<Shape>();
     private final HashMap<Integer, Font> fonts = new HashMap<Integer, Font>();
     private float strokeWidth = 1f;
+    private Color color = Color.BLACK;
+    private Paint fillPaint;
     private static final Font BASE = new Font(Font.SANS_SERIF, Font.PLAIN, 12);
     private static final Font BASE_BOLD = new Font(Font.SANS_SERIF, Font.BOLD, 12);
 
@@ -78,7 +85,29 @@ public final class J2DGfx implements Gfx {
 
     @Override
     public void setColor(int argb) {
-        g.setColor(new Color(argb, true));
+        color = new Color(argb, true);
+        fillPaint = null;
+        g.setPaint(color);
+    }
+
+    @Override
+    public void linearGradient(float x0, float y0, int c0, float x1, float y1, int c1) {
+        if (Math.abs(x1 - x0) + Math.abs(y1 - y0) < 1e-4f) x1 += 1e-3f;
+        fillPaint = new GradientPaint(x0, y0, new Color(c0, true), x1, y1, new Color(c1, true));
+    }
+
+    @Override
+    public void radialGradient(float cx, float cy, float r, int c0, int c1) {
+        fillPaint = new RadialGradientPaint(new Point2D.Float(cx, cy), Math.max(1e-3f, r), new float[]{0f, 1f},
+                new Color[]{new Color(c0, true), new Color(c1, true)}, MultipleGradientPaint.CycleMethod.NO_CYCLE);
+    }
+
+    private void fillMode() {
+        g.setPaint(fillPaint != null ? fillPaint : color);
+    }
+
+    private void strokeMode() {
+        g.setPaint(color);
     }
 
     @Override
@@ -89,41 +118,49 @@ public final class J2DGfx implements Gfx {
 
     @Override
     public void fillRect(float l, float t, float r, float b) {
+        fillMode();
         g.fill(new Rectangle2D.Float(l, t, r - l, b - t));
     }
 
     @Override
     public void fillRoundRect(float l, float t, float r, float b, float radius) {
+        fillMode();
         g.fill(new RoundRectangle2D.Float(l, t, r - l, b - t, radius * 2, radius * 2));
     }
 
     @Override
     public void strokeRoundRect(float l, float t, float r, float b, float radius) {
+        strokeMode();
         g.draw(new RoundRectangle2D.Float(l, t, r - l, b - t, radius * 2, radius * 2));
     }
 
     @Override
     public void fillOval(float cx, float cy, float rx, float ry) {
+        fillMode();
         g.fill(new Ellipse2D.Float(cx - rx, cy - ry, rx * 2, ry * 2));
     }
 
     @Override
     public void fillCircle(float cx, float cy, float r) {
+        fillMode();
         g.fill(new Ellipse2D.Float(cx - r, cy - r, r * 2, r * 2));
     }
 
     @Override
     public void strokeCircle(float cx, float cy, float r) {
+        strokeMode();
         g.draw(new Ellipse2D.Float(cx - r, cy - r, r * 2, r * 2));
     }
 
     @Override
     public void line(float x1, float y1, float x2, float y2) {
+        strokeMode();
         g.draw(new Line2D.Float(x1, y1, x2, y2));
     }
 
     @Override
     public void lines(float[] pts, int count) {
+        strokeMode();
         for (int i = 0; i < count; i++) {
             g.draw(new Line2D.Float(pts[i * 4], pts[i * 4 + 1], pts[i * 4 + 2], pts[i * 4 + 3]));
         }
@@ -139,11 +176,21 @@ public final class J2DGfx implements Gfx {
 
     @Override
     public void fillPoly(float[] xy, int n) {
+        fillMode();
         g.fill(path(xy, n, true));
     }
 
     @Override
+    public void fillStrokePoly(float[] xy, int n) {
+        Path2D.Float p = path(xy, n, true);
+        fillMode();
+        g.fill(p);
+        g.draw(p);
+    }
+
+    @Override
     public void strokePoly(float[] xy, int n, boolean closed) {
+        strokeMode();
         g.draw(path(xy, n, closed));
     }
 
@@ -159,6 +206,7 @@ public final class J2DGfx implements Gfx {
 
     @Override
     public void text(String s, float x, float y, float size, int align, boolean bold) {
+        strokeMode();
         Font f = font(size, bold);
         g.setFont(f);
         float w = textWidth(s, size, bold);

@@ -1,6 +1,9 @@
 package de.rccars.flitzer;
 
 import android.graphics.Bitmap;
+import android.graphics.LinearGradient;
+import android.graphics.RadialGradient;
+import android.graphics.Shader;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
@@ -16,6 +19,7 @@ final class AndroidGfx implements Gfx {
     private Canvas canvas;
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint fillStroke = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
     private final Paint bitmapPaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
     private final Path path = new Path();
@@ -29,6 +33,8 @@ final class AndroidGfx implements Gfx {
         stroke.setStrokeCap(Paint.Cap.ROUND);
         stroke.setStrokeJoin(Paint.Join.ROUND);
         text.setStyle(Paint.Style.FILL);
+        fillStroke.setStyle(Paint.Style.FILL_AND_STROKE);
+        fillStroke.setStrokeJoin(Paint.Join.ROUND);
     }
 
     AndroidGfx(Canvas c) {
@@ -72,14 +78,38 @@ final class AndroidGfx implements Gfx {
 
     @Override
     public void setColor(int argb) {
+        if (fill.getShader() != null) {
+            fill.setShader(null);
+            fillStroke.setShader(null);
+        }
         fill.setColor(argb);
+        fillStroke.setColor(argb);
         stroke.setColor(argb);
         text.setColor(argb);
     }
 
     @Override
+    public void linearGradient(float x0, float y0, int c0, float x1, float y1, int c1) {
+        Shader sh = new LinearGradient(x0, y0, x1, y1, c0, c1, Shader.TileMode.CLAMP);
+        fill.setColor(0xFFFFFFFF);
+        fill.setShader(sh);
+        fillStroke.setColor(0xFFFFFFFF);
+        fillStroke.setShader(sh);
+    }
+
+    @Override
+    public void radialGradient(float cx, float cy, float r, int c0, int c1) {
+        Shader sh = new RadialGradient(cx, cy, Math.max(1e-3f, r), c0, c1, Shader.TileMode.CLAMP);
+        fill.setColor(0xFFFFFFFF);
+        fill.setShader(sh);
+        fillStroke.setColor(0xFFFFFFFF);
+        fillStroke.setShader(sh);
+    }
+
+    @Override
     public void setStrokeWidth(float w) {
         stroke.setStrokeWidth(w);
+        fillStroke.setStrokeWidth(w);
     }
 
     @Override
@@ -133,6 +163,12 @@ final class AndroidGfx implements Gfx {
     public void fillPoly(float[] xy, int n) {
         buildPath(xy, n, true);
         canvas.drawPath(path, fill);
+    }
+
+    @Override
+    public void fillStrokePoly(float[] xy, int n) {
+        buildPath(xy, n, true);
+        canvas.drawPath(path, fillStroke);
     }
 
     @Override

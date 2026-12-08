@@ -1,8 +1,8 @@
 package de.rccars.flitzer.core;
 
-/** Ring buffer of tire mark segments. Two kinds (road / off-road), each drawn in one batch. */
+/** Ring buffer of tire mark segments on the ground. Two kinds (road / soft ground), each drawn in one batch. */
 public final class SkidMarks {
-    private static final int MAX = 1800;
+    private static final int MAX = 2400;
     private final float[] seg = new float[MAX * 4];
     private final byte[] kind = new byte[MAX];
     private final float[] batch = new float[MAX * 4];
@@ -24,6 +24,7 @@ public final class SkidMarks {
         if (count < MAX) count++;
     }
 
+    /** Draws in ground coordinates (the caller has applied the ground transform). */
     public void draw(Gfx g, float l, float t, float r, float b, float width) {
         g.setStrokeWidth(width);
         for (int k = 0; k < colors.length; k++) {

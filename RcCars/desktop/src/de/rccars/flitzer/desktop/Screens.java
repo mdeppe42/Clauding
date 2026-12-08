@@ -60,12 +60,32 @@ public final class Screens {
         s.run(args.length > 3 && args[3].equals("all"));
     }
 
+    private void waitLoading() throws InterruptedException {
+        long t0 = System.nanoTime();
+        while (game.isLoading()) {
+            Thread.sleep(10);
+            game.update(1f / 60f);
+        }
+        System.out.println("loading " + (System.nanoTime() - t0) / 1000000 + " ms");
+    }
+
+    private void waitThumbs() throws InterruptedException {
+        while (!game.thumbsReady()) {
+            Thread.sleep(10);
+            game.update(1f / 60f);
+        }
+    }
+
     private void run(boolean allTracks) throws Exception {
         float vw = game.virtualWidth(), cx = vw / 2;
         frames(1);
+        waitThumbs();
         shot("01_menu.png");
         tap(cx, 666); // START
-        frames(5);
+        frames(2);
+        shot("01b_loading.png");
+        waitLoading();
+        frames(2);
         Race r = game.race();
         r.autopilot = true;
         seconds(1.2f);
@@ -82,7 +102,7 @@ public final class Screens {
         seconds(3.5f);
         shot("06_results.png");
         if (!allTracks) return;
-        for (int t = 1; t < 4; t++) {
+        for (int t = 1; t < 6; t++) {
             tap(cx + 145, 594); // Hauptmenue (results)
             frames(2);
             game.settings().track = t;
@@ -91,11 +111,15 @@ public final class Screens {
             frames(1);
             shot("07_menu_track" + t + ".png");
             tap(cx, 666);
-            frames(5);
+            frames(2);
+            waitLoading();
+            frames(2);
             game.race().autopilot = true;
             r = game.race();
-            seconds(3.5f + 6f + t * 2f);
-            shot("08_race_track" + t + ".png");
+            for (int k = 0; k < 3; k++) {
+                seconds(3.5f + 4f + t * 1.3f + k * 3f);
+                shot("08_race_track" + t + "_" + k + ".png");
+            }
             guard = 0;
             while (r.state != Race.PLAYER_DONE && guard++ < 60 * 400) game.update(1f / 60f);
             seconds(4.5f);

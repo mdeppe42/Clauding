@@ -18,26 +18,8 @@ final class MenuScreen {
         t += dt;
     }
 
-    private void ensureThumbs() {
-        if (game.thumbs != null) return;
-        game.thumbs = new GImage[game.defs.length];
-        for (int i = 0; i < game.defs.length; i++) {
-            Track tr = game.track(i);
-            float s = Math.min(THUMB_W / tr.worldW, THUMB_H / tr.worldH);
-            // render at 2x for crisp thumbnails on high density screens
-            float q = Math.min(2f, game.scale);
-            int w = Math.round(tr.worldW * s * q), h = Math.round(tr.worldH * s * q);
-            GImage img = game.platform.createImage(w, h, true);
-            Gfx g = img.graphics();
-            g.scale(s * q, s * q);
-            TrackPainter.paint(g, tr, 0, 0, tr.worldW, tr.worldH, false);
-            img.finishDrawing();
-            game.thumbs[i] = img;
-        }
-    }
-
     void render(Gfx g) {
-        ensureThumbs();
+        game.ensureThumbs(Math.round(THUMB_W * M.clamp(game.scale, 1f, 2f)));
         ui.beginFrame();
         Settings st = game.settings;
         float vw = game.vw, cx = vw / 2f;
@@ -51,14 +33,20 @@ final class MenuScreen {
         float l = cx - 450, r = cx - 10, ccx = (l + r) / 2;
         Ui.panel(g, l, top, r, bottom, 0xE6F5F7FA);
         Ui.plainText(g, "STRECKE " + (st.track + 1) + "/" + game.defs.length, ccx, top + 32, 21, Gfx.ALIGN_CENTER, 0xFF546E7A, true);
-        GImage th = game.thumbs[st.track];
-        Track tr = game.track(st.track);
-        float s = Math.min(THUMB_W / tr.worldW, THUMB_H / tr.worldH);
-        float tw = tr.worldW * s, thh = tr.worldH * s;
+        GImage th = game.thumb(st.track);
+        float aspect = th != null ? th.height() / (float) th.width() : 0.65f;
+        float tw = Math.min(THUMB_W, THUMB_H / aspect), thh = tw * aspect;
         float tx = ccx - tw / 2, ty = top + 46 + (THUMB_H - thh) / 2;
         g.setColor(0x33000000);
         g.fillRoundRect(tx - 4, ty - 4, tx + tw + 4, ty + thh + 4, 10);
-        g.image(th, 0, 0, th.width(), th.height(), tx, ty, tw, thh);
+        if (th != null) {
+            g.image(th, 0, 0, th.width(), th.height(), tx, ty, tw, thh);
+        } else {
+            g.setColor(0xFF37474F);
+            g.fillRect(tx, ty, tx + tw, ty + thh);
+            float a = 0.4f + 0.3f * M.sin(t * 5f);
+            Ui.plainText(g, "Bild wird gemalt ...", ccx, ty + thh / 2 + 7, 20, Gfx.ALIGN_CENTER, M.alpha(0xFFFFFFFF, a), false);
+        }
         Ui.arrowButton(g, ui, TRACK_PREV, l + 30, top + 46 + THUMB_H / 2, 30, false);
         Ui.arrowButton(g, ui, TRACK_NEXT, r - 30, top + 46 + THUMB_H / 2, 30, true);
         TrackDef d = game.defs[st.track];
@@ -78,13 +66,17 @@ final class MenuScreen {
         CarSpec cs = CarSpec.ALL[st.car];
         int color = CarSpec.COLORS[st.color];
         float carY = top + 140;
-        g.setColor(0x22000000);
-        g.fillOval(ccx, carY + 10, 120, 40);
+        g.setColor(0x16000000);
+        g.fillOval(ccx, carY + 22, 150, 46);
         g.save();
-        g.translate(ccx, carY);
-        g.scale(3.0f, 3.0f);
-        float ang = -0.35f + 0.12f * M.sin(t * 1.3f);
-        CarPainter.draw(g, cs, color, 0, 0, ang, 0.4f * M.sin(t * 2.1f), false, false, 0.3f * M.sin(t * 3f), t);
+        g.translate(ccx, carY + 14);
+        g.scale(3.2f, 3.2f);
+        float ang = t * 0.6f;
+        synchronized (TrackTiles.LOCK) {
+            G3.shadowRot(g, 4, 5, ang, cs.length * 0.62f, cs.width * 0.75f, 0.45f);
+            CarRenderer.draw(g, cs.style, cs.length, cs.width, color, 0, 0, 0, ang, 0, 0, 0.35f * M.sin(t * 1.7f), t * 6f,
+                    false);
+        }
         g.restore();
         Ui.arrowButton(g, ui, CAR_PREV, l + 40, carY, 30, false);
         Ui.arrowButton(g, ui, CAR_NEXT, r - 40, carY, 30, true);

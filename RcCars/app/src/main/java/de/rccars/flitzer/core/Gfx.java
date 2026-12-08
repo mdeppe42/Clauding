@@ -22,7 +22,14 @@ public interface Gfx {
 
     void clipRect(float l, float t, float r, float b);
 
+    /** Solid color for fills, strokes and text; also ends a gradient. */
     void setColor(int argb);
+
+    /** Following fills use a linear gradient (local coordinates) until {@link #setColor} is called. */
+    void linearGradient(float x0, float y0, int c0, float x1, float y1, int c1);
+
+    /** Following fills use a radial gradient (local coordinates) until {@link #setColor} is called. */
+    void radialGradient(float cx, float cy, float r, int c0, int c1);
 
     void setStrokeWidth(float w);
 
@@ -46,6 +53,9 @@ public interface Gfx {
 
     /** Fills a polygon of n points stored as x0,y0,x1,y1,... */
     void fillPoly(float[] xy, int n);
+
+    /** Fills a polygon and strokes its outline with the current stroke width (closes seams between faces). */
+    void fillStrokePoly(float[] xy, int n);
 
     /** Strokes a polyline of n points with round joins and caps. */
     void strokePoly(float[] xy, int n, boolean closed);

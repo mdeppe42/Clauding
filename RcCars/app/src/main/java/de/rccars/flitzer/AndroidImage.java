@@ -30,6 +30,11 @@ final class AndroidImage implements GImage {
     }
 
     @Override
+    public void setPixels(int[] argb, int x, int y, int w, int h) {
+        bitmap.setPixels(argb, 0, w, x, y, w, h);
+    }
+
+    @Override
     public void finishDrawing() {
         bitmap.prepareToDraw();
     }

@@ -1,6 +1,7 @@
 package de.rccars.flitzer.desktop;
 
-import de.rccars.flitzer.core.CarPainter;
+import de.rccars.flitzer.core.CarRenderer;
+import de.rccars.flitzer.core.G3;
 import de.rccars.flitzer.core.CarSpec;
 import de.rccars.flitzer.core.Gfx;
 
@@ -109,9 +110,10 @@ public final class IconGen {
         g.rotate(-0.45f);
         g.translate(-5, 0);
         g.rotate(0.45f);
-        g.scale(0.86f, 0.86f);
-        CarPainter.drawShadow(g, CarSpec.ALL[0], 0, 0, -0.45f);
-        CarPainter.draw(g, CarSpec.ALL[0], 0xFFE53935, 0, 0, -0.45f, 0.35f, false, true, 0.2f, 0.3f);
+        g.scale(0.92f, 0.92f);
+        CarSpec cs = CarSpec.ALL[0];
+        G3.shadowRot(g, 3, 5, -0.45f, cs.length * 0.62f, cs.width * 0.75f, 0.5f);
+        CarRenderer.draw(g, cs.style, cs.length, cs.width, 0xFFE53935, 0, 2, 0, -0.45f, 0, 0, 0.25f, 0.3f, true);
         g.restore();
     }
 }

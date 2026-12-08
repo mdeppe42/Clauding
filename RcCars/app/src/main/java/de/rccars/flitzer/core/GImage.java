@@ -9,6 +9,9 @@ public interface GImage {
     /** A drawing context for this image (pixel coordinates). */
     Gfx graphics();
 
+    /** Writes a block of ARGB pixels (row stride = w). */
+    void setPixels(int[] argb, int x, int y, int w, int h);
+
     /** Call when finished drawing into the image. */
     void finishDrawing();
 

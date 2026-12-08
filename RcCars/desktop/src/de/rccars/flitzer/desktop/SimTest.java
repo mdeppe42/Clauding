@@ -31,7 +31,7 @@ public final class SimTest {
                         if (r.state != Race.COUNTDOWN) {
                             for (int i = 0; i < r.cars.length; i++) {
                                 Car c = r.cars[i];
-                                if (c.finished) continue;
+                                if (c.finished || c.respawn > 0) continue;
                                 if (c.speed() < 40) slow[i] += Race.DT;
                                 else slow[i] = 0;
                                 maxSlow = Math.max(maxSlow, slow[i]);

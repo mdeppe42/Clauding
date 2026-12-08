@@ -1,7 +1,9 @@
 package de.rccars.flitzer.core;
 
-/** One RC car: arcade physics plus its race bookkeeping. */
+/** One RC car: arcade physics with jumps plus its race bookkeeping. */
 public final class Car {
+    public static final float GRAVITY = 1000f;
+
     public final CarSpec spec;
     public final int color;
     public final String name;
@@ -11,6 +13,9 @@ public final class Car {
     // physics state
     public float x, y, a;
     public float vx, vy;
+    public float z, vz;
+    public boolean air;
+    public float ground;       // height of the surface below
     public float spin;
     public float steer;
     public float turbo;
@@ -18,14 +23,28 @@ public final class Car {
     public int surface = Track.ROAD;
     public float skid;
     public float hitCooldown;
+    public float pitch, roll;  // visual body tilt
+    public float wheelSpin;    // visual wheel rotation
+    public float stun;         // seconds of reduced control after a bite / ghost
+
+    /** 0 = on the ground, 1 = on a bridge. */
+    public int level;
+    /** Shortcut the car is on (-1 = main track) and its sample there. */
+    public int br = -1, bj;
+
+    /** Seconds until the car is put back on the track after falling into water or a pit. */
+    public float respawn;
+    /** Seconds of not colliding with other cars after a respawn. */
+    public float ghost;
+    public int safeIdx;
 
     // driver input (-1..1 / 0..1)
     public float inSteer, inThrottle, inBrake;
 
     // race state
     public int idx;
-    public int laps = -1;      // completed laps; -1 before first crossing of the start line
-    public int sector;         // highest sector reached in the current lap
+    public int laps = -1;
+    public int sector;
     public boolean finished;
     public int finishMs = -1;
     public int lapStartMs;
@@ -33,8 +52,9 @@ public final class Car {
     public int bestLapMs = -1;
     public float progress;
     public int place;
-    public float wrongWay;     // seconds driving the wrong way
+    public float wrongWay;
     public int hits;
+    public float airTime;
 
     public Car(CarSpec spec, int color, String name, boolean player, int number) {
         this.spec = spec;
@@ -60,12 +80,34 @@ public final class Car {
         return vx * M.cos(a) + vy * M.sin(a);
     }
 
+    /** Horizontal physics. The vertical motion is handled by {@link #stepHeight}. */
     public void step(float dt, Track t) {
         TrackDef def = t.def;
         float fx = M.cos(a), fy = M.sin(a);
         float rx = -fy, ry = fx;
         float vf = vx * fx + vy * fy;
         float vr = vx * rx + vy * ry;
+
+        steer = M.approach(steer, inSteer, dt * 7f);
+        float absV0 = Math.abs(vf);
+        wheelSpin += vf * dt * 0.12f;
+
+        if (air) {
+            // no traction in the air: keep momentum, tiny drag, slight rotation
+            vf -= vf * 0.05f * dt;
+            a = M.wrapAngle(a + spin * dt);
+            spin *= M.exp(-1.5f * dt);
+            vx = fx * vf + rx * vr;
+            vy = fy * vf + ry * vr;
+            x += vx * dt;
+            y += vy * dt;
+            if (turbo > 0) turbo -= dt;
+            if (hitCooldown > 0) hitCooldown -= dt;
+            if (stun > 0) stun -= dt;
+            pitch = M.approach(pitch, M.clamp(vz / 1100f, -0.3f, 0.3f), dt * 2f);
+            roll = M.approach(roll, 0, dt * 2f);
+            return;
+        }
 
         float sMul = 1f, gMul = def.roadGrip, extraDrag = 0f, aMul = 1f;
         float pen = 1f - spec.offroad;
@@ -79,20 +121,38 @@ public final class Car {
                 gMul = 0.2f;
                 sMul = 0.97f;
                 break;
+            case Track.ICE:
+                gMul = 0.16f;
+                aMul = 0.55f;
+                break;
             case Track.WATER:
-                sMul = 1f - 0.6f * (0.4f + 0.6f * pen);
+                sMul = 1f - 0.55f * (0.4f + 0.6f * pen);
                 gMul = 0.6f;
-                extraDrag = 2.4f * (0.4f + 0.6f * pen);
+                extraDrag = 2.2f * (0.4f + 0.6f * pen);
                 aMul = 0.6f;
+                break;
+            case Track.MUD:
+                sMul = 1f - 0.5f * (0.3f + 0.7f * pen);
+                gMul = 0.55f;
+                extraDrag = 1.6f * (0.3f + 0.7f * pen);
+                aMul = 0.7f;
+                break;
+            case Track.SAND:
+                sMul = 1f - 0.45f * (0.25f + 0.75f * pen);
+                gMul = 0.8f;
+                extraDrag = 1.8f * (0.25f + 0.75f * pen);
+                aMul = 0.75f;
                 break;
             default:
                 break;
         }
+        if (stun > 0) {
+            stun -= dt;
+            gMul *= 0.5f;
+        }
         boolean boost = turbo > 0;
         float max = spec.maxSpeed * sMul * speedMul * (boost ? 1.32f : 1f);
         float acc = spec.accel * aMul * (boost ? 1.8f : 1f);
-
-        steer = M.approach(steer, inSteer, dt * 7f);
 
         if (inThrottle > 0) {
             if (vf < 0) vf = Math.min(0, vf + spec.brake * dt);
@@ -117,6 +177,12 @@ public final class Car {
         a = M.wrapAngle(a + (yaw + spin) * dt);
         spin *= M.exp(-5f * dt);
 
+        // body tilt for the renderer: lean out of corners, squat / dive with throttle and brakes
+        float lat = yaw * absV;
+        roll = M.approach(roll, M.clamp(-lat / 4200f, -0.14f, 0.14f), dt * 1.2f);
+        float lon = (absV - absV0) / Math.max(dt, 1e-4f);
+        pitch = M.approach(pitch, M.clamp(lon / 9000f, -0.08f, 0.08f), dt * 1.0f);
+
         vx = fx * vf + rx * vr;
         vy = fy * vf + ry * vr;
         x += vx * dt;
@@ -125,11 +191,46 @@ public final class Car {
         if (hitCooldown > 0) hitCooldown -= dt;
     }
 
+    /**
+     * Follows the ground or flies. Returns the landing impact speed (0 if none).
+     */
+    public float stepHeight(float dt, float groundZ) {
+        ground = groundZ;
+        if (!air) {
+            float predicted = z + vz * dt - 0.5f * GRAVITY * dt * dt;
+            if (predicted > groundZ + 0.6f && vz > 40f) {
+                air = true;
+                airTime = 0;
+            } else {
+                float nvz = (groundZ - z) / dt;
+                // a ramp can only lift the car as fast as it drives up the slope (no launch from its side)
+                vz = M.clamp(nvz, -600f, Math.min(900f, speed() * 0.75f + 30f));
+                z = groundZ;
+                return 0;
+            }
+        }
+        airTime += dt;
+        vz -= GRAVITY * dt;
+        z += vz * dt;
+        if (z <= groundZ) {
+            float impact = -vz;
+            z = groundZ;
+            air = false;
+            vz = impact > 260f ? impact * 0.22f : 0f;
+            if (vz > 0) air = true;
+            return impact;
+        }
+        return 0;
+    }
+
     public void place(float x, float y, float a) {
         this.x = x;
         this.y = y;
         this.a = a;
         vx = vy = spin = steer = 0;
+        z = vz = 0;
+        air = false;
         turbo = 0;
+        pitch = roll = 0;
     }
 }

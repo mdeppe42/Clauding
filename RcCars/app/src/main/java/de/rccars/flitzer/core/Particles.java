@@ -1,25 +1,34 @@
 package de.rccars.flitzer.core;
 
-/** A small pool of short-lived particles (dust, smoke, sparks, splashes). */
+/** A pool of short-lived particles (dust, splashes, sparks, feathers) moving in 3D. */
 public final class Particles {
-    private static final int MAX = 420;
-    private final float[] x = new float[MAX], y = new float[MAX], vx = new float[MAX], vy = new float[MAX];
+    public static final int GRAVITY = 1;
+    public static final int FLUTTER = 2;
+    public static final int GLOW = 4;
+
+    private static final int MAX = 520;
+    private final float[] x = new float[MAX], y = new float[MAX], z = new float[MAX];
+    private final float[] vx = new float[MAX], vy = new float[MAX], vz = new float[MAX];
     private final float[] life = new float[MAX], maxLife = new float[MAX], size = new float[MAX], grow = new float[MAX];
-    private final int[] color = new int[MAX];
+    private final int[] color = new int[MAX], flags = new int[MAX];
     private int next;
 
-    public void spawn(float px, float py, float pvx, float pvy, float lifeS, float sz, float growPerS, int col) {
+    public void spawn(float px, float py, float pz, float pvx, float pvy, float pvz, float lifeS, float sz, float growPerS,
+                      int col, int fl) {
         int i = next;
         next = (next + 1) % MAX;
         x[i] = px;
         y[i] = py;
+        z[i] = pz;
         vx[i] = pvx;
         vy[i] = pvy;
+        vz[i] = pvz;
         life[i] = lifeS;
         maxLife[i] = lifeS;
         size[i] = sz;
         grow[i] = growPerS;
         color[i] = col;
+        flags[i] = fl;
     }
 
     public void update(float dt) {
@@ -29,19 +38,42 @@ public final class Particles {
             life[i] -= dt;
             x[i] += vx[i] * dt;
             y[i] += vy[i] * dt;
+            z[i] += vz[i] * dt;
+            int f = flags[i];
+            if ((f & GRAVITY) != 0) {
+                vz[i] -= 900 * dt;
+                if (z[i] < 0) {
+                    z[i] = 0;
+                    vz[i] = 0;
+                    vx[i] *= 0.5f;
+                    vy[i] *= 0.5f;
+                }
+            } else if ((f & FLUTTER) != 0) {
+                vz[i] = Math.max(vz[i] - 300 * dt, -40f);
+                if (z[i] < 0) z[i] = 0;
+                vx[i] += M.sin(life[i] * 9 + i) * 80 * dt;
+            } else {
+                vz[i] *= damp;
+            }
             vx[i] *= damp;
             vy[i] *= damp;
-            size[i] += grow[i] * dt;
+            size[i] = Math.max(0.3f, size[i] + grow[i] * dt);
         }
     }
 
+    /** Draws in view coordinates (x, y*K - z*H). */
     public void draw(Gfx g, float l, float t, float r, float b) {
         for (int i = 0; i < MAX; i++) {
             if (life[i] <= 0) continue;
-            if (x[i] < l - 30 || x[i] > r + 30 || y[i] < t - 30 || y[i] > b + 30) continue;
+            float sx = x[i], sy = Proj.vy(y[i], z[i]);
+            if (sx < l - 30 || sx > r + 30 || sy < t - 30 || sy > b + 30) continue;
             float f = life[i] / maxLife[i];
-            g.setColor(M.alpha(color[i], f));
-            g.fillCircle(x[i], y[i], Math.max(0.5f, size[i]));
+            if ((flags[i] & GLOW) != 0) {
+                g.setColor(M.alpha(color[i], f * 0.35f));
+                g.fillCircle(sx, sy, size[i] * 2f);
+            }
+            g.setColor(M.alpha(color[i], Math.min(1f, f * 1.4f)));
+            g.fillCircle(sx, sy, size[i]);
         }
     }
 

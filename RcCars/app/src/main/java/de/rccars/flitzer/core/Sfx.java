@@ -12,6 +12,16 @@ public final class Sfx {
     public static final int SPLASH = 8;
     public static final int RECORD = 9;
     public static final int BUMP = 10;
+    public static final int LAND = 11;
+    public static final int CROAK = 12;
+    public static final int CLUCK = 13;
+    public static final int BARK = 14;
+    public static final int SQUEAK = 15;
+    public static final int GHOST = 16;
+    public static final int CREAK = 17;
+    public static final int HISS = 18;
+    public static final int FLAP = 19;
+    public static final int FALL = 20;
 
     private Sfx() {
     }

@@ -12,6 +12,8 @@ final class RaceScreen {
     private String recordText;
     private float[] mini;
     private int miniN;
+    private float[][] miniBr;
+    private float lastRender = -1;
     private boolean cLeft, cRight, cGas, cBrake;
 
     RaceScreen(Game game) {
@@ -25,6 +27,8 @@ final class RaceScreen {
         recordsChecked = false;
         recordText = null;
         mini = null;
+        miniBr = null;
+        lastRender = -1;
     }
 
     // ------------------------------------------------------------------ layout
@@ -199,7 +203,11 @@ final class RaceScreen {
         ui.beginFrame();
         Race r = game.race;
         float vw = game.vw, cx = vw / 2;
-        r.render(g, vw, Game.VH, game.tiles, game.time);
+        float dt = lastRender < 0 ? 0 : M.clamp(game.time - lastRender, 0f, 0.1f);
+        lastRender = game.time;
+        synchronized (TrackTiles.LOCK) {
+            game.world.draw(g, vw, Game.VH, paused ? 0 : dt);
+        }
 
         if (!results) {
             hud(g, r, vw);
@@ -282,12 +290,29 @@ final class RaceScreen {
                 mini[i * 2] = t.px[k];
                 mini[i * 2 + 1] = t.py[k];
             }
+            miniBr = new float[t.branches.length][];
+            for (int b = 0; b < t.branches.length; b++) {
+                Path p = t.branches[b].path;
+                int n = (p.n + 2) / 3;
+                float[] a = new float[n * 2];
+                for (int i = 0; i < n; i++) {
+                    int k = Math.min(p.n - 1, i * 3);
+                    a[i * 2] = p.px[k];
+                    a[i * 2 + 1] = p.py[k];
+                }
+                a[n * 2 - 2] = p.px[p.n - 1];
+                a[n * 2 - 1] = p.py[p.n - 1];
+                miniBr[b] = a;
+            }
         }
         g.setColor(0x6E000000);
         g.fillRoundRect(ml - 8, mt, ml + mw + 8, mt + mh + 16, 14);
         g.save();
         g.translate(ml, mt + 8);
         g.scale(ms, ms);
+        g.setColor(0x77FFFFFF);
+        g.setStrokeWidth(t.hw * 0.8f);
+        for (int b = 0; b < miniBr.length; b++) g.strokePoly(miniBr[b], miniBr[b].length / 2, false);
         g.setColor(0xAAFFFFFF);
         g.setStrokeWidth(t.hw * 1.2f);
         g.strokePoly(mini, miniN, true);

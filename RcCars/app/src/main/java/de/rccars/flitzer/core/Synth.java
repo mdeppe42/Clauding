@@ -179,6 +179,61 @@ public final class Synth {
                 float nz = rand();
                 return nz * 0.25f * M.exp(-t * 7f) * (0.6f + 0.4f * (float) Math.sin(t * 90));
             }
+            case Sfx.LAND:
+                if (t > 0.25f) return end(v);
+                return rand() * 0.25f * M.exp(-t * 30f) + tone(v, 75f - t * 80f, dt) * 0.55f * M.exp(-t * 16f);
+            case Sfx.CROAK: {
+                // "quaak": a buzzy low tone chopped into pulses
+                if (t > 0.42f) return end(v);
+                float f = 150f + 40f * M.sin(t * 9f);
+                float w = tone(v, f, dt);
+                float buzz = w > 0.3f ? 1f : (w < -0.3f ? -1f : w * 3f);
+                float pulse = M.sin(t * 2f * M.PI * 26f) > -0.2f ? 1f : 0.15f;
+                float gap = t > 0.17f && t < 0.24f ? 0f : 1f;
+                return buzz * pulse * gap * 0.2f * env(t, 0.42f);
+            }
+            case Sfx.CLUCK: {
+                if (t > 0.42f) return end(v);
+                float lt = t % 0.14f;
+                if (lt > 0.07f) return tone(v, 1, dt) * 0f;
+                return tone(v, 950f - lt * 5000f, dt) * 0.22f * M.exp(-lt * 28f) + rand() * 0.04f * M.exp(-lt * 40f);
+            }
+            case Sfx.BARK: {
+                if (t > 0.5f) return end(v);
+                float lt = t % 0.27f;
+                if (lt > 0.16f) return tone(v, 1, dt) * 0f;
+                float f = 480f - lt * 1500f;
+                float w = tone(v, f, dt);
+                return (w * 0.6f + (w > 0 ? 0.2f : -0.2f) + rand() * 0.25f) * 0.32f * env(lt, 0.16f);
+            }
+            case Sfx.SQUEAK:
+                if (t > 0.14f) return end(v);
+                return tone(v, 1900f + t * 6000f, dt) * 0.15f * env(t, 0.14f);
+            case Sfx.GHOST: {
+                if (t > 1.1f) return end(v);
+                float f = 260f + 70f * M.sin(t * 5f) + 12f * M.sin(t * 38f);
+                float e = M.sin(M.PI * t / 1.1f);
+                return (tone(v, f, dt) * 0.8f + rand() * 0.05f) * 0.2f * e * e;
+            }
+            case Sfx.CREAK: {
+                if (t > 0.6f) return end(v);
+                float f = 95f + 45f * M.sin(t * 7f);
+                double p = vPhase[v] - Math.floor(vPhase[v]);
+                tone(v, f, dt);
+                float tick = (float) Math.exp(-p * 9.0);
+                return tick * 0.3f * env(t, 0.6f) * (0.7f + 0.3f * M.sin(t * 60f));
+            }
+            case Sfx.HISS:
+                if (t > 0.55f) return end(v);
+                return rand() * 0.16f * M.sin(M.PI * t / 0.55f);
+            case Sfx.FLAP: {
+                if (t > 0.5f) return end(v);
+                float lt = t % 0.11f;
+                return rand() * 0.18f * M.exp(-lt * 45f) * env(t, 0.5f);
+            }
+            case Sfx.FALL:
+                if (t > 0.75f) return end(v);
+                return tone(v, 820f * M.exp(-t * 2.6f), dt) * 0.25f * env(t, 0.75f);
             default:
                 return end(v);
         }

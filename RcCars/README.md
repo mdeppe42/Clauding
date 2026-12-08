@@ -1,13 +1,20 @@
 # RC Flitzer
 
-Ein Android-Rennspiel mit ferngesteuerten Spielzeugautos in der Draufsicht: Vier kleine
-RC-Flitzer rasen durchs Kinderzimmer, den Garten, die Garage und die Küche, über Teppich,
-Gras, Ölflecken und glatte Fliesen, vorbei an Bauklötzen, Gartenzwergen und Stuhlbeinen.
+Ein Android-Rennspiel mit ferngesteuerten Spielzeugautos in schräger Draufsicht (2,5D):
+Vier kleine RC-Flitzer rasen über sechs Strecken – am Seerosenteich, quer über eine Baustelle,
+über einen Bauernhof, durch einen Hinterhof, über Minigolfbahnen und nachts über einen Spukfriedhof.
+Mit Sprungschanzen, Brücken, Tunneln, Abkürzungen, Schlamm, Sand, Wasser und Glibber sowie
+Tieren und beweglichen Hindernissen, die einem in die Quere kommen.
 
-Alles (Grafik, Sound, Strecken) wird im Code erzeugt. Es gibt keine Bilddateien außer dem
-App-Icon und keine Bibliotheken. Die APK ist etwa 180 KB groß.
+Alles (Grafik, Sound, Strecken) wird im Code erzeugt: Boden, Wasser, Schatten, 3D-Autos und
+Requisiten werden beim Laden einer Strecke berechnet und als Bildkacheln vorbereitet. Es gibt keine
+Bilddateien außer dem App-Icon und keine Bibliotheken.
 
-![Rennen](docs/race.png)
+![Rennen](docs/race.jpg)
+
+![Menü](docs/menu.jpg)
+
+![Strecken](docs/tracks.jpg)
 
 ## Spielen
 
@@ -21,15 +28,27 @@ App-Icon und keine Bibliotheken. Die APK ist etwa 180 KB groß.
 | Bremse / Rückwärts | BREMSE (gedrückt halten fährt rückwärts) | ↓ / S / L2 / X |
 | Pause | ❚❚ oben rechts oder Zurück-Taste | Esc / P / Start |
 
-* **4 Strecken:** Kinderzimmer (Teppich-Rallye), Garten (Teich, Pfützen, Gartenzwerge),
-  Garage (Achterstrecke mit Kreuzung und Ölflecken), Küche (rutschige Fliesen, Tisch- und Stuhlbeine, Milchpfütze)
+* **6 Strecken** (eigene Entwürfe):
+  * **Seerosenteich** – Holzsteg über den Teicharm, Bach mit Sprungschanze, Abkürzung durch die Schilf-Furt,
+    Frösche hüpfen über die Strecke, Enten auf dem Teich
+  * **Baustelle** – Achterkurs mit Rampenbrücke über die Kreuzung, Betonrohr-Tunnel, Sand-Abkürzung,
+    Abrissbirnen, Walze, Hütchen und Fässer zum Umfahren (oder Umschubsen)
+  * **Bauernhof** – Wasserfurten, Durchfahrt durch die Scheune, Bodenwellen, Schlamm-Abkürzung über die Weide,
+    Reifenschaukeln, Maulwürfe, die Autos hochwerfen, und Hühner
+  * **Hinterhof** – Tunnel unter dem Gartentisch, Sandkasten-Abkürzung, Rampe am Gartenschlauch,
+    Hund an der Hundehütte (Achtung, er schnappt!), Katzen, Gartenzwerge
+  * **Minigolf** – Kunstrasenbahn durch die Windmühle (die Flügel drehen sich), Brücke über den Teich,
+    Abkürzung durch den Bunker, rollende Golfbälle
+  * **Geisterfriedhof** – nachts mit Laternenlicht und Nebel: Gruft-Tunnel, Sensenpendel, Fallgruben,
+    Hände aus dem Boden, Geister, Fledermäuse und eine Glibber-Abkürzung
 * **3 Autos:** *Blitz* (schnell, rutschig), *Buggy* (beschleunigt stark, fährt gut im Gelände),
   *Brummi* (schwer, griffig, schiebt andere weg) – jeweils in 8 Farben
 * **3 computergesteuerte Gegner**, Schwierigkeit Leicht / Mittel / Schwer, 2, 3 oder 5 Runden
-* **Turbo-Blitze** auf der Strecke, Hindernisse zum Wegschubsen (Bälle, Hütchen, Dosen, Obst …)
+* **Turbo-Blitze** auf der Strecke, Hindernisse zum Wegschubsen (Hütchen, Fässer, Bälle, Kürbisse …)
+* **Untergründe:** Schlamm bremst, Sand ebenso, Wasser spritzt, Eis/Glibber ist rutschig, tiefes Wasser heißt „Platsch!“
 * Bestzeiten (Runde und Rennen) und Siege werden pro Strecke gespeichert
 * Motor-, Reifen- und Effektsounds werden live synthetisiert; Vibration bei harten Treffern
-* Runden zählen nur, wenn alle Sektoren durchfahren wurden (Abkürzen lohnt nicht)
+* Runden zählen nur, wenn alle Sektoren durchfahren wurden – die eingebauten Abkürzungen sind erlaubt
 
 ## Bauen
 
@@ -70,15 +89,18 @@ und zeichnet über eine kleine `Gfx`-Schnittstelle. Unter `desktop/` gibt es daf
 ```
 app/src/main/java/de/rccars/flitzer/
   MainActivity, GameView, AndroidGfx, AndroidImage, AndroidAudio   Android-Anbindung
-  core/Game, MenuScreen, RaceScreen, Ui                            Bildschirme und Bedienung
-  core/Race, Car, CarSpec, AiDriver                                Rennen, Fahrphysik (120 Hz), KI
-  core/Track, TrackDef, TrackDefs, Obstacle                        Strecken (Spline), Hindernisse
-  core/TrackPainter, TrackTiles, CarPainter, ObstaclePainter,
-       Particles, SkidMarks                                        Grafik
-  core/Synth, Sfx                                                  Sound-Synthese
+  core/Game, MenuScreen, RaceScreen, Ui                            Bildschirme, Laden im Hintergrund
+  core/Race, Car, CarSpec, AiDriver, Critter                       Rennen, Fahrphysik (120 Hz), Sprünge, KI, Tiere
+  core/Track, TrackDef, TrackDefs, Path, Obstacle                  Strecken (Spline), Brücken, Tunnel, Abkürzungen
+  core/Proj, G3, Noise                                             Schrägprojektion, 3D-Grundformen, Rauschen
+  core/GroundPainter                                               Boden pro Pixel (Gras, Erde, Wasser, Schlamm …)
+  core/PropPainter, CarRenderer, CritterPainter, StructurePainter  Requisiten, 3D-Autos, Tiere, Brücken/Tunnel
+  core/Scenery, TrackTiles, WorldRenderer                          Tiefensortierung, Bildkacheln, Bildaufbau
+  core/Particles, SkidMarks, Synth, Sfx                            Effekte, Reifenspuren, Sound-Synthese
 desktop/src/de/rccars/flitzer/desktop/                             Desktop-Fenster, Tests, Screenshots, Icons
 ```
 
 Eine neue Strecke ist eine Liste von Kontrollpunkten in `TrackDefs` (geschlossener Catmull-Rom-Spline)
-plus Hindernisse, Zonen (Wasser/Öl) und Deko. `./build.sh test` meldet zu enge Kurven oder
-Hindernisse auf der Fahrbahn und legt Vorschaubilder unter `build/preview` ab.
+plus Brücken, Tunnel, Rampen, Abkürzungen, Zonen (Wasser, Schlamm, Sand, Eis), Tiere, Hindernisse und Deko.
+`./build.sh test` meldet zu enge Kurven, zu nahe Streckenteile oder Hindernisse auf der Fahrbahn und legt
+Plan- und Vorschaubilder unter `build/preview` ab.

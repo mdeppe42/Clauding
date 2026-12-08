@@ -23,16 +23,24 @@ public final class Game {
     final Settings settings;
     final TrackDef[] defs;
     private final Track[] tracks;
-    GImage[] thumbs;
+    private final Scenery[] sceneries;
+    private final GImage[] thumbs;
+    private Thread thumbThread;
 
     int screen = MENU;
     Race race;
+    WorldRenderer world;
     TrackTiles tiles;
     private int tilesTrack = -1;
     float time;
     float scale = 1f, vw = 1280f;
     private int screenW, screenH;
-    private int loadingFrames;
+
+    // background loading of a track's pictures
+    private TrackTiles loadingTiles;
+    private int loadingTrack = -1;
+    private boolean loadDone;
+    private float loadT;
 
     final MenuScreen menu;
     final RaceScreen raceScreen;
@@ -54,6 +62,8 @@ public final class Game {
         settings = new Settings(platform.storage());
         defs = TrackDefs.all();
         tracks = new Track[defs.length];
+        sceneries = new Scenery[defs.length];
+        thumbs = new GImage[defs.length];
         menu = new MenuScreen(this);
         raceScreen = new RaceScreen(this);
         platform.setAudioEnabled(settings.sound);
@@ -77,9 +87,54 @@ public final class Game {
         return scale;
     }
 
-    Track track(int i) {
+    synchronized Track track(int i) {
         if (tracks[i] == null) tracks[i] = new Track(defs[i]);
         return tracks[i];
+    }
+
+    synchronized Scenery scenery(int i) {
+        if (sceneries[i] == null) sceneries[i] = new Scenery(track(i));
+        return sceneries[i];
+    }
+
+    /** True while a track is being prepared (for tools that drive the game). */
+    public boolean isLoading() {
+        return screen == LOADING;
+    }
+
+    /** True once all menu pictures are made (for tools that drive the game). */
+    public synchronized boolean thumbsReady() {
+        for (int i = 0; i < thumbs.length; i++) if (thumbs[i] == null) return false;
+        return true;
+    }
+
+    /** The menu picture of track i, or null while it is being made. */
+    synchronized GImage thumb(int i) {
+        return thumbs[i];
+    }
+
+    /** Starts making the menu pictures in the background (once the screen size is known). */
+    void ensureThumbs(final int widthPx) {
+        if (thumbThread != null) return;
+        thumbThread = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                int first = settings.track;
+                for (int k = 0; k < defs.length; k++) {
+                    int i = (first + k) % defs.length;
+                    GImage img = TrackTiles.overview(platform, track(i), widthPx);
+                    synchronized (Game.this) {
+                        thumbs[i] = img;
+                    }
+                }
+            }
+        }, "thumbs");
+        thumbThread.setPriority(Thread.MIN_PRIORITY);
+        thumbThread.start();
+    }
+
+    private static int threads() {
+        return M.clamp(Runtime.getRuntime().availableProcessors(), 1, 4);
     }
 
     public boolean wantsTilt() {
@@ -100,7 +155,12 @@ public final class Game {
         time += dt;
         switch (screen) {
             case LOADING:
-                if (++loadingFrames >= 3) startRaceNow();
+                loadT += dt;
+                boolean ready;
+                synchronized (this) {
+                    ready = loadDone;
+                }
+                if (ready && loadT > 0.3f) startRaceNow();
                 break;
             case RACE:
                 raceScreen.update(dt);
@@ -140,14 +200,26 @@ public final class Game {
         g.setColor(0xFF1B2333);
         g.fillRect(0, 0, vw, VH);
         TrackDef d = defs[settings.track];
-        Ui.text(g, d.name, vw / 2, VH / 2 - 20, 54, Gfx.ALIGN_CENTER, 0xFFFFFFFF);
-        Ui.text(g, "Strecke wird aufgebaut ...", vw / 2, VH / 2 + 40, 26, Gfx.ALIGN_CENTER, 0xFFB0BEC5);
-        float w = 300, p = (loadingFrames % 30) / 30f;
+        GImage th = thumb(settings.track);
+        float cy = VH / 2;
+        if (th != null) {
+            float tw = 520, thh = tw * th.height() / th.width();
+            float tx = vw / 2 - tw / 2, ty = 70;
+            g.setColor(0x55000000);
+            g.fillRoundRect(tx - 6, ty - 6, tx + tw + 6, ty + thh + 6, 12);
+            g.image(th, 0, 0, th.width(), th.height(), tx, ty, tw, thh);
+            cy = ty + thh + 70;
+        }
+        Ui.text(g, d.name, vw / 2, cy, 50, Gfx.ALIGN_CENTER, 0xFFFFFFFF);
+        Ui.plainText(g, d.subtitle, vw / 2, cy + 36, 22, Gfx.ALIGN_CENTER, 0xFFB0BEC5, false);
+        TrackTiles lt = loadingTiles;
+        float p = lt != null ? lt.progress() : 1f;
+        float w = 360, by = cy + 64;
         g.setColor(0x33FFFFFF);
-        g.fillRoundRect(vw / 2 - w / 2, VH / 2 + 70, vw / 2 + w / 2, VH / 2 + 82, 6);
+        g.fillRoundRect(vw / 2 - w / 2, by, vw / 2 + w / 2, by + 14, 7);
         g.setColor(0xFFFFC107);
-        float x = vw / 2 - w / 2 + p * (w - 60);
-        g.fillRoundRect(x, VH / 2 + 70, x + 60, VH / 2 + 82, 6);
+        g.fillRoundRect(vw / 2 - w / 2, by, vw / 2 - w / 2 + Math.max(14, w * p), by + 14, 7);
+        Ui.plainText(g, "Strecke wird aufgebaut ...", vw / 2, by + 44, 18, Gfx.ALIGN_CENTER, 0xFF90A4AE, false);
     }
 
     // ------------------------------------------------------------------ screen changes
@@ -155,40 +227,83 @@ public final class Game {
     void startRace() {
         settings.save();
         screen = LOADING;
-        loadingFrames = 0;
+        loadT = 0;
         sfx(Sfx.CLICK, 1f);
+        final int ti = settings.track;
+        synchronized (this) {
+            if (tiles != null && tilesTrack == ti) {
+                loadDone = true;
+                return;
+            }
+            if (tiles != null) {
+                tiles.dispose();
+                tiles = null;
+                tilesTrack = -1;
+            }
+            loadDone = false;
+            loadingTrack = ti;
+            // as sharp as the screen shows the track at normal zoom; TrackTiles caps it by memory
+            loadingTiles = new TrackTiles(platform, track(ti), scenery(ti), scale * VH / 560f);
+        }
+        final TrackTiles tt = loadingTiles;
+        Thread th = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                tt.buildAll(threads());
+                synchronized (Game.this) {
+                    if (tt.cancelled()) tt.dispose();
+                    else loadDone = true;
+                }
+            }
+        }, "loader");
+        th.setPriority(Thread.NORM_PRIORITY - 1);
+        th.start();
+    }
+
+    private void cancelLoading() {
+        synchronized (this) {
+            if (loadingTiles != null) {
+                if (loadDone) loadingTiles.dispose();
+                else loadingTiles.cancel();
+            }
+            loadingTiles = null;
+            loadDone = false;
+        }
     }
 
     private void startRaceNow() {
-        Track t = track(settings.track);
-        if (tiles == null || tilesTrack != settings.track) {
-            if (tiles != null) tiles.dispose();
-            tiles = new TrackTiles(platform, t, scale);
-            tilesTrack = settings.track;
+        synchronized (this) {
+            if (loadingTiles != null) {
+                tiles = loadingTiles;
+                tilesTrack = loadingTrack;
+                loadingTiles = null;
+            }
+            loadDone = false;
         }
-        race = new Race(t, CarSpec.ALL[settings.car], CarSpec.COLORS[settings.color], settings.laps(),
-                settings.difficulty, true, System.nanoTime());
-        raceScreen.begin();
+        newRace();
         screen = RACE;
         platform.setTiltEnabled(settings.tilt);
         clearPointers();
     }
 
-    void restartRace() {
-        race = new Race(track(settings.track), CarSpec.ALL[settings.car], CarSpec.COLORS[settings.color],
-                settings.laps(), settings.difficulty, true, System.nanoTime());
+    private void newRace() {
+        race = new Race(track(tilesTrack), CarSpec.ALL[settings.car], CarSpec.COLORS[settings.color], settings.laps(),
+                settings.difficulty, true, System.nanoTime());
+        world = new WorldRenderer(race, scenery(tilesTrack), tiles);
         raceScreen.begin();
+    }
+
+    void restartRace() {
+        newRace();
         clearPointers();
     }
 
     void toMenu() {
+        if (screen == LOADING) cancelLoading();
         screen = MENU;
         race = null;
-        if (tiles != null) {
-            tiles.dispose();
-            tiles = null;
-            tilesTrack = -1;
-        }
+        world = null;
+        // keep the pictures of the last track: starting it again is then instant
         synth.setEngine(0, 0, false);
         synth.setSkid(0);
         synth.setOther(0, 0);
@@ -293,6 +408,7 @@ public final class Game {
     public boolean back() {
         if (screen == MENU) return false;
         if (screen == RACE) raceScreen.back();
+        else if (screen == LOADING) toMenu();
         return true;
     }
 

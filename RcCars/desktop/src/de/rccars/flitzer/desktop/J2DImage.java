@@ -37,6 +37,11 @@ public final class J2DImage implements GImage {
     }
 
     @Override
+    public void setPixels(int[] argb, int x, int y, int w, int h) {
+        image.setRGB(x, y, w, h, argb, 0, w);
+    }
+
+    @Override
     public void finishDrawing() {
         if (g2 != null) {
             g2.dispose();

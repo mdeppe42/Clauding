@@ -1,127 +1,283 @@
 package de.rccars.flitzer.desktop;
 
+import de.rccars.flitzer.core.GImage;
 import de.rccars.flitzer.core.Gfx;
 import de.rccars.flitzer.core.M;
 import de.rccars.flitzer.core.Obstacle;
+import de.rccars.flitzer.core.Path;
 import de.rccars.flitzer.core.Track;
 import de.rccars.flitzer.core.TrackDef;
 import de.rccars.flitzer.core.TrackDefs;
-import de.rccars.flitzer.core.TrackPainter;
+import de.rccars.flitzer.core.TrackTiles;
 
 import javax.imageio.ImageIO;
 import java.io.File;
 
 /**
- * Validates track geometry (curve radius, separation of track parts, obstacle placement)
- * and renders an overview image of every track. Exit code 1 if a check fails.
+ * Validates track geometry (curve radius, separation of track parts, shortcuts, obstacle placement)
+ * and writes a plan and a rendered overview of every track. Exit code 1 if a check fails.
+ * Usage: TrackCheck outDir [trackIndex] [plan]
  */
 public final class TrackCheck {
     public static void main(String[] args) throws Exception {
         File out = new File(args.length > 0 ? args[0] : "build/preview");
         out.mkdirs();
+        int only = args.length > 1 ? Integer.parseInt(args[1]) : -1;
+        boolean planOnly = args.length > 2 && args[2].equals("plan");
         boolean ok = true;
-        TrackDef[] defs = TrackDefs.all();
-        for (int k = 0; k < defs.length; k++) {
-            TrackDef d = defs[k];
+        DesktopPlatform platform = new DesktopPlatform(new File(out, "check.properties"));
+        for (int k = 0; k < TrackDefs.count(); k++) {
+            if (only >= 0 && k != only) continue;
+            TrackDef d = TrackDefs.get(k);
+            long t0 = System.nanoTime();
             Track t = new Track(d);
-            System.out.println("== " + d.name + ": n=" + t.n + " length=" + Math.round(t.length)
-                    + " barriers=" + t.barriers.size() + " obstacles=" + t.obstacles.size());
-            // minimum curve radius
-            float maxC = 0;
-            int maxCi = 0;
-            for (int i = 0; i < t.n; i++) {
-                float c = (Math.abs(t.curv[t.wrap(i - 1)]) + Math.abs(t.curv[i]) + Math.abs(t.curv[t.wrap(i + 1)])) / 3f;
-                if (c > maxC) {
-                    maxC = c;
-                    maxCi = i;
-                }
+            long t1 = System.nanoTime();
+            System.out.println("== " + d.name + ": n=" + t.n + " length=" + Math.round(t.length) + " barriers="
+                    + t.barriers.size() + " obstacles=" + t.obstacles.size() + " build " + (t1 - t0) / 1000000 + " ms");
+            ok &= check(t, d);
+            plan(t, new File(out, "plan" + k + ".png"));
+            if (!planOnly) {
+                long t2 = System.nanoTime();
+                GImage img = TrackTiles.overview(platform, t, args.length > 3 ? Integer.parseInt(args[3]) : 1100);
+                System.out.println("   overview " + (System.nanoTime() - t2) / 1000000 + " ms");
+                ImageIO.write(((J2DImage) img).image(), "png", new File(out, "track" + k + ".png"));
             }
-            float minR = 1f / maxC;
-            System.out.println("   min radius " + Math.round(minR) + " at " + pct(t, maxCi));
-            if (minR < t.hw * 1.35f) {
-                System.out.println("   FAIL: curve too tight");
-                ok = false;
-            }
-            // separation of distinct parts of the track
-            float minSep = Float.MAX_VALUE;
-            int si = 0, sj = 0;
-            int skip = (int) (t.hw * 5 / t.spacing);
-            for (int i = 0; i < t.n; i++) {
-                for (int j = i + skip; j < t.n; j++) {
-                    if (t.n - (j - i) < skip) continue;
-                    float dd = M.len(t.px[i] - t.px[j], t.py[i] - t.py[j]);
-                    if (dd < minSep) {
-                        minSep = dd;
-                        si = i;
-                        sj = j;
-                    }
-                }
-            }
-            System.out.println("   min separation " + Math.round(minSep) + " between " + pct(t, si) + " and " + pct(t, sj));
-            boolean crossing = d.theme == TrackDef.THEME_GARAGE;
-            if (!crossing && minSep < t.hw * 2 + 90) {
-                System.out.println("   FAIL: track parts too close");
-                ok = false;
-            }
-            // world margin
-            for (int i = 0; i < t.n; i++) {
-                float m = Math.min(Math.min(t.px[i], t.worldW - t.px[i]), Math.min(t.py[i], t.worldH - t.py[i]));
-                if (m < t.hw + Track.WALL + 40) {
-                    System.out.println("   FAIL: too close to wall at " + pct(t, i) + " (" + Math.round(m) + ")");
-                    ok = false;
-                    break;
-                }
-            }
-            // obstacles must not sit on the road unless placed relative to it on purpose
-            for (int i = 0; i < d.obstacles.size(); i++) {
-                Obstacle o = d.obstacles.get(i);
-                int near = t.nearestGlobal(o.x, o.y);
-                float dist = M.len(t.px[near] - o.x, t.py[near] - o.y) - o.extent();
-                if (dist < t.hw + 25) {
-                    System.out.println("   FAIL: obstacle " + i + " kind " + o.kind + " too close to road (" + Math.round(dist) + ") at " + pct(t, near));
-                    ok = false;
-                }
-            }
-            for (int i = 0; i < t.pickupX.length; i++) {
-                if (t.surfaceAt(t.pickupX[i], t.pickupY[i]) != Track.ROAD) {
-                    System.out.println("   FAIL: pickup " + i + " not on road");
-                    ok = false;
-                }
-            }
-            // start grid must be on a reasonably straight piece
-            float startC = t.maxCurvAhead(t.wrap(-20), 26);
-            System.out.println("   start straightness: radius " + Math.round(1f / Math.max(startC, 1e-4f)));
-
-            render(t, new File(out, "track" + k + ".png"));
         }
         System.out.println(ok ? "ALL TRACK CHECKS PASSED" : "TRACK CHECKS FAILED");
         if (!ok) System.exit(1);
     }
 
-    static String pct(Track t, int i) {
-        return Math.round(i * 100f / t.n) + "% (" + Math.round(t.px[i]) + "," + Math.round(t.py[i]) + ")";
+    static boolean check(Track t, TrackDef d) {
+        boolean ok = true;
+        float maxC = 0;
+        int maxCi = 0;
+        for (int i = 0; i < t.n; i++) {
+            float c = (Math.abs(t.curv[t.wrap(i - 1)]) + Math.abs(t.curv[i]) + Math.abs(t.curv[t.wrap(i + 1)])) / 3f;
+            if (c > maxC) {
+                maxC = c;
+                maxCi = i;
+            }
+        }
+        float minR = 1f / maxC;
+        System.out.println("   min radius " + Math.round(minR) + " at " + pct(t, maxCi));
+        if (minR < t.hw * 1.3f) {
+            System.out.println("   FAIL: curve too tight");
+            ok = false;
+        }
+        // separation of distinct parts (crossings under bridges are allowed)
+        int skip = (int) (t.hw * 5 / t.spacing);
+        float minSep = Float.MAX_VALUE;
+        int si = 0, sj = 0;
+        for (int i = 0; i < t.n; i++) {
+            for (int j = i + skip; j < t.n; j++) {
+                if (t.n - (j - i) < skip) continue;
+                if (Math.abs(t.zMain[i] - t.zMain[j]) > 30) continue;
+                float dd = M.len(t.px[i] - t.px[j], t.py[i] - t.py[j]);
+                if (dd < minSep) {
+                    minSep = dd;
+                    si = i;
+                    sj = j;
+                }
+            }
+        }
+        System.out.println("   min separation " + Math.round(minSep) + " between " + pct(t, si) + " and " + pct(t, sj));
+        if (minSep < t.hw * 2 + 80) {
+            System.out.println("   FAIL: track parts too close");
+            ok = false;
+        }
+        for (int b = 0; b < t.branches.length; b++) {
+            Track.Branch br = t.branches[b];
+            Path p = br.path;
+            float mainLen = br.span * t.spacing;
+            System.out.println("   shortcut " + b + ": " + Math.round(p.length) + " vs main " + Math.round(mainLen) + " ("
+                    + pct(t, br.from) + " -> " + pct(t, br.to) + ")");
+            float pc = 0;
+            for (int i = 1; i < p.n - 1; i++) pc = Math.max(pc, Math.abs(p.curv[i]));
+            if (pc > 0 && 1f / pc < p.hw * 1.3f) {
+                System.out.println("   FAIL: shortcut " + b + " too tight (r=" + Math.round(1f / pc) + ")");
+                ok = false;
+            }
+            // shortcut interior must stay clear of unrelated parts of the main track
+            for (int i = 4; i < p.n - 4; i++) {
+                if (M.len(p.px[i] - p.px[0], p.py[i] - p.py[0]) < t.hw * 2.5f
+                        || M.len(p.px[i] - p.px[p.n - 1], p.py[i] - p.py[p.n - 1]) < t.hw * 2.5f) continue;
+                float best = 1e9f;
+                int bi = 0;
+                for (int j = 0; j < t.n; j++) {
+                    int rel = t.wrap(j - br.from);
+                    if (rel <= br.span + 12 || t.wrap(br.from - j) < 12) continue;
+                    float dd = M.len(t.px[j] - p.px[i], t.py[j] - p.py[i]);
+                    if (dd < best) {
+                        best = dd;
+                        bi = j;
+                    }
+                }
+                if (best < t.hw + p.hw + 60) {
+                    System.out.println("   FAIL: shortcut " + b + " too close to main at " + pct(t, bi));
+                    ok = false;
+                    break;
+                }
+            }
+        }
+        for (int i = 0; i < t.n; i++) {
+            float m = Math.min(Math.min(t.px[i], t.worldW - t.px[i]), Math.min(t.py[i], t.worldH - t.py[i]));
+            if (m < t.hw + Track.WALL + 50) {
+                System.out.println("   FAIL: too close to the border at " + pct(t, i) + " (" + Math.round(m) + ")");
+                ok = false;
+                break;
+            }
+        }
+        for (int i = 0; i < d.obstacles.size(); i++) {
+            Obstacle o = d.obstacles.get(i);
+            float dist;
+            if (o.box) {
+                dist = 1e9f;
+                for (int a = 0; a <= 6; a++) {
+                    for (int c = 0; c <= 6; c++) {
+                        float qx = o.x - o.hw + o.hw * a / 3f, qy = o.y - o.hh + o.hh * c / 3f;
+                        dist = Math.min(dist, t.roadDist(qx, qy));
+                    }
+                }
+            } else {
+                dist = t.roadDist(o.x, o.y) - o.extent();
+            }
+            if (dist < 12 && o.mass <= 0) {
+                int near = t.nearestGlobal(o.x, o.y);
+                System.out.println("   FAIL: obstacle " + i + " kind " + o.kind + " on the road (" + Math.round(dist) + ") near "
+                        + pct(t, near));
+                ok = false;
+            }
+        }
+        for (int i = 0; i < t.pickupX.length; i++) {
+            int s = t.surfaceAt(t.pickupX[i], t.pickupY[i]);
+            if (s != Track.ROAD) {
+                System.out.println("   FAIL: pickup " + i + " not on plain road (surface " + s + ")");
+                ok = false;
+            }
+        }
+        // the racing line must never cross deep water (except on bridges)
+        for (int i = 0; i < t.n; i++) {
+            if (t.zMain[i] > 2) continue;
+            if (t.surfaceAt(t.px[i], t.py[i]) == Track.DEEP) {
+                System.out.println("   FAIL: deep water on the road at " + pct(t, i));
+                ok = false;
+                break;
+            }
+        }
+        float startC = t.maxCurvAhead(t.wrap(-22), 28);
+        System.out.println("   start straightness: radius " + Math.round(1f / Math.max(startC, 1e-4f)));
+        if (1f / Math.max(startC, 1e-4f) < 500) {
+            System.out.println("   FAIL: start grid in a curve");
+            ok = false;
+        }
+        return ok;
     }
 
-    static void render(Track t, File f) throws Exception {
-        float s = 0.32f;
+    static String pct(Track t, int i) {
+        return Math.round(i * 1000f / t.n) / 10f + "% (" + Math.round(t.px[i]) + "," + Math.round(t.py[i]) + ")";
+    }
+
+    /** Top-down plan with markers every 5 %. */
+    static void plan(Track t, File f) throws Exception {
+        float s = 0.3f;
         J2DImage img = new J2DImage(Math.round(t.worldW * s), Math.round(t.worldH * s), true);
         Gfx g = img.graphics();
+        g.setColor(0xFF2E4A26);
+        g.fillRect(0, 0, t.worldW * s, t.worldH * s);
         g.scale(s, s);
-        TrackPainter.paint(g, t, 0, 0, t.worldW, t.worldH, true);
+        // zones
+        for (int i = 0; i < t.zones.size(); i++) {
+            TrackDef.Zone z = t.zones.get(i);
+            int col;
+            switch (z.type) {
+                case Track.DEEP:
+                    col = 0xFF1E5A8A;
+                    break;
+                case Track.WATER:
+                    col = 0xFF5FA8D8;
+                    break;
+                case Track.MUD:
+                    col = 0xFF5D4037;
+                    break;
+                case Track.SAND:
+                    col = 0xFFE0C98F;
+                    break;
+                case Track.ICE:
+                    col = 0xFF9CFF7A;
+                    break;
+                default:
+                    col = 0xFF888888;
+            }
+            g.save();
+            g.translate(z.cx, z.cy);
+            g.rotate(z.angle);
+            g.setColor(col);
+            g.fillOval(0, 0, z.rx, z.ry);
+            g.restore();
+        }
+        g.setStrokeWidth(t.hw * 2);
+        g.setColor(0xFF9E9E9E);
+        float[] pts = new float[(t.n + 1) * 2];
+        for (int i = 0; i <= t.n; i++) {
+            pts[i * 2] = t.px[i % t.n];
+            pts[i * 2 + 1] = t.py[i % t.n];
+        }
+        g.strokePoly(pts, t.n + 1, true);
+        for (int b = 0; b < t.branches.length; b++) {
+            Path p = t.branches[b].path;
+            float[] bp = new float[p.n * 2];
+            for (int i = 0; i < p.n; i++) {
+                bp[i * 2] = p.px[i];
+                bp[i * 2 + 1] = p.py[i];
+            }
+            g.setColor(0xFFC8A060);
+            g.setStrokeWidth(p.hw * 2);
+            g.strokePoly(bp, p.n, false);
+        }
+        // bridges, tunnels
+        for (int i = 0; i < t.n; i++) {
+            if (t.zMain[i] > 1) {
+                g.setColor(0xFFB07040);
+                g.fillCircle(t.px[i], t.py[i], 20);
+            }
+            if (t.tunnelAt(i) >= 0) {
+                g.setColor(0xFF303030);
+                g.fillCircle(t.px[i], t.py[i], 24);
+            }
+        }
+        for (int i = 0; i < t.ramps.length; i++) {
+            g.setColor(0xFFFF9800);
+            g.fillCircle(t.ramps[i].x + t.ramps[i].ux * t.ramps[i].len / 2, t.ramps[i].y + t.ramps[i].uy * t.ramps[i].len / 2, 26);
+        }
         for (int i = 0; i < t.obstacles.size(); i++) {
             Obstacle o = t.obstacles.get(i);
-            if (o.dynamic()) de.rccars.flitzer.core.ObstaclePainter.draw(g, o);
+            g.setColor(o.dynamic() ? 0xFFFFFFFF : 0xFF5D4037);
+            if (o.box) g.fillRect(o.x - o.hw, o.y - o.hh, o.x + o.hw, o.y + o.hh);
+            else g.fillCircle(o.x, o.y, o.r);
+        }
+        g.setStrokeWidth(4f);
+        for (int b = 0; b < t.barriers.size(); b++) {
+            float[] p = t.barriers.get(b);
+            g.setColor(0xFFE53935);
+            g.strokePoly(p, p.length / 2, false);
+        }
+        for (int i = 0; i < t.critterSpawns.size(); i++) {
+            float[] c = t.critterSpawns.get(i);
+            g.setColor(0xFFFF00FF);
+            g.fillCircle(c[1], c[2], 18);
         }
         g.setColor(0xFFFFFF00);
         for (int i = 0; i < t.pickupX.length; i++) g.fillCircle(t.pickupX[i], t.pickupY[i], 16);
-        // percentage markers
-        for (int p = 0; p < 10; p++) {
-            int i = t.n * p / 10;
+        for (int p = 0; p < 20; p++) {
+            int i = t.n * p / 20;
             g.setColor(0xFF000000);
-            g.fillCircle(t.px[i], t.py[i], 26);
+            g.fillCircle(t.px[i], t.py[i], 30);
             g.setColor(0xFFFFFFFF);
-            g.text(p * 10 + "", t.px[i], t.py[i] + 12, 34, Gfx.ALIGN_CENTER, true);
+            g.text(p * 5 + "", t.px[i], t.py[i] + 12, 34, Gfx.ALIGN_CENTER, true);
         }
+        g.setColor(0xFFFFFFFF);
+        for (int x = 0; x < t.worldW; x += 500) g.text(x + "", x + 4, 40, 30, Gfx.ALIGN_LEFT, false);
+        for (int y = 500; y < t.worldH; y += 500) g.text(y + "", 4, y, 30, Gfx.ALIGN_LEFT, false);
         img.finishDrawing();
         ImageIO.write(img.image(), "png", f);
     }

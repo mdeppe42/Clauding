@@ -1,26 +1,107 @@
 package de.rccars.flitzer.core;
 
-import java.util.ArrayList;
+import java.util.Random;
 
-/** Computer driver: follows the centerline with a personal lane, brakes for corners, avoids obstacles. */
+/**
+ * Computer driver: follows its route (main track or a shortcut it decided to take) with a personal lane,
+ * brakes for corners and steers around obstacles, animals and other hazards.
+ */
 public final class AiDriver {
-    public float skill;          // top speed factor
-    public float corner;         // cornering aggressiveness
-    private final float bias;    // preferred lane (-1..1 of the half width)
-    private float lane;          // current lane in world units (lateral)
+    public float skill;
+    public float corner;
+    private final float bias;
+    private float lane;
     private float stuck, reverse, reverseSteer;
     private float wobbleT;
+    private float offTrack;
+    private final Random rnd;
+    private boolean[] take = new boolean[0];
+    private boolean[] decided = new boolean[0];
 
-    public AiDriver(float skill, float corner, float bias) {
+    private static final int RN = 64;
+    private final float[] rx = new float[RN], ry = new float[RN], rtx = new float[RN], rty = new float[RN];
+    private final float[] rc = new float[RN], rhw = new float[RN];
+
+    public AiDriver(float skill, float corner, float bias, long seed) {
         this.skill = skill;
         this.corner = corner;
         this.bias = bias;
+        rnd = new Random(seed);
+    }
+
+    /** Seconds the car has been far away from its route (the race puts it back after a while). */
+    public float offTrack() {
+        return offTrack;
+    }
+
+    private void buildRoute(Car c, Track t) {
+        int nb = t.branches.length;
+        if (take.length != nb) {
+            take = new boolean[nb];
+            decided = new boolean[nb];
+        }
+        if (c.br < 0) {
+            for (int b = 0; b < nb; b++) {
+                int ahead = t.wrap(t.branches[b].from - c.idx);
+                if (ahead < RN && ahead > 0 && !decided[b]) {
+                    decided[b] = true;
+                    take[b] = rnd.nextFloat() < t.branches[b].aiChance;
+                } else if (ahead >= RN + 8) {
+                    decided[b] = false;
+                }
+            }
+        }
+        int br = c.br, j = c.bj, i = c.idx;
+        for (int k = 0; k < RN; k++) {
+            Path p;
+            int s;
+            if (br >= 0) {
+                p = t.branches[br].path;
+                s = j;
+            } else {
+                p = t.main;
+                s = i;
+            }
+            rx[k] = p.px[s];
+            ry[k] = p.py[s];
+            rtx[k] = p.tx[s];
+            rty[k] = p.ty[s];
+            rc[k] = p.curv[s];
+            rhw[k] = p.hw;
+            // advance one sample
+            if (br >= 0) {
+                j++;
+                if (j >= t.branches[br].path.n) {
+                    i = t.branches[br].to;
+                    br = -1;
+                }
+            } else {
+                i = t.wrap(i + 1);
+                for (int b = 0; b < nb; b++) {
+                    if (take[b] && t.branches[b].from == i) {
+                        br = b;
+                        j = 0;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    private float lateralAt(int k, float x, float y) {
+        return (x - rx[k]) * -rty[k] + (y - ry[k]) * rtx[k];
     }
 
     public void drive(Car c, Race race, float dt) {
         Track t = race.track;
+        buildRoute(c, t);
         float v = c.forwardSpeed();
         wobbleT += dt;
+
+        // distance from the route (for the rescue)
+        float d0 = M.len(c.x - rx[0], c.y - ry[0]);
+        if (d0 > rhw[0] * 2.4f) offTrack += dt;
+        else offTrack = Math.max(0, offTrack - dt * 2);
 
         if (reverse > 0) {
             reverse -= dt;
@@ -31,28 +112,49 @@ public final class AiDriver {
         }
 
         float look = 70f + Math.abs(v) * 0.42f;
-        int ahead = Math.max(3, Math.round(look / t.spacing));
+        int ahead = M.clamp(Math.round(look / Track.SPACING), 3, RN - 1);
 
-        // curvature ahead decides on which side of the road to drive (inside of the corner)
         float cs = 0;
-        for (int k = ahead / 2; k < ahead * 2; k++) cs += t.curv[t.wrap(c.idx + k)];
-        cs /= Math.max(1, ahead + ahead / 2);
-        float maxLat = t.hw - c.radius() - 6f;
-        float laneTarget = (bias * 0.45f + M.clamp(cs * 170f, -0.55f, 0.55f) + 0.12f * M.sin(wobbleT * 0.37f + bias * 5)) * t.hw;
+        int cn = 0;
+        for (int k = ahead / 2; k < Math.min(RN, ahead * 2); k++) {
+            cs += rc[k];
+            cn++;
+        }
+        cs /= Math.max(1, cn);
+        float hw = Math.min(rhw[0], rhw[ahead]);
+        float maxLat = Math.max(4f, hw - c.radius() - 6f);
+        float laneTarget = (bias * 0.45f + M.clamp(cs * 170f, -0.55f, 0.55f) + 0.12f * M.sin(wobbleT * 0.37f + bias * 5)) * hw;
 
-        // avoid obstacles and slower cars ahead
+        // hazards ahead: obstacles, animals, moving objects, open pits
         float fx = M.cos(c.a), fy = M.sin(c.a);
-        float range = look + 160f;
-        laneTarget = avoid(c, t, race.obstaclesNear(c.x, c.y, range), laneTarget, fx, fy, range, maxLat);
+        float range = look + 170f;
+        int hn = race.hazardsNear(c.x, c.y, range);
+        for (int i = 0; i < hn; i++) {
+            float hxp = race.hzX[i], hyp = race.hzY[i], hr = race.hzR[i];
+            float dx = hxp - c.x, dy = hyp - c.y;
+            float fwd = dx * fx + dy * fy;
+            if (fwd < -10 || fwd > range) continue;
+            int k = M.clamp(Math.round(Math.max(0, fwd) / Track.SPACING), 0, RN - 1);
+            float olat = lateralAt(k, hxp, hyp);
+            float need = hr + c.radius() + 18f;
+            if (Math.abs(olat) - need > maxLat) continue;
+            if (Math.abs(olat - laneTarget) < need) {
+                float left = olat - need, right = olat + need;
+                boolean leftOk = left > -maxLat, rightOk = right < maxLat;
+                if (leftOk && (!rightOk || Math.abs(left - laneTarget) < Math.abs(right - laneTarget))) laneTarget = left;
+                else if (rightOk) laneTarget = right;
+                else laneTarget = olat > 0 ? -maxLat : maxLat;
+            }
+        }
         for (int i = 0; i < race.cars.length; i++) {
             Car o = race.cars[i];
-            if (o == c) continue;
+            if (o == c || o.respawn > 0) continue;
             float dx = o.x - c.x, dy = o.y - c.y;
             float fwd = dx * fx + dy * fy;
-            if (fwd < 10 || fwd > 170) continue;
+            if (fwd < 10 || fwd > 170 || Math.abs(o.z - c.z) > 20) continue;
             if (o.forwardSpeed() > v - 20) continue;
-            int oi = t.wrap(c.idx + Math.round(fwd / t.spacing));
-            float olat = t.lateral(oi, o.x, o.y);
+            int k = M.clamp(Math.round(fwd / Track.SPACING), 0, RN - 1);
+            float olat = lateralAt(k, o.x, o.y);
             float need = o.radius() + c.radius() + 16f;
             if (Math.abs(olat - laneTarget) < need) {
                 float left = olat - need, right = olat + need;
@@ -60,29 +162,30 @@ public final class AiDriver {
             }
         }
         laneTarget = M.clamp(laneTarget, -maxLat, maxLat);
-        lane = M.approach(lane, laneTarget, t.hw * 1.6f * dt);
+        lane = M.approach(lane, laneTarget, hw * 1.6f * dt);
+        lane = M.clamp(lane, -maxLat, maxLat);
 
-        int ti = t.wrap(c.idx + ahead);
-        float tx = t.offX(ti, lane), ty = t.offY(ti, lane);
+        float tx = rx[ahead] - rty[ahead] * lane, ty = ry[ahead] + rtx[ahead] * lane;
         float desired = (float) Math.atan2(ty - c.y, tx - c.x);
         float diff = M.wrapAngle(desired - c.a);
         c.inSteer = M.clamp(diff * 2.6f, -1f, 1f);
 
         // speed for the sharpest corner within braking distance
         float decel = c.spec.brake * 0.7f;
-        float omega = c.spec.turn * 0.72f * corner * (0.7f + 0.3f * t.def.roadGrip);
+        float grip = t.def.roadGrip;
+        float omega = c.spec.turn * 0.72f * corner * (0.7f + 0.3f * grip);
         float brakeDist = v * v / (2f * decel) + 90f;
-        int span = Math.max(8, Math.round(brakeDist / t.spacing));
+        int span = M.clamp(Math.round(brakeDist / Track.SPACING), 8, RN);
         float target = 9999f;
         for (int k = 0; k < span; k++) {
-            float kk = Math.abs(t.curv[t.wrap(c.idx + k)]);
+            float kk = Math.abs(rc[k]);
             if (kk < 1e-4f) continue;
             float vCorner = omega / kk;
-            // speed we may have now and still brake down to vCorner in time
-            float vNow = M.sqrt(vCorner * vCorner + 2f * decel * k * t.spacing);
+            float vNow = M.sqrt(vCorner * vCorner + 2f * decel * k * Track.SPACING);
             if (vNow < target) target = vNow;
         }
         if (Math.abs(diff) > 0.9f) target = Math.min(target, 230f);
+        if (c.surface == Track.ICE || c.surface == Track.OIL) target = Math.min(target, 330f);
 
         if (v > target + 35f) {
             c.inThrottle = 0;
@@ -95,12 +198,11 @@ public final class AiDriver {
             c.inBrake = 0;
         }
 
-        // facing the wrong way or stuck: back up and turn
         if (Math.abs(diff) > 2.1f && Math.abs(v) < 140f) {
             reverse = 0.7f;
             reverseSteer = -M.sign(diff);
         }
-        if (c.inThrottle > 0.5f && Math.abs(v) < 30f) stuck += dt;
+        if (c.inThrottle > 0.5f && Math.abs(v) < 30f && !c.air) stuck += dt;
         else stuck = Math.max(0, stuck - dt * 0.5f);
         if (stuck > 0.8f) {
             stuck = 0;
@@ -109,25 +211,9 @@ public final class AiDriver {
         }
     }
 
-    private static float avoid(Car c, Track t, ArrayList<Obstacle> obs, float laneTarget, float fx, float fy,
-                               float range, float maxLat) {
-        for (int i = 0; i < obs.size(); i++) {
-            Obstacle o = obs.get(i);
-            float dx = o.x - c.x, dy = o.y - c.y;
-            float fwd = dx * fx + dy * fy;
-            if (fwd < -10 || fwd > range) continue;
-            int oi = t.wrap(c.idx + Math.round(Math.max(0, fwd) / t.spacing));
-            float olat = t.lateral(oi, o.x, o.y);
-            float need = o.extent() + c.radius() + 20f;
-            if (Math.abs(olat) - need > maxLat) continue; // off the road anyway
-            if (Math.abs(olat - laneTarget) < need) {
-                float left = olat - need, right = olat + need;
-                boolean leftOk = left > -maxLat, rightOk = right < maxLat;
-                if (leftOk && (!rightOk || Math.abs(left - laneTarget) < Math.abs(right - laneTarget))) laneTarget = left;
-                else if (rightOk) laneTarget = right;
-                else laneTarget = olat > 0 ? -maxLat : maxLat;
-            }
-        }
-        return laneTarget;
+    public void resetRescue() {
+        offTrack = 0;
+        stuck = 0;
+        reverse = 0;
     }
 }

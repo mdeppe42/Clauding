@@ -1,0 +1,405 @@
+package de.rccars.flitzer.core;
+
+/**
+ * Draws a running race: the pre-rendered track images, tire marks, shadows, then all moving things
+ * and tunnel roofs sorted by depth (with static items drawn again where they hide something),
+ * particles and the atmosphere (night, fog, light pools, vignette).
+ */
+public final class WorldRenderer {
+    private static final int T_CAR = 1, T_CRIT = 2, T_DYN = 3, T_PICK = 4, T_LIVE = 5, T_STAT = 6, T_ROOF = 7;
+
+    private final Race race;
+    private final Track track;
+    private final Theme th;
+    public final Scenery scenery;
+    private final TrackTiles tiles;
+    private final float[] roofAlpha;
+
+    private long[] items = new long[512];
+    private int count;
+    private final int[] qbuf = new int[512];
+    private boolean[] marked;
+    private final int[] markList;
+    private int[] liveIdx;
+    private float time;
+
+    // per car slope for drawing
+    private final float[] lastPitch, lastRoll;
+
+    public WorldRenderer(Race race, Scenery sc, TrackTiles tiles) {
+        this.race = race;
+        this.track = race.track;
+        this.th = Theme.of(track.def.theme);
+        this.scenery = sc;
+        this.tiles = tiles;
+        roofAlpha = new float[track.tunnelRanges.size()];
+        java.util.Arrays.fill(roofAlpha, 1f);
+        marked = new boolean[sc.n];
+        markList = new int[Math.max(64, sc.n)];
+        int nl = 0;
+        for (int i = 0; i < sc.n; i++) if (sc.live[i]) nl++;
+        liveIdx = new int[nl];
+        nl = 0;
+        for (int i = 0; i < sc.n; i++) if (sc.live[i]) liveIdx[nl++] = i;
+        lastPitch = new float[race.cars.length];
+        lastRoll = new float[race.cars.length];
+    }
+
+    private void add(int type, int idx, float key) {
+        if (count == items.length) items = java.util.Arrays.copyOf(items, count * 2);
+        long k = Float.floatToIntBits(key + 100000f);
+        items[count++] = (k << 32) | ((long) type << 24) | (idx & 0xFFFFFF);
+    }
+
+    /** Ground height under a car (ramps and bridges). */
+    private float groundAt(Car c, float x, float y) {
+        float gz = track.rampHeight(x, y);
+        if (c.level == 1) gz = Math.max(gz, track.bridgeHeight(c.idx, x, y));
+        return gz;
+    }
+
+    public void draw(Gfx g, float sw, float sh, float dt) {
+        time += dt;
+        float s = sh / race.viewH;
+        float cx = race.camX + race.shakeX, cy = race.camY * Proj.K + race.shakeY;
+        float l = cx - sw / 2 / s, r = cx + sw / 2 / s, t = cy - sh / 2 / s, b = cy + sh / 2 / s;
+        g.setColor(th.background);
+        g.fillRect(0, 0, sw, sh);
+        g.save();
+        g.translate(sw / 2, sh / 2);
+        g.scale(s, s);
+        g.translate(-cx, -cy);
+
+        tiles.draw(g, l, t, r, b);
+
+        // tire marks
+        g.save();
+        g.scale(1, Proj.K);
+        race.skids.draw(g, l, t / Proj.K, r, b / Proj.K + 40, 3.4f);
+        g.restore();
+
+        float ml = l - 120, mr = r + 120, mt = t - 160, mb = b + 160;
+        // shadows of moving things
+        for (int i = 0; i < race.critters.length; i++) {
+            Critter c = race.critters[i];
+            float vy = c.y * Proj.K;
+            if (c.x < ml || c.x > mr || vy < mt || vy > mb) continue;
+            CritterPainter.shadow(g, c);
+        }
+        for (int i = 0; i < race.dynamics.size(); i++) {
+            Obstacle o = race.dynamics.get(i);
+            float vy = o.y * Proj.K;
+            if (o.x < ml || o.x > mr || vy < mt || vy > mb) continue;
+            PropPainter.shadow(g, o);
+        }
+        for (int i = 0; i < track.pickupX.length; i++) {
+            if (race.pickupTimer[i] > 0) continue;
+            float px = track.pickupX[i], py = track.pickupY[i];
+            if (px < ml || px > mr || py * Proj.K < mt || py * Proj.K > mb) continue;
+            G3.shadow(g, px + 8, py + 9, 13, 10, 0.3f);
+        }
+        for (int i = 0; i < race.cars.length; i++) {
+            Car c = race.cars[i];
+            if (!carVisible(c)) continue;
+            CarRenderer.shadow(g, c, groundAt(c, c.x, c.y));
+        }
+
+        // collect depth sorted items
+        count = 0;
+        java.util.Arrays.fill(marked, false);
+        int nMarked = 0;
+        for (int i = 0; i < race.cars.length; i++) {
+            Car c = race.cars[i];
+            if (!carVisible(c)) continue;
+            float key = c.level == 1 ? Proj.depth(c.y + 2 * track.hw + 40, c.z) : Proj.depth(c.y, c.z);
+            add(T_CAR, i, key);
+            float hl = c.spec.length * 0.62f + 6;
+            nMarked = markOccluders(c.x - hl, Proj.vy(c.y - hl, c.z + 40), c.x + hl, Proj.vy(c.y + hl, c.z), key, nMarked);
+        }
+        for (int i = 0; i < race.critters.length; i++) {
+            Critter c = race.critters[i];
+            float vy = c.y * Proj.K;
+            float e = CritterPainter.extent(c);
+            if (c.x + e < ml || c.x - e > mr || vy < mt || vy - CritterPainter.top(c) * Proj.H > mb + 200) continue;
+            float key = critterKey(c);
+            add(T_CRIT, i, key);
+            if (c.type == Critter.PIT || c.type == Critter.BAT) continue;
+            nMarked = markOccluders(c.x - e, Proj.vy(c.y - e, CritterPainter.top(c)), c.x + e, Proj.vy(c.y + e, 0), key, nMarked);
+        }
+        for (int i = 0; i < race.dynamics.size(); i++) {
+            Obstacle o = race.dynamics.get(i);
+            float vy = o.y * Proj.K;
+            if (o.x < ml || o.x > mr || vy < mt || vy > mb) continue;
+            float key = Proj.depth(o.y, 0);
+            add(T_DYN, i, key);
+            float e = o.r + 6;
+            nMarked = markOccluders(o.x - e, Proj.vy(o.y - e, o.height + 6), o.x + e, Proj.vy(o.y + e, 0), key, nMarked);
+        }
+        for (int i = 0; i < track.pickupX.length; i++) {
+            float px = track.pickupX[i], py = track.pickupY[i];
+            if (px < ml || px > mr || py * Proj.K < mt || py * Proj.K > mb) continue;
+            add(T_PICK, i, Proj.depth(py, 14));
+        }
+        for (int k = 0; k < liveIdx.length; k++) {
+            int i = liveIdx[k];
+            if (scenery.r[i] < ml || scenery.l[i] > mr || scenery.bt[i] < mt || scenery.t[i] > mb) continue;
+            add(T_LIVE, i, scenery.key[i]);
+        }
+        // anything static in front of a marked item that overlaps it must be drawn again too
+        for (int k = 0; k < nMarked; k++) {
+            int i = markList[k];
+            int n = scenery.query(scenery.l[i], scenery.t[i], scenery.r[i], scenery.bt[i], qbuf);
+            for (int q = 0; q < n; q++) {
+                int j = qbuf[q];
+                if (marked[j] || scenery.live[j] || scenery.key[j] <= scenery.key[i]) continue;
+                if (nMarked >= markList.length) break;
+                marked[j] = true;
+                markList[nMarked++] = j;
+            }
+        }
+        for (int k = 0; k < nMarked; k++) add(T_STAT, markList[k], scenery.key[markList[k]]);
+        addRoofs(ml, mr, mt, mb, dt);
+
+        java.util.Arrays.sort(items, 0, count);
+        for (int k = 0; k < count; k++) {
+            long it = items[k];
+            int type = (int) ((it >>> 24) & 0xFF), idx = (int) (it & 0xFFFFFF);
+            switch (type) {
+                case T_CAR:
+                    drawCar(g, idx);
+                    break;
+                case T_CRIT:
+                    CritterPainter.draw(g, race.critters[idx], time);
+                    break;
+                case T_DYN:
+                    PropPainter.draw(g, race.dynamics.get(idx), time);
+                    break;
+                case T_PICK:
+                    pickup(g, idx);
+                    break;
+                case T_LIVE:
+                case T_STAT:
+                    scenery.draw(g, idx, time);
+                    break;
+                case T_ROOF:
+                    drawRoof(g, idx);
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        race.particles.draw(g, l, t, r, b);
+        if (th.night) nightLights(g, l, t, r, b);
+        g.restore();
+        atmosphere(g, sw, sh);
+    }
+
+    private boolean carVisible(Car c) {
+        if (c.respawn > 0 && c.respawn < 0.75f) return false;
+        if (c.ghost > 0 && c.respawn <= 0 && ((int) (c.ghost * 12)) % 2 == 1) return false;
+        return true;
+    }
+
+    private float critterKey(Critter c) {
+        switch (c.type) {
+            case Critter.PIT:
+                return Proj.depth(c.y - 120, 0);
+            case Critter.MOLE:
+            case Critter.HAND:
+                return Proj.depth(c.hy, 0);
+            case Critter.WINDMILL:
+                return Proj.depth(c.hy + 8, 8);
+            case Critter.DUCK:
+                return Proj.depth(c.y, 0);
+            default:
+                return Proj.depth(c.y, c.z);
+        }
+    }
+
+    private int markOccluders(float l, float t, float r, float b, float key, int nMarked) {
+        int n = scenery.query(l, t, r, b, qbuf);
+        for (int q = 0; q < n; q++) {
+            int i = qbuf[q];
+            if (marked[i] || scenery.live[i] || scenery.key[i] <= key) continue;
+            if (nMarked >= markList.length) break;
+            marked[i] = true;
+            markList[nMarked++] = i;
+        }
+        return nMarked;
+    }
+
+    private void drawCar(Gfx g, int i) {
+        Car c = race.cars[i];
+        float extraP = 0, extraR = 0;
+        if (!c.air) {
+            float ca = M.cos(c.a), sa = M.sin(c.a);
+            float L = c.spec.length * 0.36f, W = c.spec.width * 0.4f;
+            float gf = groundAt(c, c.x + ca * L, c.y + sa * L), gb = groundAt(c, c.x - ca * L, c.y - sa * L);
+            float gl = groundAt(c, c.x + sa * W, c.y - ca * W), gr = groundAt(c, c.x - sa * W, c.y + ca * W);
+            extraP = (float) Math.atan2(gf - gb, 2 * L);
+            extraR = (float) Math.atan2(gl - gr, 2 * W);
+            lastPitch[i] = extraP;
+            lastRoll[i] = extraR;
+        } else {
+            lastPitch[i] *= 0.96f;
+            lastRoll[i] *= 0.9f;
+            extraP = lastPitch[i];
+            extraR = lastRoll[i];
+        }
+        CarRenderer.draw(g, c, extraP, extraR);
+        if (c == race.player && race.player != null && race.cars.length > 1) {
+            // small marker above the player's car
+            float mx = c.x, my = Proj.vy(c.y, c.z + 42);
+            g.setColor(0xCCFFFFFF);
+            float bob = M.sin(time * 4) * 2;
+            float[] p = TRI;
+            p[0] = mx - 6;
+            p[1] = my - 8 + bob;
+            p[2] = mx + 6;
+            p[3] = my - 8 + bob;
+            p[4] = mx;
+            p[5] = my + bob;
+            if (race.state == Race.COUNTDOWN || race.stateTime < 4f && race.state == Race.RUNNING) g.fillPoly(p, 3);
+        }
+    }
+
+    private static final float[] TRI = new float[6];
+
+    // ------------------------------------------------------------------ tunnels
+
+    private void addRoofs(float ml, float mr, float mt, float mb, float dt) {
+        Car f = race.focus();
+        for (int k = 0; k < track.tunnelRanges.size(); k++) {
+            int[] tr = track.tunnelRanges.get(k);
+            boolean inside = false;
+            if (f.br < 0) {
+                int rel = track.wrap(f.idx - tr[0]);
+                inside = rel <= tr[1] + 1 || track.wrap(tr[0] - f.idx) <= 1;
+            }
+            float target = inside ? 0.28f : 1f;
+            roofAlpha[k] = M.approach(roofAlpha[k], target, dt * 3f);
+            for (int c = 0; c < tr[1]; c += 2) {
+                int i = track.wrap(tr[0] + c);
+                float x = track.px[i], y = track.py[i];
+                if (x < ml - 150 || x > mr + 150 || y * Proj.K < mt - 150 || y * Proj.K > mb + 200) continue;
+                float maxY = -1e9f;
+                for (int e = 0; e <= 2 && c + e <= tr[1]; e++) {
+                    int j = track.wrap(tr[0] + c + e);
+                    maxY = Math.max(maxY, Math.max(track.offY(j, track.hw + 18), track.offY(j, -track.hw - 18)));
+                }
+                add(T_ROOF, (k << 12) | c, Proj.depth(maxY, 8));
+            }
+        }
+    }
+
+    private void drawRoof(Gfx g, int code) {
+        int k = code >> 12, c = code & 0xFFF;
+        int[] tr = track.tunnelRanges.get(k);
+        int last = Math.min(tr[1] - 1, c + 1);
+        StructurePainter.tunnelRoof(g, track, tr[0], tr[1], c, last, tr[2], roofAlpha[k], time);
+    }
+
+    // ------------------------------------------------------------------ pickups
+
+    private void pickup(Gfx g, int i) {
+        float x = track.pickupX[i], y = track.pickupY[i];
+        boolean on = race.pickupTimer[i] <= 0;
+        float z = 14 + M.sin(time * 3 + i) * 3;
+        float vy = Proj.vy(y, z);
+        if (!on) {
+            // empty pad while it respawns
+            g.setColor(0x44FFFFFF);
+            g.setStrokeWidth(1.5f);
+            g.save();
+            g.translate(x, y * Proj.K);
+            g.scale(1, Proj.K);
+            g.strokeCircle(0, 0, 14);
+            g.restore();
+            return;
+        }
+        float spin = M.cos(time * 2.4f + i);
+        float w = 13 * Math.max(0.15f, Math.abs(spin));
+        g.radialGradient(x, vy, 30, 0x66FFEB3B, 0x00FFEB3B);
+        g.fillCircle(x, vy, 30);
+        g.setColor(0xFFB26A00);
+        g.fillOval(x + (spin > 0 ? 1.5f : -1.5f), vy + 1, w, 13);
+        g.linearGradient(x - w, vy - 13, 0xFFFFF176, x + w, vy + 13, 0xFFFF8F00);
+        g.fillOval(x, vy, w, 13);
+        if (Math.abs(spin) > 0.35f) {
+            float sx = w / 13f;
+            g.setColor(0xFFFFFFFF);
+            float[] p = BOLT;
+            float[] src = BOLT_SRC;
+            for (int k = 0; k < src.length; k += 2) {
+                p[k] = x + src[k] * sx;
+                p[k + 1] = vy + src[k + 1];
+            }
+            g.fillPoly(p, src.length / 2);
+        }
+    }
+
+    private static final float[] BOLT_SRC = {2, -9, -5, 1, -0.5f, 1, -2, 9, 5, -1, 0.5f, -1};
+    private static final float[] BOLT = new float[BOLT_SRC.length];
+
+    // ------------------------------------------------------------------ atmosphere
+
+    private void nightLights(Gfx g, float l, float t, float r, float b) {
+        // darkness is drawn in screen space; here: drifting fog banks in the world
+        for (int k = 0; k < 7; k++) {
+            float fx = (k * 523 + time * (14 + k * 3)) % (track.worldW + 600) - 300;
+            float fy = ((k * 389) % (track.worldH * Proj.K)) + M.sin(time * 0.2f + k) * 40;
+            if (fx < l - 400 || fx > r + 400 || fy < t - 300 || fy > b + 300) continue;
+            g.save();
+            g.translate(fx, fy);
+            g.scale(2.6f, 1f);
+            g.radialGradient(0, 0, 150, 0x30C8D8E0, 0x00C8D8E0);
+            g.fillCircle(0, 0, 150);
+            g.restore();
+        }
+    }
+
+    private void atmosphere(Gfx g, float sw, float sh) {
+        if (th.night) {
+            // moonlit darkness with warm pools around lanterns and pumpkins
+            g.setColor(0x50060A1C);
+            g.fillRect(0, 0, sw, sh);
+            float s = sh / race.viewH;
+            float cx = race.camX + race.shakeX, cy = race.camY * Proj.K + race.shakeY;
+            for (int i = 0; i < race.statics.size(); i++) {
+                Obstacle o = race.statics.get(i);
+                if (o.kind != Obstacle.LANTERN) continue;
+                float sx = (o.x - cx) * s + sw / 2, sy = (Proj.vy(o.y, o.height) - cy) * s + sh / 2;
+                if (sx < -300 || sx > sw + 300 || sy < -300 || sy > sh + 300) continue;
+                float flick = 0.85f + 0.15f * M.sin(time * 11 + i) * M.sin(time * 6.3f + i * 2);
+                float rad = 120 * s;
+                g.radialGradient(sx, sy + 20 * s, rad, M.alpha(0xFFFFC870, 0.32f * flick), 0x00FFC870);
+                g.fillCircle(sx, sy + 20 * s, rad);
+            }
+            for (int i = 0; i < race.dynamics.size(); i++) {
+                Obstacle o = race.dynamics.get(i);
+                if (o.kind != Obstacle.PUMPKIN) continue;
+                float sx = (o.x - cx) * s + sw / 2, sy = (Proj.vy(o.y, o.r) - cy) * s + sh / 2;
+                if (sx < -200 || sx > sw + 200 || sy < -200 || sy > sh + 200) continue;
+                float rad = 60 * s;
+                g.radialGradient(sx, sy, rad, 0x40FF9800, 0x00FF9800);
+                g.fillCircle(sx, sy, rad);
+            }
+            // headlights of the cars
+            for (int i = 0; i < race.cars.length; i++) {
+                Car c = race.cars[i];
+                if (!carVisible(c)) continue;
+                float hx = c.x + M.cos(c.a) * 60, hy = c.y + M.sin(c.a) * 60;
+                float sx = (hx - cx) * s + sw / 2, sy = (Proj.vy(hy, c.z) - cy) * s + sh / 2;
+                float rad = 55 * s;
+                g.radialGradient(sx, sy, rad, 0x30FFF8E1, 0x00FFF8E1);
+                g.fillCircle(sx, sy, rad);
+            }
+        }
+        // vignette
+        float rad = Math.max(sw, sh) * 0.75f;
+        g.radialGradient(sw / 2, sh / 2, rad, 0x00000000, th.night ? 0x80000000 : 0x40000000);
+        g.fillRect(0, 0, sw, sh);
+        g.setColor(0xFF000000);
+    }
+}
