@@ -1,6 +1,7 @@
 package de.rccars.flitzer.desktop;
 
 import de.rccars.flitzer.core.Game;
+import de.rccars.flitzer.core.Items;
 import de.rccars.flitzer.core.Race;
 
 import javax.imageio.ImageIO;
@@ -92,6 +93,29 @@ public final class Screens {
         shot("02_countdown.png");
         seconds(9f);
         shot("03_race.png");
+        // power-ups
+        r.player.item = Items.LIGHTNING;
+        r.player.itemSpin = 0;
+        r.player.aiItemWait = 99;
+        seconds(0.5f);
+        shot("03a_item.png");
+        r.fire = true;
+        seconds(0.1f);
+        shot("03b_lightning.png");
+        seconds(1.5f);
+        r.player.item = Items.MISSILE;
+        r.fire = true;
+        seconds(0.3f);
+        shot("03c_missile.png");
+        seconds(1.2f);
+        shot("03d_explosion.png");
+        r.player.item = Items.OIL;
+        r.fire = true;
+        seconds(0.4f);
+        r.player.item = Items.BOMB;
+        r.fire = true;
+        seconds(0.45f);
+        shot("03e_oil_bomb.png");
         tap(vw - 52, 52); // pause
         shot("04_pause.png");
         tap(cx, 313); // resume

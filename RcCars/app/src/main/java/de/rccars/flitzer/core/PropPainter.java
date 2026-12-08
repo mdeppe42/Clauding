@@ -298,13 +298,7 @@ public final class PropPainter {
     }
 
     private static void bush(Gfx g, float x, float y, float r, int col, int v) {
-        float[] ox = {-0.45f, 0.45f, 0f, -0.25f, 0.3f};
-        float[] oy = {-0.25f, -0.2f, -0.35f, 0.3f, 0.3f};
-        float[] oz = {0.55f, 0.55f, 0.85f, 0.5f, 0.55f};
-        for (int i = 0; i < 5; i++) {
-            int cc = i == 2 ? Proj.lit(col, 1.1f) : col;
-            G3.sphere(g, x + ox[i] * r, y + oy[i] * r, oz[i] * r, r * 0.62f, cc);
-        }
+        canopy(g, x, y, r * 0.5f, r * 0.5f, col, v, 9, 0.8f);
         if (v == 2) {
             for (int i = 0; i < 6; i++) {
                 float a = i * 1.7f;
@@ -315,28 +309,75 @@ public final class PropPainter {
     }
 
     private static void tree(Gfx g, float x, float y, float r, float h, int leaf, int v) {
-        G3.cylinder(g, x, y, 0, r * 0.62f, h * 0.48f, 0xFF6B4B32);
-        g.setColor(0x33000000);
-        g.setStrokeWidth(1.2f);
-        g.line(x - r * 0.2f, G3.vy(y + r * 0.55f, 6), x - r * 0.25f, G3.vy(y + r * 0.55f, h * 0.4f));
-        float cr = r * 1.55f;
-        float zc = h * 0.78f;
-        float[][] blobs = {
-                {-1.1f, -0.9f, 0.05f, 1.0f}, {1.0f, -1.0f, 0.1f, 1.0f}, {0f, -1.35f, 0.3f, 1.05f},
-                {-1.45f, 0.2f, -0.15f, 0.95f}, {1.45f, 0.1f, -0.1f, 0.95f}, {0f, 0f, 0.45f, 1.2f},
-                {-0.75f, 0.95f, -0.2f, 1.0f}, {0.8f, 0.95f, -0.15f, 1.0f}, {0f, 0.5f, 0.15f, 1.0f}};
-        int k0 = v;
-        for (int i = 0; i < blobs.length; i++) {
-            float[] b = blobs[(i + k0 * 0) % blobs.length];
-            int cc = M.mix(leaf, 0xFF9CCC65, Math.max(0, b[2]) * 0.35f + (i == 5 ? 0.12f : 0));
-            G3.sphere(g, x + b[0] * cr, y + b[1] * cr, zc + b[2] * cr * 1.3f, cr * b[3], cc);
+        // trunk with bark lines and a root flare
+        G3.frustum(g, x, y, 0, r * 0.78f, r * 0.55f, h * 0.5f, 0xFF6B4B32, 0);
+        g.setColor(0x40000000);
+        g.setStrokeWidth(1.1f);
+        for (int k = -1; k <= 1; k++) {
+            float bx = x + k * r * 0.28f;
+            g.line(bx, G3.vy(y + r * 0.6f, 4), bx + k * 0.6f, G3.vy(y + r * 0.6f, h * 0.42f));
         }
-        // a few light speckles
-        g.setColor(0x339CCC65);
-        for (int i = 0; i < 7; i++) {
-            float a = i * 2.3f + v;
-            g.fillCircle(x + M.cos(a) * cr * 1.2f, G3.vy(y + M.sin(a) * cr * 0.8f, zc + cr * 0.6f), cr * 0.22f);
+        canopy(g, x, y, h * 0.76f, r * 1.5f, leaf, v, 20, 1f);
+    }
+
+    private static final float[] CL = new float[40 * 6];
+    private static final int[] CORD = new int[40];
+
+    private static float hash01(int n) {
+        n = (n << 13) ^ n;
+        return ((n * (n * n * 15731 + 789221) + 1376312589) & 0x7fffffff) / 2147483648f;
+    }
+
+    /**
+     * A leafy crown: a dark core and n leaf clumps spread over a dome, each lit by its direction to the
+     * sun, drawn back to front and speckled with lighter and darker leaves.
+     */
+    private static void canopy(Gfx g, float x, float y, float zc, float cr, int leaf, int v, int n, float flat) {
+        G3.sphere(g, x, y, zc, cr * 1.3f, Proj.lit(leaf, 0.55f));
+        for (int i = 0; i < n; i++) {
+            float u = (i + 0.5f) / n;
+            float el = (float) Math.acos(1f - u * 1.2f);
+            float az = i * 2.39996f + v * 0.9f;
+            float sr = M.sin(el), cz = M.cos(el);
+            float dx = M.cos(az) * sr, dy = M.sin(az) * sr, dz = cz;
+            int o = i * 6;
+            CL[o] = x + dx * cr * 1.45f;
+            CL[o + 1] = y + dy * cr * 1.3f;
+            CL[o + 2] = zc + dz * cr * 0.95f * flat;
+            CL[o + 3] = cr * (0.62f + 0.18f * hash01(i * 7 + v * 31));
+            CL[o + 4] = Proj.shade(dx * 0.8f, dy * 0.8f, dz * 0.8f + 0.25f);
+            CL[o + 5] = hash01(i * 13 + v * 17);
+            CORD[i] = i;
         }
+        // back to front
+        for (int i = 1; i < n; i++) {
+            int c = CORD[i];
+            float d = CL[c * 6 + 1] * Proj.CY + CL[c * 6 + 2] * Proj.CZ;
+            int j = i - 1;
+            while (j >= 0 && CL[CORD[j] * 6 + 1] * Proj.CY + CL[CORD[j] * 6 + 2] * Proj.CZ > d) {
+                CORD[j + 1] = CORD[j];
+                j--;
+            }
+            CORD[j + 1] = c;
+        }
+        for (int k = 0; k < n; k++) {
+            int o = CORD[k] * 6;
+            float px = CL[o], py = CL[o + 1], pz = CL[o + 2], rad = CL[o + 3], sh = CL[o + 4], hv = CL[o + 5];
+            int base = M.mix(leaf, hv < 0.5f ? 0xFF8BAA3C : 0xFF2E6B3A, 0.18f * Math.abs(hv - 0.5f) * 2f);
+            int col = Proj.lit(base, sh * 0.95f);
+            G3.sphere(g, px, py, pz, rad, col);
+            // leaf speckles: light towards the sun, dark on the far side
+            float cy = G3.vy(py, pz);
+            for (int q = 0; q < 6; q++) {
+                float a = q * 2.1f + hv * 6f;
+                float dd = rad * (0.35f + 0.4f * hash01(o * 3 + q));
+                float sx = px + M.cos(a) * dd, sy = cy + M.sin(a) * dd * 0.85f;
+                boolean lit = M.cos(a) * Proj.LX + M.sin(a) * Proj.LY > 0;
+                g.setColor(lit ? M.alpha(Proj.lit(col, 1.35f), 0.7f) : M.alpha(Proj.lit(col, 0.62f), 0.6f));
+                g.fillCircle(sx, sy, rad * (0.13f + 0.06f * hash01(o + q * 5)));
+            }
+        }
+        g.setColor(0xFF000000);
     }
 
     private static void willow(Gfx g, float x, float y, float r, float h, int v) {

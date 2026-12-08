@@ -17,6 +17,7 @@ public final class Game {
     public static final int KEY_ENTER = 5;
     public static final int KEY_BACK = 6;
     public static final int KEY_PAUSE = 7;
+    public static final int KEY_FIRE = 8;
 
     final Platform platform;
     public final Synth synth = new Synth();
@@ -66,8 +67,15 @@ public final class Game {
         thumbs = new GImage[defs.length];
         menu = new MenuScreen(this);
         raceScreen = new RaceScreen(this);
-        platform.setAudioEnabled(settings.sound);
+        applyAudio();
+        synth.setSong(Music.MENU);
         platform.setTiltEnabled(false);
+    }
+
+    private void applyAudio() {
+        synth.setEffects(settings.sound);
+        synth.setMusicLevel(settings.music ? (screen == RACE ? 0.7f : 1f) : 0f);
+        platform.setAudioEnabled(settings.sound || settings.music);
     }
 
     /** The running race, or null (for tests and tools). */
@@ -170,6 +178,10 @@ public final class Game {
                 break;
         }
         if (race != null && screen == RACE) {
+            if (race.vibrate > 0) {
+                platform.vibrate(race.vibrate);
+                race.vibrate = 0;
+            }
             int n = race.pollEvents(evBuf, evVol);
             for (int i = 0; i < n; i++) {
                 sfx(evBuf[i], evVol[i]);
@@ -282,6 +294,8 @@ public final class Game {
         }
         newRace();
         screen = RACE;
+        synth.setSong(1 + defs[tilesTrack].theme);
+        applyAudio();
         platform.setTiltEnabled(settings.tilt);
         clearPointers();
     }
@@ -306,14 +320,25 @@ public final class Game {
         // keep the pictures of the last track: starting it again is then instant
         synth.setEngine(0, 0, false);
         synth.setSkid(0);
-        synth.setOther(0, 0);
+        synth.setSurface(Track.ROAD, 0);
+        synth.setOther(0, 0, 0, 1);
+        synth.setOther(1, 0, 0, 1);
+        synth.setDuck(1f);
+        synth.setSong(Music.MENU);
+        applyAudio();
         platform.setTiltEnabled(false);
         clearPointers();
     }
 
     void setSound(boolean on) {
         settings.sound = on;
-        platform.setAudioEnabled(on);
+        applyAudio();
+        settings.save();
+    }
+
+    void setMusic(boolean on) {
+        settings.music = on;
+        applyAudio();
         settings.save();
     }
 

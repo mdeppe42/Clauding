@@ -22,6 +22,17 @@ public final class Sfx {
     public static final int HISS = 18;
     public static final int FLAP = 19;
     public static final int FALL = 20;
+    public static final int BOX = 21;
+    public static final int TICK = 22;
+    public static final int GOT = 23;
+    public static final int TURBO = 24;
+    public static final int MISSILE = 25;
+    public static final int EXPLODE = 26;
+    public static final int DROP = 27;
+    public static final int BEEP = 28;
+    public static final int ZAP = 29;
+    public static final int OIL = 30;
+    public static final int SLIP = 31;
 
     private Sfx() {
     }

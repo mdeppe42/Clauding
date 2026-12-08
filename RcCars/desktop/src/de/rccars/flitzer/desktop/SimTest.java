@@ -54,6 +54,7 @@ public final class SimTest {
                         }
                     }
                     sb.append("  bestLap ").append(bestLap == Integer.MAX_VALUE ? "-" : M.time(bestLap));
+                    sb.append("  items ").append(java.util.Arrays.toString(r.items.used));
                     sb.append("  hits ").append(hits).append("  maxStuck ").append(String.format("%.1fs", maxSlow));
                     System.out.println(sb);
                     if (maxSlow > 6f) {

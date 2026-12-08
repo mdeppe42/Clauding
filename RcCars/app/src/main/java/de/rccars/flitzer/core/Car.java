@@ -26,6 +26,13 @@ public final class Car {
     public float pitch, roll;  // visual body tilt
     public float wheelSpin;    // visual wheel rotation
     public float stun;         // seconds of reduced control after a bite / ghost
+    public float shock;        // seconds slowed down by a lightning strike
+
+    // power-up
+    public int item;           // Items.NONE ... Items.OIL
+    public float itemSpin;     // roulette time left before the item can be used
+    public float itemT;        // seconds the item has been held
+    public float aiItemWait;
 
     /** 0 = on the ground, 1 = on a bridge. */
     public int level;
@@ -104,6 +111,7 @@ public final class Car {
             if (turbo > 0) turbo -= dt;
             if (hitCooldown > 0) hitCooldown -= dt;
             if (stun > 0) stun -= dt;
+            if (shock > 0) shock -= dt;
             pitch = M.approach(pitch, M.clamp(vz / 1100f, -0.3f, 0.3f), dt * 2f);
             roll = M.approach(roll, 0, dt * 2f);
             return;
@@ -153,6 +161,11 @@ public final class Car {
         boolean boost = turbo > 0;
         float max = spec.maxSpeed * sMul * speedMul * (boost ? 1.32f : 1f);
         float acc = spec.accel * aMul * (boost ? 1.8f : 1f);
+        if (shock > 0) {
+            shock -= dt;
+            max *= 0.5f;
+            acc *= 0.45f;
+        }
 
         if (inThrottle > 0) {
             if (vf < 0) vf = Math.min(0, vf + spec.brake * dt);
@@ -231,6 +244,8 @@ public final class Car {
         z = vz = 0;
         air = false;
         turbo = 0;
+        shock = 0;
+        stun = 0;
         pitch = roll = 0;
     }
 }

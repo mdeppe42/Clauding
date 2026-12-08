@@ -405,10 +405,18 @@ public final class CarRenderer {
     /** Soft shadow under a car standing on ground height gz. */
     public static void shadow(Gfx g, Car c, float gz) {
         float h = Math.max(0, c.z - gz);
-        float a = M.clamp(0.55f - h / 260f, 0.12f, 0.55f);
+        float a = M.clamp(0.5f - h / 260f, 0.1f, 0.5f);
         float grow = 1f + h / 180f;
-        G3.shadowRot(g, c.x + h * Proj.SX, Proj.vy(c.y + h * Proj.SY, gz) / Proj.K, c.a,
-                c.spec.length * 0.62f * grow, c.spec.width * 0.72f * grow, a);
+        // cast shadow, falling away from the sun like the shadows of the scenery
+        float off = h + 9f;
+        G3.shadowRot(g, c.x + off * Proj.SX, Proj.vy(c.y + off * Proj.SY, gz) / Proj.K, c.a,
+                c.spec.length * 0.64f * grow, c.spec.width * 0.78f * grow, a * 0.8f);
+        // dark contact shadow right under the wheels
+        if (h < 30) {
+            float k = 1f - h / 30f;
+            G3.shadowRot(g, c.x + 1.5f, Proj.vy(c.y + 1.5f, gz) / Proj.K, c.a, c.spec.length * 0.56f, c.spec.width * 0.62f,
+                    0.55f * k);
+        }
     }
 
     public static void draw(Gfx g, Car c, float extraPitch, float extraRoll) {
@@ -538,6 +546,9 @@ public final class CarRenderer {
             s = s * s;
             s = s * s;
             float amt = kind == K_GLASS ? 0.75f * s + 0.08f : 0.55f * s;
+            // clear coat / glass: a faint reflection of the sky on faces turned upwards
+            float sky = Math.max(0f, nz) * (kind == K_GLASS ? 0.3f : 0.1f);
+            if (sky > 0) c = M.mix(c, 0xFFCFE3F2, sky);
             c = M.mix(c, 0xFFFFFFFF, M.clamp(amt, 0, 0.85f));
         }
         return c;

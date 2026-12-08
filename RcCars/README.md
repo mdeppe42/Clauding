@@ -3,8 +3,9 @@
 Ein Android-Rennspiel mit ferngesteuerten Spielzeugautos in schräger Draufsicht (2,5D):
 Vier kleine RC-Flitzer rasen über sechs Strecken – am Seerosenteich, quer über eine Baustelle,
 über einen Bauernhof, durch einen Hinterhof, über Minigolfbahnen und nachts über einen Spukfriedhof.
-Mit Sprungschanzen, Brücken, Tunneln, Abkürzungen, Schlamm, Sand, Wasser und Glibber sowie
-Tieren und beweglichen Hindernissen, die einem in die Quere kommen.
+Mit Sprungschanzen, Brücken, Tunneln, Abkürzungen, Schlamm, Sand, Wasser und Glibber, mit
+Tieren und beweglichen Hindernissen, die einem in die Quere kommen, und mit Extras aus
+Überraschungskisten: zielsuchende Rakete, Bombe, Blitz, Ölfleck und Turbo.
 
 Die Strecken sind eng gewundene Serpentinenkurse auf kleinem Raum: Jede Fahrbahn ist durchgehend
 eingefasst (Holzpalisaden, Strohballen, Reifenstapel, Betonbaken, Mauern, Hecken, Eisenzaun …), und
@@ -13,11 +14,13 @@ Wasser glitzert und kräuselt sich, Schilf wiegt sich im Wind, Fahnen wehen, War
 Wolkenschatten ziehen über die Strecke, nachts wabert Nebel; alle Elemente werfen Schatten, und auf
 dem Boden liegen Reifenspuren.
 
-Alles (Grafik, Sound, Strecken) wird im Code erzeugt: Boden, Wasser, Schatten, 3D-Autos und
+Alles (Grafik, Musik, Sound, Strecken) wird im Code erzeugt: Boden, Wasser, Schatten, 3D-Autos und
 Requisiten werden beim Laden einer Strecke berechnet und als Bildkacheln vorbereitet. Es gibt keine
 Bilddateien außer dem App-Icon und keine Bibliotheken.
 
 ![Rennen](docs/race.jpg)
+
+![Extras](docs/items.jpg)
 
 ![Menü](docs/menu.jpg)
 
@@ -33,6 +36,7 @@ Bilddateien außer dem App-Icon und keine Bibliotheken.
 | Lenken | ◀ ▶ links unten (oder Handy neigen, Option „Lenken: Neigen“) | ← → / A D / Steuerkreuz |
 | Gas | GAS rechts unten | ↑ / W / R2 / A |
 | Bremse / Rückwärts | BREMSE (gedrückt halten fährt rückwärts) | ↓ / S / L2 / X |
+| Extra auslösen | Extra-Knopf rechts über BREMSE/GAS | E / Strg / Umschalt / R1 / L1 / B / Y |
 | Pause | ❚❚ oben rechts oder Zurück-Taste | Esc / P / Start |
 
 * **6 Strecken** (eigene Entwürfe):
@@ -51,10 +55,26 @@ Bilddateien außer dem App-Icon und keine Bibliotheken.
 * **3 Autos:** *Blitz* (schnell, rutschig), *Buggy* (beschleunigt stark, fährt gut im Gelände),
   *Brummi* (schwer, griffig, schiebt andere weg) – jeweils in 8 Farben
 * **3 computergesteuerte Gegner**, Schwierigkeit Leicht / Mittel / Schwer, 2, 3 oder 5 Runden
-* **Turbo-Blitze** auf der Strecke, Hindernisse zum Wegschubsen (Hütchen, Fässer, Bälle, Kürbisse …)
+* **Extras:** Wer durch eine Überraschungskiste fährt, bekommt per Glücksrad ein Extra, das mit dem
+  Extra-Knopf ausgelöst wird (wer hinten liegt, bekommt eher die starken Extras):
+  * **Rakete** – folgt der Strecke und sucht sich das nächste Auto vor dir, Explosion wirft es in die Luft
+  * **Bombe** – wird nach hinten geworfen, tickt kurz und explodiert (auch bei Berührung)
+  * **Blitz** – Blitze schlagen in alle Autos in der Nähe ein und machen sie einige Sekunden lang langsam
+  * **Ölfleck** – bleibt hinter dir auf der Fahrbahn liegen, wer drüberfährt, dreht sich
+  * **Turbo** – kurzer Schub nach vorn
+
+  Die Computergegner setzen die Extras ebenfalls ein. Explosionen hinterlassen Brandflecken.
+* Hindernisse zum Wegschubsen (Hütchen, Fässer, Bälle, Kürbisse …)
 * **Untergründe:** Schlamm bremst, Sand ebenso, Wasser spritzt, Eis/Glibber ist rutschig, tiefes Wasser heißt „Platsch!“
 * Bestzeiten (Runde und Rennen) und Siege werden pro Strecke gespeichert
-* Motor-, Reifen- und Effektsounds werden live synthetisiert; Vibration bei harten Treffern
+* **Musik:** Jede Strecke hat ein eigenes, passendes Stück (eigene Kompositionen, live synthetisiert):
+  Seerosenteich – gemütlicher Swing mit Marimba, Baustelle – Rock mit Powerchords und Amboss,
+  Bauernhof – Bluegrass mit Banjo und Fiddle, Hinterhof – Surf-Pop, Minigolf – Bossa Nova,
+  Geisterfriedhof – Gruselwalzer mit Cembalo, Orgel und Theremin; dazu Menümusik.
+  Musik und Ton lassen sich im Menü getrennt abschalten.
+* **Sound:** summender Elektromotor mit Getriebesingen und Fahrtregler-Pfeifen (abhängig von Tempo und
+  Gas), Reifengeräusch je nach Untergrund (Asphalt, Erde, Sand, Gras, Wasser, Schlamm …), Rutschen,
+  Fahrtwind, vorbeifahrende Gegner mit Doppler-Effekt, Raumhall; Vibration bei harten Treffern
 * Runden zählen nur, wenn alle Sektoren durchfahren wurden – die eingebauten Abkürzungen sind erlaubt
 
 ## Bauen
@@ -104,7 +124,8 @@ app/src/main/java/de/rccars/flitzer/
   core/PropPainter, CarRenderer, CritterPainter, StructurePainter  Requisiten, 3D-Autos, Tiere, Brücken/Tunnel
   core/WallPainter, Ambient                                        Streckenbegrenzungen, Animationen (Wasser, Lampen, Wolken, Nebel)
   core/Scenery, TrackTiles, WorldRenderer                          Tiefensortierung, Bildkacheln, Bildaufbau
-  core/Particles, SkidMarks, Synth, Sfx                            Effekte, Reifenspuren, Sound-Synthese
+  core/Items, ItemPainter                                          Extras (Rakete, Bombe, Blitz, Ölfleck, Turbo)
+  core/Particles, SkidMarks, Synth, Sfx, Music                     Effekte, Reifenspuren, Sound-Synthese, Musik-Sequenzer
 desktop/src/de/rccars/flitzer/desktop/                             Desktop-Fenster, Tests, Screenshots, Icons
 ```
 

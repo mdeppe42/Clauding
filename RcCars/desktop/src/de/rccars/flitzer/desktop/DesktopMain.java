@@ -29,7 +29,7 @@ public final class DesktopMain {
         DesktopPlatform platform = new DesktopPlatform(new File(System.getProperty("user.home"), ".rcflitzer.properties"));
         game = new Game(platform);
         platform.attachSynth(game.synth);
-        platform.setAudioEnabled(game.settings().sound);
+        platform.setAudioEnabled(game.settings().sound || game.settings().music);
     }
 
     public static void main(String[] args) {
@@ -64,6 +64,10 @@ public final class DesktopMain {
                 return Game.KEY_PAUSE;
             case KeyEvent.VK_BACK_SPACE:
                 return Game.KEY_BACK;
+            case KeyEvent.VK_CONTROL:
+            case KeyEvent.VK_SHIFT:
+            case KeyEvent.VK_E:
+                return Game.KEY_FIRE;
             default:
                 return 0;
         }

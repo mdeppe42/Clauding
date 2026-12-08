@@ -22,7 +22,12 @@ public final class Race {
     public final ArrayList<Obstacle> statics = new ArrayList<Obstacle>();
     public final ArrayList<Obstacle> dynamics = new ArrayList<Obstacle>();
     public final Critter[] critters;
-    public final float[] pickupTimer;
+    public final Items items;
+    private final int difficulty;
+    /** Milliseconds of vibration requested by the race (read and cleared by the game). */
+    public int vibrate;
+    /** Set by the controls: the player fires the item. */
+    public boolean fire;
 
     public int state = COUNTDOWN;
     public float countdown = 3.5f;
@@ -112,11 +117,16 @@ public final class Race {
             float[] cs = track.critterSpawns.get(i);
             critters[i] = new Critter((int) cs[0], cs[1], cs[2], cs[3], cs[4], cs[5], seed * 7 + i);
         }
-        pickupTimer = new float[track.pickupX.length];
         skids = new SkidMarks(Theme.of(track.def.theme).skidRoad, Theme.of(track.def.theme).skidOff);
         Car focus = player != null ? player : cars[0];
         camX = focus.x;
         camY = focus.y;
+        this.difficulty = d;
+        items = new Items(this, seed);
+    }
+
+    float rndF() {
+        return rnd.nextFloat();
     }
 
     private static void shuffle(int[] a, Random r) {
@@ -150,7 +160,7 @@ public final class Race {
         return n;
     }
 
-    private void showBanner(String text, float seconds, int color) {
+    void showBanner(String text, float seconds, int color) {
         banner = text;
         bannerTime = seconds;
         bannerColor = color;
@@ -225,6 +235,8 @@ public final class Race {
             time += dt;
         }
 
+        if (fire && player != null) items.use(player);
+        fire = false;
         boolean playerRacing = player != null && !player.finished;
         for (int i = 0; i < cars.length; i++) {
             Car c = cars[i];
@@ -252,8 +264,9 @@ public final class Race {
             }
             c.speedMul = mul;
             d.drive(c, this, dt);
+            items.ai(c, dt, difficulty);
             // watchdog: a computer car that makes no headway for a while is put back on the road
-            if (c.progress > progMark[i] + 70f || c.respawn > 0 || c.finished) {
+            if (c.progress > progMark[i] + 160f || c.respawn > 0 || c.finished) {
                 progMark[i] = c.progress;
                 progT[i] = 0;
             } else {
@@ -272,7 +285,7 @@ public final class Race {
         collisions();
 
         for (int i = 0; i < cars.length; i++) track(cars[i]);
-        pickups(dt);
+        items.update(dt);
         rank();
     }
 
@@ -293,6 +306,16 @@ public final class Race {
         int before = c.surface;
         int s = track.surfaceAt(c.x, c.y);
         if (onBridge) s = Track.ROAD;
+        if (!c.air && items.onOil(c)) {
+            if (before != Track.OIL && c.speed() > 140f) {
+                // a slick spins the car
+                c.spin += (rnd.nextBoolean() ? 1f : -1f) * (2.5f + c.speed() / 220f);
+                c.stun = Math.max(c.stun, 0.5f);
+                event(Sfx.SLIP, volumeFor(c, 0.9f));
+                if (c == player) showBanner("Rutsch!", 0.8f, 0xFFB0BEC5);
+            }
+            s = Track.OIL;
+        }
         c.surface = s;
         if (!c.air && (s == Track.WATER || s == Track.MUD) && before != s && c.speed() > 140) {
             event(s == Track.WATER ? Sfx.SPLASH : Sfx.BUMP, volumeFor(c, 0.8f));
@@ -842,33 +865,6 @@ public final class Race {
         return true;
     }
 
-    // ------------------------------------------------------------------ pickups
-
-    private void pickups(float dt) {
-        for (int i = 0; i < pickupTimer.length; i++) {
-            if (pickupTimer[i] > 0) {
-                pickupTimer[i] -= dt;
-                continue;
-            }
-            float px = track.pickupX[i], py = track.pickupY[i];
-            for (int k = 0; k < cars.length; k++) {
-                Car c = cars[k];
-                if (c.respawn > 0 || c.level != 0 || c.z > 30) continue;
-                if (Math.abs(c.x - px) > 44 || Math.abs(c.y - py) > 44) continue;
-                if (M.len(c.x - px, c.y - py) > 38) continue;
-                c.turbo = 1.7f;
-                pickupTimer[i] = 6f;
-                event(Sfx.PICKUP, volumeFor(c, 1f));
-                for (int p = 0; p < 12; p++) {
-                    float a = p / 12f * M.TAU;
-                    particles.spawn(px, py, 14, M.cos(a) * 160, M.sin(a) * 160, 40, 0.45f, 3.5f, -4f, 0xFFFFEB3B, 0);
-                }
-                if (c == player) showBanner("TURBO!", 1.0f, 0xFFFFEB3B);
-                break;
-            }
-        }
-    }
-
     // ------------------------------------------------------------------ effects & camera
 
     private void frameEffects(float dt) {
@@ -965,6 +961,26 @@ public final class Race {
                 hzX[n] = o.x;
                 hzY[n] = o.y;
                 hzR[n] = o.r;
+                n++;
+            }
+        }
+        for (int i = 0; i < Items.MAXO && n < cap; i++) {
+            if (items.oLife[i] <= 0) continue;
+            float ox = items.oX[i], oy = items.oY[i];
+            if (Math.abs(ox - x) < range && Math.abs(oy - y) < range) {
+                hzX[n] = ox;
+                hzY[n] = oy;
+                hzR[n] = items.oR[i] * 0.8f;
+                n++;
+            }
+        }
+        for (int i = 0; i < Items.MAXP && n < cap; i++) {
+            if (items.pType[i] != Items.BOMB) continue;
+            float ox = items.pX[i], oy = items.pY[i];
+            if (Math.abs(ox - x) < range && Math.abs(oy - y) < range) {
+                hzX[n] = ox;
+                hzY[n] = oy;
+                hzR[n] = 22f;
                 n++;
             }
         }

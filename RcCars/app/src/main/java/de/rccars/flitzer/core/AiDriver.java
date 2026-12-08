@@ -244,6 +244,8 @@ public final class AiDriver {
         float fx = M.cos(c.a), fy = M.sin(c.a);
         float reach = c.spec.length * 0.5f + 10f;
         float x = c.x + fx * reach * dir, y = c.y + fy * reach * dir;
+        // tunnel walls and bridge railings
+        if (c.br < 0 && t.walled[c.idx] && Math.abs(t.lateral(c.idx, x, y)) > t.hw - 4f) return true;
         return c.level == 0 && t.wallDist(x, y) > t.margin - 2f;
     }
 

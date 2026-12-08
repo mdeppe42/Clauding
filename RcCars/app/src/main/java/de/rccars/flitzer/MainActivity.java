@@ -136,6 +136,13 @@ public final class MainActivity extends Activity implements Platform, Storage, S
             case KeyEvent.KEYCODE_P:
             case KeyEvent.KEYCODE_BUTTON_START:
                 return Game.KEY_PAUSE;
+            case KeyEvent.KEYCODE_BUTTON_B:
+            case KeyEvent.KEYCODE_BUTTON_Y:
+            case KeyEvent.KEYCODE_BUTTON_R1:
+            case KeyEvent.KEYCODE_BUTTON_L1:
+            case KeyEvent.KEYCODE_E:
+            case KeyEvent.KEYCODE_SHIFT_LEFT:
+                return Game.KEY_FIRE;
             default:
                 return 0;
         }

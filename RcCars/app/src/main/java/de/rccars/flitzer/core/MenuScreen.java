@@ -3,7 +3,7 @@ package de.rccars.flitzer.core;
 /** Main menu: choose track, car, color and options, then start. */
 final class MenuScreen {
     private static final int TRACK_PREV = 1, TRACK_NEXT = 2, CAR_PREV = 3, CAR_NEXT = 4;
-    private static final int DIFF = 10, LAPS = 11, SOUND = 12, STEER = 13, START = 20, COLOR = 100;
+    private static final int DIFF = 10, LAPS = 11, SOUND = 12, STEER = 13, MUSIC = 14, START = 20, COLOR = 100;
     private static final float THUMB_W = 400, THUMB_H = 262;
 
     final Ui ui = new Ui();
@@ -101,16 +101,18 @@ final class MenuScreen {
         }
 
         // ---- options
-        float pw = 210, gap = 14, oy = 564, oh = 50;
-        float ox = cx - (pw * 4 + gap * 3) / 2;
+        float pw = 178, gap = 10, oy = 564, oh = 50;
+        float ox = cx - (pw * 5 + gap * 4) / 2;
         int optColor = 0xFF37474F;
-        Ui.pill(g, ui, DIFF, ox, oy, ox + pw, oy + oh, "Gegner: " + Settings.DIFFICULTY[st.difficulty], optColor, 0xFFFFFFFF, 21);
+        Ui.pill(g, ui, DIFF, ox, oy, ox + pw, oy + oh, "Gegner: " + Settings.DIFFICULTY[st.difficulty], optColor, 0xFFFFFFFF, 19);
         ox += pw + gap;
-        Ui.pill(g, ui, LAPS, ox, oy, ox + pw, oy + oh, "Runden: " + st.laps(), optColor, 0xFFFFFFFF, 21);
+        Ui.pill(g, ui, LAPS, ox, oy, ox + pw, oy + oh, "Runden: " + st.laps(), optColor, 0xFFFFFFFF, 19);
         ox += pw + gap;
-        Ui.pill(g, ui, SOUND, ox, oy, ox + pw, oy + oh, "Ton: " + (st.sound ? "An" : "Aus"), optColor, 0xFFFFFFFF, 21);
+        Ui.pill(g, ui, SOUND, ox, oy, ox + pw, oy + oh, "Ton: " + (st.sound ? "An" : "Aus"), optColor, 0xFFFFFFFF, 19);
         ox += pw + gap;
-        Ui.pill(g, ui, STEER, ox, oy, ox + pw, oy + oh, "Lenken: " + (st.tilt ? "Neigen" : "Tasten"), optColor, 0xFFFFFFFF, 21);
+        Ui.pill(g, ui, MUSIC, ox, oy, ox + pw, oy + oh, "Musik: " + (st.music ? "An" : "Aus"), optColor, 0xFFFFFFFF, 19);
+        ox += pw + gap;
+        Ui.pill(g, ui, STEER, ox, oy, ox + pw, oy + oh, "Lenken: " + (st.tilt ? "Neigen" : "Tasten"), optColor, 0xFFFFFFFF, 19);
 
         float pulse = 1f + 0.025f * M.sin(t * 4f);
         float bw = 170 * pulse;
@@ -185,6 +187,9 @@ final class MenuScreen {
                 break;
             case SOUND:
                 game.setSound(!st.sound);
+                break;
+            case MUSIC:
+                game.setMusic(!st.music);
                 break;
             case STEER:
                 st.tilt = !st.tilt;

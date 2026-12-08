@@ -11,6 +11,7 @@ public final class Settings {
     public int difficulty = 1;
     public int lapOption = 1;
     public boolean sound = true;
+    public boolean music = true;
     public boolean tilt;
 
     private final Storage storage;
@@ -23,6 +24,7 @@ public final class Settings {
         difficulty = storage.getInt("difficulty", 1);
         lapOption = storage.getInt("laps", 1);
         sound = storage.getInt("sound", 1) != 0;
+        music = storage.getInt("music", 1) != 0;
         tilt = storage.getInt("tilt", 0) != 0;
         int nt = TrackDefs.all().length;
         track = M.clamp(track, 0, nt - 1);
@@ -43,6 +45,7 @@ public final class Settings {
         storage.putInt("difficulty", difficulty);
         storage.putInt("laps", lapOption);
         storage.putInt("sound", sound ? 1 : 0);
+        storage.putInt("music", music ? 1 : 0);
         storage.putInt("tilt", tilt ? 1 : 0);
     }
 

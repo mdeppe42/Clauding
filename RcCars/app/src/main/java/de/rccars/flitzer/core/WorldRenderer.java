@@ -6,7 +6,7 @@ package de.rccars.flitzer.core;
  * particles and the atmosphere (night, fog, light pools, vignette).
  */
 public final class WorldRenderer {
-    private static final int T_CAR = 1, T_CRIT = 2, T_DYN = 3, T_PICK = 4, T_LIVE = 5, T_STAT = 6, T_ROOF = 7;
+    private static final int T_CAR = 1, T_CRIT = 2, T_DYN = 3, T_PICK = 4, T_LIVE = 5, T_STAT = 6, T_ROOF = 7, T_PROJ = 8;
 
     private final Race race;
     private final Track track;
@@ -23,6 +23,7 @@ public final class WorldRenderer {
     private final int[] markList;
     private int[] liveIdx;
     private float time;
+    private float camVX, camVY;
 
     // per car slope for drawing
     private final float[] lastPitch, lastRoll;
@@ -64,7 +65,14 @@ public final class WorldRenderer {
         time += dt;
         float s = sh / race.viewH;
         float cx = race.camX + race.shakeX, cy = race.camY * Proj.K + race.shakeY;
-        float l = cx - sw / 2 / s, r = cx + sw / 2 / s, t = cy - sh / 2 / s, b = cy + sh / 2 / s;
+        // keep the view inside the world
+        float hw = sw / 2 / s, hh = sh / 2 / s;
+        if (track.worldW + 40 > 2 * hw) cx = M.clamp(cx, hw - 20, track.worldW + 20 - hw);
+        float vTop = -70, vBot = track.worldH * Proj.K + 20;
+        if (vBot - vTop > 2 * hh) cy = M.clamp(cy, vTop + hh, vBot - hh);
+        camVX = cx;
+        camVY = cy;
+        float l = cx - hw, r = cx + hw, t = cy - hh, b = cy + hh;
         g.setColor(th.background);
         g.fillRect(0, 0, sw, sh);
         g.save();
@@ -80,6 +88,7 @@ public final class WorldRenderer {
         race.skids.draw(g, l, t / Proj.K, r, b / Proj.K + 40, 3.4f);
         g.restore();
         ambient.under(g, l, t, r, b, time);
+        decals(g, l, t, r, b);
 
         float ml = l - 120, mr = r + 120, mt = t - 160, mb = b + 160;
         // shadows of moving things
@@ -95,11 +104,20 @@ public final class WorldRenderer {
             if (o.x < ml || o.x > mr || vy < mt || vy > mb) continue;
             PropPainter.shadow(g, o);
         }
-        for (int i = 0; i < track.pickupX.length; i++) {
-            if (race.pickupTimer[i] > 0) continue;
-            float px = track.pickupX[i], py = track.pickupY[i];
+        Items it = race.items;
+        for (int i = 0; i < it.boxX.length; i++) {
+            float pop = boxPop(i);
+            if (pop <= 0) continue;
+            float px = it.boxX[i], py = it.boxY[i];
             if (px < ml || px > mr || py * Proj.K < mt || py * Proj.K > mb) continue;
-            G3.shadow(g, px + 8, py + 9, 13, 10, 0.3f);
+            ItemPainter.boxShadow(g, px, py, pop);
+        }
+        for (int i = 0; i < Items.MAXP; i++) {
+            if (it.pType[i] == Items.NONE) continue;
+            float px = it.pX[i], py = it.pY[i];
+            if (px < ml || px > mr || py * Proj.K < mt || py * Proj.K > mb) continue;
+            float gz = it.pLevel[i] == 1 ? 0 : track.rampHeight(px, py);
+            ItemPainter.shadow(g, px, py, it.pZ[i] - gz, it.pType[i] == Items.BOMB ? 9f : 7f);
         }
         for (int i = 0; i < race.cars.length; i++) {
             Car c = race.cars[i];
@@ -138,10 +156,19 @@ public final class WorldRenderer {
             float e = o.r + 6;
             nMarked = markOccluders(o.x - e, Proj.vy(o.y - e, o.height + 6), o.x + e, Proj.vy(o.y + e, 0), key, nMarked);
         }
-        for (int i = 0; i < track.pickupX.length; i++) {
-            float px = track.pickupX[i], py = track.pickupY[i];
+        for (int i = 0; i < it.boxX.length; i++) {
+            if (boxPop(i) <= 0) continue;
+            float px = it.boxX[i], py = it.boxY[i];
             if (px < ml || px > mr || py * Proj.K < mt || py * Proj.K > mb) continue;
             add(T_PICK, i, Proj.depth(py, 14));
+        }
+        for (int i = 0; i < Items.MAXP; i++) {
+            if (it.pType[i] == Items.NONE) continue;
+            float px = it.pX[i], py = it.pY[i];
+            if (px < ml || px > mr || py * Proj.K < mt || py * Proj.K > mb) continue;
+            float key = Proj.depth(py, it.pZ[i]);
+            add(T_PROJ, i, key);
+            nMarked = markOccluders(px - 16, Proj.vy(py - 16, it.pZ[i] + 20), px + 16, Proj.vy(py + 16, 0), key, nMarked);
         }
         for (int k = 0; k < liveIdx.length; k++) {
             int i = liveIdx[k];
@@ -165,8 +192,8 @@ public final class WorldRenderer {
 
         java.util.Arrays.sort(items, 0, count);
         for (int k = 0; k < count; k++) {
-            long it = items[k];
-            int type = (int) ((it >>> 24) & 0xFF), idx = (int) (it & 0xFFFFFF);
+            long item = items[k];
+            int type = (int) ((item >>> 24) & 0xFF), idx = (int) (item & 0xFFFFFF);
             switch (type) {
                 case T_CAR:
                     drawCar(g, idx);
@@ -178,7 +205,11 @@ public final class WorldRenderer {
                     PropPainter.draw(g, race.dynamics.get(idx), time);
                     break;
                 case T_PICK:
-                    pickup(g, idx);
+                    ItemPainter.box(g, it.boxX[idx], it.boxY[idx], idx, time, boxPop(idx));
+                    break;
+                case T_PROJ:
+                    if (it.pType[idx] == Items.MISSILE) ItemPainter.missile(g, it.pX[idx], it.pY[idx], it.pZ[idx], it.pA[idx], time);
+                    else ItemPainter.bomb(g, it.pX[idx], it.pY[idx], it.pZ[idx], it.pLife[idx], time);
                     break;
                 case T_LIVE:
                 case T_STAT:
@@ -193,6 +224,7 @@ public final class WorldRenderer {
         }
 
         race.particles.draw(g, l, t, r, b);
+        effects(g, l, t, r, b);
         ambient.over(g, l, t, r, b, time, race.cars);
         if (th.night) nightLights(g, l, t, r, b);
         g.restore();
@@ -304,47 +336,46 @@ public final class WorldRenderer {
         StructurePainter.tunnelRoof(g, track, tr[0], tr[1], c, last, tr[2], roofAlpha[k], time);
     }
 
-    // ------------------------------------------------------------------ pickups
+    // ------------------------------------------------------------------ power-ups
 
-    private void pickup(Gfx g, int i) {
-        float x = track.pickupX[i], y = track.pickupY[i];
-        boolean on = race.pickupTimer[i] <= 0;
-        float z = 14 + M.sin(time * 3 + i) * 3;
-        float vy = Proj.vy(y, z);
-        if (!on) {
-            // empty pad while it respawns
-            g.setColor(0x44FFFFFF);
-            g.setStrokeWidth(1.5f);
-            g.save();
-            g.translate(x, y * Proj.K);
-            g.scale(1, Proj.K);
-            g.strokeCircle(0, 0, 14);
-            g.restore();
-            return;
+    /** 0 while a gift box is gone, rising to 1 when it pops back, 1 while it waits. */
+    private float boxPop(int i) {
+        float bt = race.items.boxT[i];
+        if (bt <= 0) return 1f;
+        return bt < 0.35f ? 1f - bt / 0.35f : 0f;
+    }
+
+    private void decals(Gfx g, float l, float t, float r, float b) {
+        Items it = race.items;
+        for (int i = 0; i < Items.MAXS; i++) {
+            if (it.sLife[i] <= 0) continue;
+            float x = it.sX[i], y = it.sY[i];
+            if (x < l - 60 || x > r + 60 || y * Proj.K < t - 60 || y * Proj.K > b + 60) continue;
+            ItemPainter.scorch(g, x, y, it.sZ[i], M.clamp(it.sLife[i] / 3f, 0f, 1f));
         }
-        float spin = M.cos(time * 2.4f + i);
-        float w = 13 * Math.max(0.15f, Math.abs(spin));
-        g.radialGradient(x, vy, 30, 0x66FFEB3B, 0x00FFEB3B);
-        g.fillCircle(x, vy, 30);
-        g.setColor(0xFFB26A00);
-        g.fillOval(x + (spin > 0 ? 1.5f : -1.5f), vy + 1, w, 13);
-        g.linearGradient(x - w, vy - 13, 0xFFFFF176, x + w, vy + 13, 0xFFFF8F00);
-        g.fillOval(x, vy, w, 13);
-        if (Math.abs(spin) > 0.35f) {
-            float sx = w / 13f;
-            g.setColor(0xFFFFFFFF);
-            float[] p = BOLT;
-            float[] src = BOLT_SRC;
-            for (int k = 0; k < src.length; k += 2) {
-                p[k] = x + src[k] * sx;
-                p[k + 1] = vy + src[k + 1];
-            }
-            g.fillPoly(p, src.length / 2);
+        for (int i = 0; i < Items.MAXO; i++) {
+            if (it.oLife[i] <= 0) continue;
+            float x = it.oX[i], y = it.oY[i];
+            if (x < l - 60 || x > r + 60 || y * Proj.K < t - 60 || y * Proj.K > b + 60) continue;
+            ItemPainter.oil(g, x, y, it.oZ[i], it.oR[i], it.oAge[i] * 2.5f, M.clamp(it.oLife[i] / 2f, 0f, 1f), i * 7 + 3, time);
         }
     }
 
-    private static final float[] BOLT_SRC = {2, -9, -5, 1, -0.5f, 1, -2, 9, 5, -1, 0.5f, -1};
-    private static final float[] BOLT = new float[BOLT_SRC.length];
+    private void effects(Gfx g, float l, float t, float r, float b) {
+        Items it = race.items;
+        for (int i = 0; i < race.cars.length; i++) {
+            Car c = race.cars[i];
+            if (c.shock > 0 && carVisible(c)) ItemPainter.shockArcs(g, c, time);
+        }
+        for (int i = 0; i < Items.MAXE; i++) {
+            if (it.eT[i] <= 0) continue;
+            ItemPainter.explosion(g, it.eX[i], it.eY[i], it.eZ[i], it.eT[i] / 0.45f);
+        }
+        for (int i = 0; i < Items.MAXL; i++) {
+            if (it.lT[i] <= 0) continue;
+            ItemPainter.bolt(g, it.lX[i], it.lY[i], it.lZ[i], it.lSeed[i], it.lT[i] / 0.5f, time);
+        }
+    }
 
     // ------------------------------------------------------------------ atmosphere
 
@@ -369,7 +400,7 @@ public final class WorldRenderer {
             g.setColor(0x50060A1C);
             g.fillRect(0, 0, sw, sh);
             float s = sh / race.viewH;
-            float cx = race.camX + race.shakeX, cy = race.camY * Proj.K + race.shakeY;
+            float cx = camVX, cy = camVY;
             for (int i = 0; i < race.statics.size(); i++) {
                 Obstacle o = race.statics.get(i);
                 if (o.kind != Obstacle.LANTERN) continue;
@@ -399,6 +430,15 @@ public final class WorldRenderer {
                 g.radialGradient(sx, sy, rad, 0x30FFF8E1, 0x00FFF8E1);
                 g.fillCircle(sx, sy, rad);
             }
+        }
+        if (race.items.flash > 0) {
+            g.setColor(M.alpha(0xFFE3F2FD, 0.45f * race.items.flash));
+            g.fillRect(0, 0, sw, sh);
+        }
+        if (!th.night) {
+            // warm sunlight from the upper left, slightly cooler shade towards the lower right
+            g.linearGradient(0, 0, 0x1EFFE9C4, sw, sh, 0x140A1A33);
+            g.fillRect(0, 0, sw, sh);
         }
         // vignette
         float rad = Math.max(sw, sh) * 0.75f;
