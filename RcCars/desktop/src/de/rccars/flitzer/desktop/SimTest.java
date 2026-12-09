@@ -3,9 +3,13 @@ package de.rccars.flitzer.desktop;
 import de.rccars.flitzer.core.Car;
 import de.rccars.flitzer.core.CarSpec;
 import de.rccars.flitzer.core.CarSprites;
+import de.rccars.flitzer.core.Challenges;
 import de.rccars.flitzer.core.Design;
+import de.rccars.flitzer.core.Game;
 import de.rccars.flitzer.core.M;
 import de.rccars.flitzer.core.Race;
+import de.rccars.flitzer.core.Settings;
+import de.rccars.flitzer.core.SpecialDesigns;
 import de.rccars.flitzer.core.Track;
 import de.rccars.flitzer.core.TrackDef;
 import de.rccars.flitzer.core.TrackDefs;
@@ -69,7 +73,38 @@ public final class SimTest {
         System.out.println(ok ? "SIMULATION PASSED" : "SIMULATION FAILED");
         ok &= designPaintingKeepsPattern();
         ok &= carLights();
+        ok &= prizesAndSpecialDesigns();
         if (!ok) System.exit(1);
+    }
+
+    /**
+     * Money only comes from the championship (places 1 to 3 per race, the final standing), challenges
+     * pay nothing but unlock one special design each; every design survives saving.
+     */
+    private static boolean prizesAndSpecialDesigns() {
+        boolean ok = Game.racePrize(1, 1) == 60 && Game.racePrize(3, 1) == 25 && Game.racePrize(4, 1) == 0
+                && Game.racePrize(1, 0) < Game.racePrize(1, 1) && Game.racePrize(1, 2) > Game.racePrize(1, 1)
+                && Game.finalPrize(1, 1) == 250 && Game.finalPrize(4, 1) == 40 && Game.finalPrize(5, 1) == 0;
+        Settings st = new Settings(new DesktopPlatform(null));
+        st.coins = 0;
+        Challenges.Result r = new Challenges.Result();
+        r.cupWon = true;
+        r.finished = true;
+        java.util.ArrayList<Integer> got = Challenges.check(st, r);
+        ok &= st.coins == 0 && got.contains(Challenges.CHAMPION)
+                && SpecialDesigns.unlocked(st, Challenges.CHAMPION) && !SpecialDesigns.unlocked(st, Challenges.WIN);
+        java.util.HashSet<String> seen = new java.util.HashSet<String>();
+        for (int id = 0; id < Challenges.COUNT; id++) {
+            for (int car = 0; car < CarSpec.ALL.length; car++) {
+                Design d = SpecialDesigns.make(id, car);
+                String code = d.encode();
+                ok &= code.equals(Design.decode(code, car).encode());
+                if (car == 0) ok &= seen.add(code);
+            }
+        }
+        System.out.println("prize money and special designs: " + (ok ? "ok" : "FAILED") + " (" + seen.size()
+                + " designs)");
+        return ok;
     }
 
     /**

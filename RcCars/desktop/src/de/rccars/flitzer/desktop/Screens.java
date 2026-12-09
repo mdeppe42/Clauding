@@ -100,8 +100,34 @@ public final class Screens {
         while (r.state != Race.PLAYER_DONE && guard++ < 60 * 400) game.update(1f / 60f);
     }
 
+    /** Center x of the mode card for mode (cards: championship, single race, time trial). */
+    private float modeX(int mode) {
+        float cx = game.virtualWidth() / 2;
+        return mode == Settings.MODE_CUP ? cx - 312 : (mode == Settings.MODE_TRIAL ? cx + 312 : cx);
+    }
+
+    /** From any menu step to the last one (track or championship) of the mode in the settings. */
+    private void toTrackStep() {
+        float cx = game.virtualWidth() / 2;
+        if (game.menuStep() == 0) tap(modeX(game.settings().mode), 350);
+        frames(1);
+        if (game.menuStep() == 1) tap(cx, 634); // Weiter
+        frames(1);
+    }
+
+    /** Lets the background baking of the menu car catch up. */
+    private void settle() throws InterruptedException {
+        for (int i = 0; i < 40; i++) {
+            Thread.sleep(25);
+            game.update(1f / 60f);
+            if (i % 10 == 0) render();
+        }
+        frames(1);
+    }
+
     private void startAndLoad() throws InterruptedException {
         float cx = game.virtualWidth() / 2;
+        toTrackStep();
         tap(cx, 634); // START
         frames(2);
         waitLoading();
@@ -137,7 +163,14 @@ public final class Screens {
         st.coins = 450;
         frames(1);
         waitThumbs();
+        settle();
         shot("01_menu.png");
+        tap(modeX(st.mode), 350);
+        settle();
+        shot("01a_menu_car.png");
+        tap(cx, 634); // Weiter
+        settle();
+        shot("01c_menu_track.png");
         tap(cx, 634); // START
         frames(2);
         shot("01b_loading.png");
@@ -193,11 +226,13 @@ public final class Screens {
         resultsToMenu();
 
         // menu screens
-        tap(cx - 403, 639);
+        tap(cx - 230, 626); // options
         frames(2);
         shot("09_options.png");
         tap(cx, 658);
-        tap(cx - 239, 639);
+        tap(modeX(st.mode), 350); // to the car
+        frames(2);
+        tap(cx - 275, 634); // tuning
         frames(2);
         tap(cx + 348, 220); // buy tires
         frames(10);
@@ -209,7 +244,7 @@ public final class Screens {
         tap(cx - 110 + 48 + 3 * 56, 436); // orange accent
         frames(3);
         shot("10b_design_paint.png");
-        tap(cx + 250, 138); // tab "Malen"
+        tap(cx + 165, 138); // tab "Malen"
         frames(2);
         tap(cx - 86 + 24 * 22 + 44 + 44, 196 + 12 + 4 * 38); // brush
         float s = game.scale();
@@ -221,7 +256,7 @@ public final class Screens {
         }
         frames(3);
         shot("10c_design_draw.png");
-        tap(cx + 477, 138); // tab "Teile"
+        tap(cx + 335, 138); // tab "Teile"
         frames(1);
         tap(cx + 200, 205); // tires
         tap(cx + 200, 205);
@@ -230,14 +265,25 @@ public final class Screens {
         tap(cx + 200, 437); // helmet
         frames(3);
         shot("10d_design_parts.png");
+        // special designs: some challenges done
+        int[] doneIds = {0, 3, 4, 8, 10, 11, 14};
+        for (int id : doneIds) st.setChallengeDone(id);
+        tap(cx + 505, 138); // tab "Sonder"
+        frames(2);
+        tap(cx - 90 + 4 * 136 + 68, 178 + 74); // "Regenbogen"
+        frames(3);
+        shot("10e_design_special.png");
         tap(52, 52); // back to the garage
         frames(2);
-        tap(cx + 155, 658);
-        tap(cx + 239, 639);
+        tap(cx + 155, 658); // garage done: back to the car
+        frames(2);
+        tap(52, 52); // back to the modes
+        frames(1);
+        tap(cx, 626); // challenges
         frames(2);
         shot("11_challenges.png");
         tap(cx, 658);
-        tap(cx + 403, 639);
+        tap(cx + 230, 626); // editor
         frames(3);
         shot("12_editor.png");
         tap(vw - 151, 595); // test drive
@@ -300,7 +346,8 @@ public final class Screens {
         st.track = 0;
         st.mode = Settings.MODE_TRIAL;
         st.lapOption = 0;
-        frames(1);
+        toTrackStep();
+        settle();
         shot("16_menu_trial.png");
         startAndLoad();
         finishRace();
@@ -318,7 +365,8 @@ public final class Screens {
         st.lapOption = 1;
         st.track = 4;
         st.variant = 3;
-        frames(1);
+        toTrackStep();
+        settle();
         shot("17_menu_variant.png");
         startAndLoad();
         seconds(10f);
@@ -329,7 +377,8 @@ public final class Screens {
         // championship
         st.variant = 0;
         st.mode = Settings.MODE_CUP;
-        frames(1);
+        toTrackStep();
+        settle();
         shot("18_menu_cup.png");
         startAndLoad();
         finishRace();
@@ -337,25 +386,25 @@ public final class Screens {
         skipPodium();
         shot("18b_cup_results.png");
         if (game.settings().cupRace > 0) {
-            tap(cx - 265, 623); // next race
-            frames(2);
-            waitLoading();
-            frames(2);
-            game.race().autopilot = true;
+            tap(cx - 265, 623); // next: the championship overview
+            settle();
+            shot("18c_menu_cup_progress.png");
+            startAndLoad();
             finishRace();
             resultsToMenu();
+            frames(1);
+            shot("18d_menu_modes.png");
         } else {
             resultsToMenu();
         }
-        frames(1);
-        shot("18c_menu_cup_progress.png");
         st.mode = Settings.MODE_RACE;
         if (!allTracks) return;
         for (int t = 1; t < 6; t++) {
             st.track = t;
             st.car = t % 3;
             st.color = t + 1;
-            frames(1);
+            toTrackStep();
+            settle();
             shot("07_menu_track" + t + ".png");
             startAndLoad();
             r = game.race();

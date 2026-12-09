@@ -144,7 +144,7 @@ public final class CarSprites {
                             }
                             next = queue.remove(queue.size() - 1);
                         }
-                        for (int k = 0; k < next.angles && !next.cancelled; k++) next.bakeAngle(baker, k);
+                        next.bakeCoarseFirst(baker);
                     }
                 }
             }, "bake-preview");
@@ -159,6 +159,18 @@ public final class CarSprites {
 
     public synchronized float progress() {
         return baked / (float) angles;
+    }
+
+    /**
+     * Bakes the missing angles from coarse to fine: first every eighth or so, so the whole turn is
+     * covered after a few pictures (a turning car shows the nearest one meanwhile), then the rest.
+     */
+    private void bakeCoarseFirst(CarBaker baker) {
+        int step = 1;
+        while (angles / (step * 2) >= 12) step *= 2;
+        for (; step >= 1 && !cancelled; step /= 2) {
+            for (int k = 0; k < angles && !cancelled; k += step) bakeAngle(baker, k);
+        }
     }
 
     /** Bakes every angle that is still missing (call from a worker thread or while loading). */
@@ -331,13 +343,20 @@ public final class CarSprites {
         int k1 = (k0 + 1) % angles;
         int near = t < 0.5f ? k0 : k1;
         GImage img = picture(near, bakeNow);
-        if (img == null) return false;
+        boolean exact = img != null;
+        if (img == null) {
+            // still baking: the nearest picture there is, bent to this angle
+            near = nearestBaked(near);
+            if (near < 0) return false;
+            img = picture(near, false);
+            if (img == null) return false;
+        }
         float zm = zMid();
         float alpha = g.alpha();
         // the nearer picture fully, the other one faded in on top: (1 - t) * k0 + t * k1 inside the car
         place(g, near, img, false, 1f, x, y, z, a, pitch, roll, zm, alpha, lights);
         float other = Math.min(t, 1f - t);
-        if (blend && other > 0.01f) {
+        if (blend && exact && other > 0.01f) {
             int ko = near == k0 ? k1 : k0;
             GImage io = picture(ko, bakeNow);
             if (io != null) place(g, ko, io, false, other, x, y, z, a, pitch, roll, zm, alpha, lights);
@@ -351,6 +370,17 @@ public final class CarSprites {
         }
         g.setAlpha(alpha);
         return true;
+    }
+
+    /** The baked angle closest to k, or -1 if none is baked yet. */
+    private synchronized int nearestBaked(int k) {
+        if (body[k] != null) return k;
+        for (int d = 1; d <= angles / 2; d++) {
+            int a = (k + d) % angles, b = ((k - d) % angles + angles) % angles;
+            if (body[a] != null) return a;
+            if (body[b] != null) return b;
+        }
+        return -1;
     }
 
     /**
@@ -449,16 +479,17 @@ public final class CarSprites {
         drawStill(g, a, steer, spin, time, true);
     }
 
-    /** As above; without bakeNow a missing angle is drawn as a vector model and baked in the background. */
+    /**
+     * As above. Without bakeNow the missing angles are baked in the background, coarse ones first;
+     * meanwhile the nearest finished picture is shown, bent to the angle. Only the very first picture
+     * is baked on the spot, so the car always shows its real paint and never a simpler stand-in.
+     */
     public void drawStill(Gfx g, float a, float steer, float spin, float time, boolean bakeNow) {
         CarRenderer.antennaState(0.15f, time);
-        int parts = CarRenderer.PART_ANTENNA;
-        if (!drawBody(g, 0, 0, 0, a, 0, 0, 0, bakeNow)) {
-            bakeLater(this);
-            parts = CarRenderer.PART_ALL;
-        }
+        if (!bakeNow && !complete()) bakeLater(this);
+        if (!drawBody(g, 0, 0, 0, a, 0, 0, 0, bakeNow) && !drawBody(g, 0, 0, 0, a, 0, 0, 0, true)) return;
         synchronized (TrackTiles.LOCK) {
-            CarRenderer.build(style, len, wid, color, design, number, 0, 0, 0, a, 0, 0, steer, spin, parts);
+            CarRenderer.build(style, len, wid, color, design, number, 0, 0, 0, a, 0, 0, steer, spin, CarRenderer.PART_ANTENNA);
             CarRenderer.renderBuilt(g);
         }
     }

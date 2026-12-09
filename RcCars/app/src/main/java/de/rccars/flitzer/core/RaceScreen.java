@@ -4,7 +4,7 @@ import java.util.ArrayList;
 
 /**
  * In-race screen: touch controls (buttons, thumb stick or tilt; the item button on the left), HUD,
- * minimap, countdown, pause menu, results with coins, championship points and challenges, and the replay.
+ * minimap, countdown, pause menu, results with championship points, prize money and challenges, and the replay.
  */
 final class RaceScreen {
     private static final int PAUSE = 1, RESUME = 2, RESTART = 3, MENU = 4, AGAIN = 5, REPLAY = 6, NEXT = 7, SKIP = 8, PODIUM = 9;
@@ -308,20 +308,13 @@ final class RaceScreen {
         if (record) game.sfx(Sfx.RECORD, 1f);
         if (sb.length() > 0) recordText = sb.toString();
 
-        // coins
-        int coins;
-        if (game.testDrive) coins = 0;
-        else if (trial()) coins = 4 * r.laps + (record ? 15 : 0);
-        else {
-            int[] base = {30, 20, 12, 6};
-            float[] diff = {0.8f, 1f, 1.3f};
-            coins = Math.round(base[M.clamp(p.place - 1, 0, 3)] * Math.max(0.67f, r.laps / 3f) * diff[game.curDifficulty]);
+        // championship: points, and prize money for the place in each race and for the final standing
+        int coins = 0;
+        if (cup()) {
+            cupResult(r, st);
+            if (cupAdvanced) coins += Game.racePrize(p.place, game.curDifficulty);
+            if (cupFinished) coins += Game.finalPrize(cupFinalRank, game.curDifficulty);
         }
-        if (game.isCustom(ti)) coins /= 2;
-
-        // championship
-        if (cup()) cupResult(r, st);
-        if (cupFinished) coins += cupFinalRank == 1 ? 120 : (cupFinalRank == 2 ? 70 : (cupFinalRank == 3 ? 40 : 0));
         st.addCoins(coins);
         coinsWon = coins;
 
@@ -400,7 +393,7 @@ final class RaceScreen {
                 break;
             case MENU:
                 if (r != null) r.stopReplay();
-                game.toMenu();
+                game.toMainMenu();
                 break;
             case REPLAY:
                 if (r != null) r.startReplay();
@@ -410,8 +403,8 @@ final class RaceScreen {
                 break;
             case NEXT:
                 if (cupFinished && !cupFinalPage) cupFinalPage = true;
-                else if (cupFinished) game.toMenu();
-                else game.nextCupRace();
+                else if (cupFinished) game.toMainMenu();
+                else game.toCupOverview();
                 break;
             default:
                 return;
@@ -438,7 +431,10 @@ final class RaceScreen {
     void back() {
         Race r = game.race;
         if (r != null && r.replaying) r.stopReplay();
-        else if (results) game.toMenu();
+        else if (results) {
+            if (cup() && cupAdvanced && !cupFinished) game.toCupOverview();
+            else game.toMainMenu();
+        }
         else paused = !paused;
     }
 
@@ -1102,13 +1098,23 @@ final class RaceScreen {
             Ui.plainText(g, "Rundenrekord: " + (best > 0 ? M.time(best) : "--"), cx, iy, 20, Gfx.ALIGN_CENTER, 0xFFB0BEC5, true);
         }
         float cyCoins = iy + 40;
-        Ui.coin(g, cx - 90, cyCoins - 8, 13);
-        Ui.plainText(g, "+" + coinsWon + " Münzen", cx - 68, cyCoins, 22, Gfx.ALIGN_LEFT, 0xFFFFE082, true);
-        float ny = cyCoins + 34;
+        float ny = cyCoins;
+        if (cup()) {
+            if (coinsWon > 0) {
+                String m = "+" + coinsWon + " Münzen Preisgeld";
+                float w = g.textWidth(m, 22, true);
+                Ui.coin(g, cx - w / 2 - 22, cyCoins - 8, 13);
+                Ui.plainText(g, m, cx - w / 2, cyCoins, 22, Gfx.ALIGN_LEFT, 0xFFFFE082, true);
+            } else {
+                Ui.plainText(g, "Kein Preisgeld – nur die ersten drei bekommen welches.", cx, cyCoins, 19, Gfx.ALIGN_CENTER,
+                        0xFFB0BEC5, true);
+            }
+            ny += 34;
+        }
         for (int i = 0; i < newChallenges.size() && i < 2; i++) {
             int id = newChallenges.get(i);
-            Ui.plainText(g, "Erfolg: " + Challenges.TITLE[id] + "  +" + Challenges.REWARD[id], cx, ny, 20, Gfx.ALIGN_CENTER,
-                    0xFF80E27E, true);
+            Ui.plainText(g, "Erfolg: " + Challenges.TITLE[id] + "  –  neues Design „" + SpecialDesigns.NAME[id] + "“", cx, ny,
+                    20, Gfx.ALIGN_CENTER, 0xFF80E27E, true);
             ny += 26;
         }
         if (cup() && !cupAdvanced && p.place > 3) {
@@ -1155,8 +1161,10 @@ final class RaceScreen {
                     me ? 0xFFFFD740 : 0xFFFFFFFF, me);
             Ui.plainText(g, pts[s] + " Punkte", cx + 200, y, 24, Gfx.ALIGN_RIGHT, me ? 0xFFFFD740 : 0xFFFFFFFF, me);
         }
-        Ui.coin(g, cx - 100, 572, 13);
-        Ui.plainText(g, "+" + coinsWon + " Münzen", cx - 78, 580, 22, Gfx.ALIGN_LEFT, 0xFFFFE082, true);
+        String m = "+" + coinsWon + " Münzen Preisgeld";
+        float w = g.textWidth(m, 22, true);
+        Ui.coin(g, cx - w / 2 - 22, 572, 13);
+        Ui.plainText(g, m, cx - w / 2, 580, 22, Gfx.ALIGN_LEFT, 0xFFFFE082, true);
         Ui.pill(g, ui, NEXT, cx - 150, 600, cx + 150, 656, "Hauptmenü", 0xFF1E88E5, 0xFFFFFFFF, 28);
     }
 

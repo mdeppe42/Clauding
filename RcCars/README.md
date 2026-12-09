@@ -11,8 +11,9 @@ Sprungfeder und Störsender.
 Gefahren wird ein einzelnes Rennen, ein **Zeitfahren gegen den eigenen Geist** oder eine
 **Meisterschaft** über alle sechs Strecken. Jede Strecke gibt es **normal, rückwärts, gespiegelt**
 und gespiegelt-rückwärts, bei **Sonne, Regen** (Pfützen, weniger Grip) oder am **Abend** mit
-Scheinwerfern. Mit den gewonnenen **Münzen** werden in der **Garage** Reifen, Motor und Akku
-verbessert; 15 **Erfolge** bringen Extra-Münzen. Nach jedem Rennen gibt es eine **Wiederholung**,
+Scheinwerfern. Mit dem **Preisgeld aus der Meisterschaft** werden in der **Werkstatt** Reifen, Motor
+und Akku verbessert – auch zwischen den Rennen einer Meisterschaft; 15 **Erfolge** schalten jeweils ein
+passendes **Sonderdesign** frei. Nach jedem Rennen gibt es eine **Wiederholung**,
 und im **Streckeneditor** baut man eigene Strecken aus Kreisen und Geraden.
 
 Die Strecken sind frei geschwungene Rundkurse wie echte Rennstrecken – mit Geraden, schnellen
@@ -42,13 +43,13 @@ Alle Strecken, Autos und Grafiken sind eigene Entwürfe.
 
 ![Extras](docs/items.jpg)
 
-![Menü](docs/menu.jpg)
+![Menü in Schritten: Modus, Auto, Strecke mit fahrendem Auto, Meisterschaft mit Tabelle](docs/menu.jpg)
 
 ![Regen und Abend](docs/weather.jpg)
 
-![Garage, Editor, Zeitfahren mit Geist, Meisterschaft](docs/modes.jpg)
+![Werkstatt, Editor, Zeitfahren mit Geist, Meisterschaft mit Preisgeld](docs/modes.jpg)
 
-![Lackiererei: Lackierung, selbst malen, Teile](docs/design.jpg)
+![Lackiererei: Lackierung, selbst malen, Teile, Sonderdesigns aus Erfolgen](docs/design.jpg)
 
 ![Autos: Lackierungen, Teile, Gegner](docs/cars.jpg)
 
@@ -88,23 +89,35 @@ Alle Strecken, Autos und Grafiken sind eigene Entwürfe.
   *Brummi* (schwer, griffig, schiebt andere weg) – jeweils in 8 Farben
 * **3 computergesteuerte Gegner**, Schwierigkeit Leicht / Mittel / Schwer, 2, 3 oder 5 Runden; auf den
   leichten Strecken fahren die Gegner etwas gemütlicher, und die Begrenzungen bremsen beim Anstreifen weniger
-* **Spielmodi** (Knopf ganz links in der Menüzeile; der Geist fährt nur im Zeitfahren mit):
-  * **Rennen** – gegen drei Computergegner, Variante, Wetter, Gegnerstärke und Runden frei wählbar
+* **Menü in Schritten:** erst den **Modus** wählen (Meisterschaft, Einzelrennen, Zeitfahren), dann
+  das **Auto** (Drehteller, Werte, Farbe, Tuning, Gestalten), dann die **Strecke** mit Variante, Wetter,
+  Gegnern und Runden – bzw. in der Meisterschaft die Übersicht mit nächstem Rennen und Tabelle. Die
+  Streckenvorschau fliegt über die Strecke, und dein eigenes Auto fährt darin eine Runde mit (mit
+  Schatten, Sprüngen und Tunneln). Zurück geht es jeweils einen Schritt mit ◀ oder der Zurück-Taste.
+* **Spielmodi** (der Geist fährt nur im Zeitfahren mit):
+  * **Einzelrennen** – gegen drei Computergegner, Variante, Wetter, Gegnerstärke und Runden frei wählbar
   * **Zeitfahren** – allein, ohne Extras; die beste Runde fährt als durchsichtiger **Geist** mit, die
     Anzeige zeigt nach jeder Runde den Abstand zum Geist
   * **Meisterschaft** – die sechs Strecken nacheinander mit festem Wetter (Sonne, Regen, Abend),
     Punkte 10/6/4/2; wer mindestens Dritter wird, schaltet das nächste Rennen frei, am Ende gibt es
-    einen Pokal und Bonus-Münzen. Der Stand wird gespeichert.
+    einen Pokal. Zwischen den Rennen kann man in der Werkstatt tunen. Der Stand wird gespeichert.
 * **Streckenvarianten:** normal, rückwärts, gespiegelt oder beides – mit eigenen Rekorden und Geistern
 * **Wetter und Tageszeit:** Sonne; Regen mit Regenschleiern, Pfützen (spritzen und bremsen) und
   weniger Grip; Abendrennen in der Dämmerung mit Scheinwerfern und Rücklichtern
 * **Lenkhilfe** (Aus / Leicht / Stark): lenkt sanft zur Ideallinie und bremst vor engen Kurven – gut
   für Kinder und Einsteiger
-* **Münzen und Garage:** Jedes Rennen bringt Münzen (mehr für bessere Plätze und höhere
-  Schwierigkeit). Pro Auto lassen sich **Reifen** (Grip, Lenkung), **Motor** (Spitzentempo) und
-  **Akku** (Beschleunigung, längerer Turbo) in drei Stufen verbessern.
+* **Preisgeld und Werkstatt:** Münzen gibt es nur in der **Meisterschaft**: pro Rennen 60 / 40 / 25
+  für Platz 1 / 2 / 3 und am Ende für den Gesamtplatz 250 / 150 / 90 / 40 – mal 0,8 (Leicht), 1 (Mittel)
+  oder 1,3 (Schwer). Einzelrennen und Zeitfahren bringen kein Geld. In der **Werkstatt** (Autoauswahl →
+  Tuning oder in der Meisterschaft zwischen den Rennen) lassen sich pro Auto **Reifen** (Grip, Lenkung),
+  **Motor** (Spitzentempo) und **Akku** (Beschleunigung, längerer Turbo) in drei Stufen verbessern.
+  Bereits gesammelte Münzen bleiben erhalten.
 * **Erfolge:** 15 Herausforderungen (z. B. saubere Runde ohne Wandkontakt, alle Abkürzungen in einem
-  Rennen, im Regen gewinnen, eine Sekunde Flugzeit, Geist schlagen, Meister werden) mit Münz-Belohnung
+  Rennen, im Regen gewinnen, eine Sekunde Flugzeit, Geist schlagen, Meister werden). Jeder Erfolg
+  schaltet ein **Sonderdesign** frei, das zu ihm passt – etwa „Lorbeer“ für den ersten Sieg,
+  „Zielscheibe“ für einen Volltreffer, „Regenbogen“ für den Regensieg, „Spuk“ für den Geisterjäger,
+  „Goldstück“ für den Meistertitel oder „Nachtfalke“ für den Profi-Sieg. Die Sonderdesigns liegen in der
+  Lackiererei unter „Sonder“ und lassen sich danach weiter verändern.
 * **Wiederholung:** Nach dem Rennen lässt sich das Rennen noch einmal ansehen (Kamera folgt dir)
 * **Streckeneditor:** Kreise auf einem Gartenplan setzen, verschieben, vergrößern und die Kurvenrichtung
   umschalten – die Strecke läuft als Band um die Kreise, die Geraden ergeben sich als Tangenten. Der
@@ -115,9 +128,9 @@ Alle Strecken, Autos und Grafiken sind eigene Entwürfe.
   (Niedrig / Mittel / Hoch), **Shader-Effekte** (nur bei Grafik „Hoch“ und ab Android 13),
   **Miniatur-Look** (Tilt-Shift-Unschärfe oben und unten, nur bei Grafik „Hoch“ und ab Android 12)
   und Akkusparmodus (30 Bilder pro Sekunde, weniger Effekte)
-* **Lackiererei** (Garage → Gestalten): Lackierung, Akzentfarbe, Startnummer, Zufallsdesign; selbst
+* **Lackiererei** (Autoauswahl → Gestalten): Lackierung, Akzentfarbe, Startnummer, Zufallsdesign; selbst
   malen mit Pinsel, Radierer und Füllen; Reifen, Felgen, Spoiler, Antenne, Helm, Unterbodenlicht,
-  Turboflamme, Scheinwerfer. Gespeichert pro Auto, die Gegner fahren eigene Lackierungen mit Aufklebern.
+  Turboflamme, Scheinwerfer; freigeschaltete Sonderdesigns. Gespeichert pro Auto, die Gegner fahren eigene Lackierungen mit Aufklebern.
 * **Grafik:**
   * vorgerenderte Autos mit weichem Licht und Glanz, wackelnder Antenne mit Fähnchen, Startnummern,
     Fahrer mit Helm; Schlamm bleibt am Auto kleben und wird im Wasser wieder abgewaschen, im Regen
@@ -213,9 +226,9 @@ und zeichnet über eine kleine `Gfx`-Schnittstelle. Unter `desktop/` gibt es daf
 ```
 app/src/main/java/de/rccars/flitzer/
   MainActivity, GameView, AndroidGfx, AndroidImage, AndroidAudio   Android-Anbindung
-  core/Game, MenuScreen, RaceScreen, Ui                            Bildschirme, Laden im Hintergrund
+  core/Game, MenuScreen, RaceScreen, Ui                            Bildschirme (Menü in Schritten), Preisgeld, Laden
   core/OptionsScreen, GarageScreen, ChallengesScreen               Optionen, Tuning, Erfolge
-  core/Design, DesignScreen                                        Lackierungen, Malraster, Teile, Lackiererei
+  core/Design, DesignScreen, SpecialDesigns                        Lackierungen, Malraster, Teile, Lackiererei, Sonderdesigns
   core/CarBaker, CarSprites                                        Software-Renderer für die Autos, Sprite-Sätze
   core/Shaders, Fx                                                 GPU-Programme (AGSL) und ihre Einstellungen je Bild
   core/Editor, EditorScreen                                        Streckeneditor (Modell, Prüfung, Bildschirm)

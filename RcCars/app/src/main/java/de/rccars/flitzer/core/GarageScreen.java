@@ -2,7 +2,10 @@ package de.rccars.flitzer.core;
 
 import java.util.ArrayList;
 
-/** Garage: spend the coins won in races on better tires, motor and battery for each car. */
+/**
+ * Garage: spend the prize money of the championship on better tires, motor and battery for each car.
+ * Reached from the car choice and between the races of a championship.
+ */
 final class GarageScreen {
     private static final int BACK = 1, CAR_PREV = 2, CAR_NEXT = 3, BUY = 10, DONE = 20, DESIGN = 21;
     private static final String[] HELP = {"Mehr Grip, bessere Lenkung", "Höheres Spitzentempo",
@@ -38,7 +41,7 @@ final class GarageScreen {
         float vw = game.vw, cx = vw / 2;
         Ui.menuBackground(g, vw, t);
         Ui.backButton(g, ui, BACK);
-        Ui.text(g, "GARAGE", cx, 74, 48, Gfx.ALIGN_CENTER, 0xFFFFD740);
+        Ui.text(g, "WERKSTATT", cx, 74, 48, Gfx.ALIGN_CENTER, 0xFFFFD740);
         coins(g, vw, st.coins);
 
         // ---- car
@@ -75,7 +78,10 @@ final class GarageScreen {
         Ui.panel(g, l, 100, r, 604, 0xE6F5F7FA);
         Ui.plainText(g, "TUNING", (l + r) / 2, 136, 21, Gfx.ALIGN_CENTER, 0xFF546E7A, true);
         int[] lv = {cs.tires, cs.motor, cs.battery};
-        for (int k = 0; k < 3; k++) part(g, st, k, lv[k], l + 18, 156 + k * 142, r - 18);
+        for (int k = 0; k < 3; k++) part(g, st, k, lv[k], l + 18, 150 + k * 136, r - 18);
+        Ui.plainText(g, "Geld gibt es nur in der Meisterschaft:", (l + r) / 2, 568, 15, Gfx.ALIGN_CENTER, 0xFF6A1B9A, true);
+        Ui.plainText(g, "für Platz 1–3 in jedem Rennen und für den Endstand.", (l + r) / 2, 588, 15, Gfx.ALIGN_CENTER,
+                0xFF6A1B9A, false);
 
         Ui.pill(g, ui, DESIGN, cx - 290, 626, cx - 20, 690, "Gestalten", 0xFF8E24AA, 0xFFFFFFFF, 28);
         Ui.pill(g, ui, DONE, cx + 20, 626, cx + 290, 690, "Fertig", 0xFF43A047, 0xFFFFFFFF, 30);
@@ -186,7 +192,7 @@ final class GarageScreen {
         if (st.coins < cost) {
             flash = k;
             flashT = 0.6f;
-            banner = "Noch " + (cost - st.coins) + " Münzen nötig";
+            banner = "Noch " + (cost - st.coins) + " Münzen – fahr Meisterschaft!";
             bannerT = 1.6f;
             game.sfx(Sfx.BUMP, 0.5f);
             return;
@@ -199,7 +205,7 @@ final class GarageScreen {
         ArrayList<Integer> got = Challenges.checkGarage(st);
         if (!got.isEmpty()) {
             int id = got.get(0);
-            banner = "Erfolg: " + Challenges.TITLE[id] + "  +" + Challenges.REWARD[id];
+            banner = "Erfolg! Neues Design „" + SpecialDesigns.NAME[id] + "“";
             bannerT = 2.4f;
         }
         st.save();

@@ -2,7 +2,10 @@ package de.rccars.flitzer.core;
 
 import java.util.ArrayList;
 
-/** Small goals with a coin reward; they are checked when a race is over (and in the garage). */
+/**
+ * Small goals; each one unlocks a special design that fits it (see {@link SpecialDesigns}). They are
+ * checked when a race is over (and in the garage). Money only comes from the championship.
+ */
 public final class Challenges {
     public static final int WIN = 0, CLEAN_LAP = 1, ALL_SHORTCUTS = 2, HIT = 3, RAIN_WIN = 4, EVENING_WIN = 5,
             REVERSE = 6, HARD_WIN = 7, GHOST = 8, AIR = 9, CHAMPION = 10, FULL_TUNE = 11, OWN_TRACK = 12,
@@ -31,8 +34,6 @@ public final class Challenges {
             "Gewinne auf allen sechs Strecken.",
             "Gewinne auf dem Geisterfriedhof ohne Lenkhilfe.",
     };
-    public static final int[] REWARD = {40, 50, 60, 40, 70, 70, 50, 100, 60, 40, 200, 80, 60, 150, 120};
-
     private Challenges() {
     }
 
@@ -43,7 +44,7 @@ public final class Challenges {
         public Race race;
     }
 
-    /** Marks newly reached challenges as done, pays their reward and returns their ids. */
+    /** Marks newly reached challenges as done (unlocking their designs) and returns their ids. */
     public static ArrayList<Integer> check(Settings st, Result r) {
         ArrayList<Integer> out = new ArrayList<Integer>();
         Race race = r.race;
@@ -85,7 +86,6 @@ public final class Challenges {
     private static void award(Settings st, int id, ArrayList<Integer> out) {
         if (st.challengeDone(id) || out.contains(id)) return;
         st.setChallengeDone(id);
-        st.addCoins(REWARD[id]);
         out.add(id);
     }
 

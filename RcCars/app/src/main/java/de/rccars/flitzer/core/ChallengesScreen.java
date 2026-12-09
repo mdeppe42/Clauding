@@ -1,6 +1,6 @@
 package de.rccars.flitzer.core;
 
-/** List of the challenges with their reward; drag to scroll. */
+/** List of the challenges with the special design each one unlocks; drag to scroll. */
 final class ChallengesScreen {
     private static final int BACK = 1, DONE = 2;
     private static final float TOP = 104, BOTTOM = 604, ROW = 70;
@@ -72,12 +72,19 @@ final class ChallengesScreen {
             }
             Ui.plainText(g, Challenges.TITLE[i], l + 88, y + 27, 21, Gfx.ALIGN_LEFT, ok ? 0xFF2E7D32 : 0xFF263238, true);
             Ui.plainText(g, Challenges.TEXT[i], l + 88, y + 51, 16, Gfx.ALIGN_LEFT, 0xFF607D8B, false);
+            // the design it unlocks: a small top view, and its name
+            float pw = 72, ph = 36, px = r - 40 - pw, py = by - ph / 2;
             if (ok) {
-                Ui.plainText(g, "erledigt", r - 40, by + 6, 17, Gfx.ALIGN_RIGHT, 0xFF2E7D32, true);
+                Design d = design(i);
+                DesignScreen.topView(g, d, CarSpec.COLORS[SpecialDesigns.BODY[i]], px, py, pw / Design.GW);
             } else {
-                Ui.coin(g, r - 108, by, 11);
-                Ui.plainText(g, "+" + Challenges.REWARD[i], r - 92, by + 7, 20, Gfx.ALIGN_LEFT, 0xFFEF6C00, true);
+                g.setColor(0x22546E7A);
+                g.fillRoundRect(px, py, px + pw, py + ph, 10);
+                lock(g, px + pw / 2, by);
             }
+            Ui.plainText(g, "Design", px - 14, by - 4, 14, Gfx.ALIGN_RIGHT, 0xFF90A4AE, true);
+            Ui.plainText(g, "„" + SpecialDesigns.NAME[i] + "“", px - 14, by + 15, 17, Gfx.ALIGN_RIGHT,
+                    ok ? 0xFF2E7D32 : 0xFF8E24AA, true);
         }
         g.restore();
         // scroll hint
@@ -89,6 +96,23 @@ final class ChallengesScreen {
             g.fillRoundRect(r - 9, y, r - 4, y + h, 3);
         }
         Ui.pill(g, ui, DONE, cx - 130, 626, cx + 130, 690, "Fertig", 0xFF43A047, 0xFFFFFFFF, 30);
+    }
+
+    private final Design[] previews = new Design[Challenges.COUNT];
+
+    private Design design(int i) {
+        if (previews[i] == null) previews[i] = SpecialDesigns.make(i, 0);
+        return previews[i];
+    }
+
+    /** A small padlock centered at (x, y). */
+    static void lock(Gfx g, float x, float y) {
+        g.setColor(0xFF78909C);
+        g.setStrokeWidth(2.6f);
+        g.strokeCircle(x, y - 5, 6);
+        g.fillRoundRect(x - 9, y - 4, x + 9, y + 10, 3);
+        g.setColor(0xFFECEFF1);
+        g.fillCircle(x, y + 2, 2.2f);
     }
 
     void pointerDown(float x, float y) {

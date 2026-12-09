@@ -30,6 +30,21 @@ public final class Game {
     /** Weather of the six championship races. */
     static final int[] CUP_WEATHER = {Settings.SUN, Settings.RAIN, Settings.SUN, Settings.EVENING, Settings.RAIN, Settings.SUN};
     static final int[] CUP_POINTS = {10, 6, 4, 2};
+    /** Championship prize money: per race for places 1 to 3, and for the final standing. */
+    static final int[] RACE_PRIZE = {60, 40, 25}, FINAL_PRIZE = {250, 150, 90, 40};
+    private static final float[] PRIZE_DIFF = {0.8f, 1f, 1.3f};
+
+    /** Prize money for place (1..) in a championship race at difficulty diff. */
+    public static int racePrize(int place, int diff) {
+        if (place < 1 || place > RACE_PRIZE.length) return 0;
+        return Math.round(RACE_PRIZE[place - 1] * PRIZE_DIFF[M.clamp(diff, 0, 2)]);
+    }
+
+    /** Prize money for the final standing rank (1..4) of a championship at difficulty diff. */
+    public static int finalPrize(int rank, int diff) {
+        if (rank < 1 || rank > FINAL_PRIZE.length) return 0;
+        return Math.round(FINAL_PRIZE[rank - 1] * PRIZE_DIFF[M.clamp(diff, 0, 2)]);
+    }
 
     final Platform platform;
     public final Synth synth = new Synth();
@@ -478,14 +493,25 @@ public final class Game {
         settings.saveCup();
     }
 
-    /** After a championship race: the next one (or the menu with the final table). */
-    void nextCupRace() {
-        if (settings.cupRace < 0) {
-            toMenu();
-            return;
-        }
-        screen = MENU;
-        startRace();
+    /** Back to the first menu screen (the choice of the mode). */
+    void toMainMenu() {
+        toMenu();
+        menu.step = MenuScreen.STEP_MODE;
+    }
+
+    /**
+     * After a championship race: the championship overview with the standings and the next race,
+     * where the car can be tuned before it starts.
+     */
+    void toCupOverview() {
+        toMenu();
+        settings.mode = Settings.MODE_CUP;
+        menu.step = settings.cupRace < 0 ? MenuScreen.STEP_MODE : MenuScreen.STEP_TRACK;
+    }
+
+    /** The menu step (for tools that drive the game). */
+    public int menuStep() {
+        return menu.step;
     }
 
     private int tilesKeyFor(int track, int variant) {
@@ -895,7 +921,7 @@ public final class Game {
     public boolean back() {
         switch (screen) {
             case MENU:
-                return false;
+                return menu.back();
             case RACE:
                 raceScreen.back();
                 return true;

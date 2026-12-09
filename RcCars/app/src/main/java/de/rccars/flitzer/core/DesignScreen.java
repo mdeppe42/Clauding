@@ -2,13 +2,14 @@ package de.rccars.flitzer.core;
 
 /**
  * Design your car: paint pattern and colors, a start number, painting it yourself on a top view
- * grid, and parts (tires, rims, spoiler, antenna, helmet, underglow, turbo flame, headlights).
- * Everything is purely visual and saved per car model.
+ * grid, parts (tires, rims, spoiler, antenna, helmet, underglow, turbo flame, headlights) and the
+ * special designs unlocked by challenges. Everything is purely visual and saved per car model.
  */
 final class DesignScreen {
     private static final int BACK = 1, CAR_PREV = 2, CAR_NEXT = 3, TAB = 10, PATTERN = 20, ACCENT = 40, NUM_MINUS = 60,
-            NUM_PLUS = 61, RANDOM = 62, BRUSH = 70, ERASER = 90, FILL = 91, CLEAR = 92, PART = 100, COLOR = 120;
-    private static final String[] TABS = {"Lack", "Malen", "Teile"};
+            NUM_PLUS = 61, RANDOM = 62, BRUSH = 70, ERASER = 90, FILL = 91, CLEAR = 92, PART = 100, COLOR = 120,
+            SPECIAL = 140;
+    private static final String[] TABS = {"Lack", "Malen", "Teile", "Sonder"};
     private static final String[] PART_NAMES = {"Reifen", "Felgen", "Spoiler", "Antenne", "Helm (Buggy)", "Unterbodenlicht",
             "Turboflamme", "Scheinwerfer"};
     private static final float CELL = 22f;
@@ -31,7 +32,15 @@ final class DesignScreen {
         this.game = game;
     }
 
+    /** Screen the back button returns to (the garage or the menu). */
+    private int backTo = Game.GARAGE;
+
     void open() {
+        open(Game.GARAGE);
+    }
+
+    void open(int backTo) {
+        this.backTo = backTo;
         paintId = -1;
         turnId = -1;
     }
@@ -94,14 +103,70 @@ final class DesignScreen {
         l = cx - 110;
         r = cx + 610;
         Ui.panel(g, l, 100, r, 664, 0xE6F5F7FA);
-        float tw = (r - l - 40) / 3f;
-        for (int i = 0; i < 3; i++) {
+        float tw = (r - l - 40) / TABS.length;
+        for (int i = 0; i < TABS.length; i++) {
             float tl = l + 20 + i * tw;
             Ui.pill(g, ui, TAB + i, tl + 4, 114, tl + tw - 4, 162, TABS[i], i == tab ? 0xFFEF6C00 : 0xFF90A4AE, 0xFFFFFFFF, 22);
         }
         if (tab == 0) paintTab(g, d, l, r);
         else if (tab == 1) drawTab(g, d, l, r);
-        else partsTab(g, d, l, r);
+        else if (tab == 2) partsTab(g, d, l, r);
+        else specialTab(g, st, l, r);
+    }
+
+    /** The painted top view of design d (front to the right), cells of size cell, from (x, y). */
+    static void topView(Gfx g, Design d, int base, float x, float y, float cell) {
+        float w = Design.GW * cell, h = Design.GH * cell;
+        g.setColor(0xFF37474F);
+        g.fillRoundRect(x - cell * 0.6f, y - cell * 0.6f, x + w + cell * 0.6f, y + h + cell * 0.6f, h * 0.35f);
+        for (int yy = 0; yy < Design.GH; yy++) {
+            for (int xx = 0; xx < Design.GW; xx++) {
+                float uf = (xx + 0.5f) / Design.GW * 2f - 1f, vf = (yy + 0.5f) / Design.GH * 2f - 1f;
+                g.setColor(d.paint(base, uf * 26, vf * 14, 12, 26, 14, 6, 0));
+                float cl = x + xx * cell, ct = y + yy * cell;
+                g.fillRect(cl, ct, cl + cell + 0.3f, ct + cell + 0.3f);
+            }
+        }
+        g.setColor(0x55102030);
+        g.fillRoundRect(x + w * 0.36f, y + h * 0.16f, x + w * 0.58f, y + h * 0.84f, h * 0.12f);
+    }
+
+    private final Design[] specials = new Design[Challenges.COUNT];
+    private int specialsCar = -1;
+
+    /** The special designs: unlocked ones can be chosen, locked ones name their challenge. */
+    private void specialTab(Gfx g, Settings st, float l, float r) {
+        if (specialsCar != st.car) {
+            for (int i = 0; i < specials.length; i++) specials[i] = SpecialDesigns.make(i, st.car);
+            specialsCar = st.car;
+        }
+        float tw = (r - l - 40) / 5f, th = 140;
+        for (int i = 0; i < Challenges.COUNT; i++) {
+            float tl = l + 20 + (i % 5) * tw + 3, tt = 176 + (i / 5) * 150, tr = tl + tw - 6, tb = tt + th;
+            float tcx = (tl + tr) / 2;
+            boolean open = SpecialDesigns.unlocked(st, i);
+            if (open) ui.add(SPECIAL + i, tl, tt, tr, tb);
+            boolean down = ui.pressed() == SPECIAL + i;
+            g.setColor(open ? (down ? 0x33EF6C00 : 0x14000000) : 0x0A000000);
+            g.fillRoundRect(tl, tt, tr, tb, 14);
+            float cell = 4.3f, vw = Design.GW * cell, vh = Design.GH * cell;
+            float px = tcx - vw / 2, py = tt + 14;
+            if (open) {
+                topView(g, specials[i], CarSpec.COLORS[SpecialDesigns.BODY[i]], px, py, cell);
+            } else {
+                g.setColor(0x1A546E7A);
+                g.fillRoundRect(px - 2, py - 2, px + vw + 2, py + vh + 2, 12);
+                ChallengesScreen.lock(g, tcx, py + vh / 2);
+            }
+            float fit = tr - tl - 14;
+            String name = SpecialDesigns.NAME[i], sub = open ? "anlegen" : Challenges.TITLE[i];
+            float ns = Math.min(14.5f, 14.5f * fit / Math.max(1f, g.textWidth(name, 14.5f, true)));
+            float ss = Math.min(12.5f, 12.5f * fit / Math.max(1f, g.textWidth(sub, 12.5f, !open)));
+            Ui.plainText(g, name, tcx, py + vh + 32, ns, Gfx.ALIGN_CENTER, open ? 0xFF263238 : 0xFF90A4AE, true);
+            Ui.plainText(g, sub, tcx, py + vh + 53, ss, Gfx.ALIGN_CENTER, open ? 0xFFEF6C00 : 0xFF8E24AA, !open);
+        }
+        Ui.plainText(g, "Jeder Erfolg schaltet ein passendes Design frei. Danach lässt es sich weiter verändern.",
+                (l + r) / 2, 646, 15, Gfx.ALIGN_CENTER, 0xFF78909C, false);
     }
 
     private void swatch(Gfx g, int id, float x, float y, float rad, int color, boolean on) {
@@ -215,15 +280,19 @@ final class DesignScreen {
         Design d = design();
         if (id == BACK) {
             st.save();
-            game.garage.open();
-            game.show(Game.GARAGE);
+            if (backTo == Game.GARAGE) game.garage.open();
+            game.show(backTo);
             return;
         }
         if (id == CAR_PREV || id == CAR_NEXT) {
             st.car = (st.car + (id == CAR_NEXT ? 1 : CarSpec.ALL.length - 1)) % CarSpec.ALL.length;
             st.save();
-        } else if (id >= TAB && id < TAB + 3) {
+        } else if (id >= TAB && id < TAB + TABS.length) {
             tab = id - TAB;
+        } else if (id >= SPECIAL && id < SPECIAL + Challenges.COUNT) {
+            if (!SpecialDesigns.unlocked(st, id - SPECIAL)) return;
+            SpecialDesigns.apply(game, id - SPECIAL);
+            idle = 0;
         } else if (id >= PATTERN && id < PATTERN + Design.PATTERNS.length) {
             d.pattern = id - PATTERN;
             changed();
@@ -356,10 +425,10 @@ final class DesignScreen {
     void key(int code) {
         switch (code) {
             case Game.KEY_LEFT:
-                tab = (tab + 2) % 3;
+                tab = (tab + TABS.length - 1) % TABS.length;
                 break;
             case Game.KEY_RIGHT:
-                tab = (tab + 1) % 3;
+                tab = (tab + 1) % TABS.length;
                 break;
             case Game.KEY_BACK:
                 click(BACK);
