@@ -591,10 +591,12 @@ public final class Game {
 
     private CarSprites[] spritesFor(Race r) {
         int q = effectiveQuality();
+        // normal pictures for the light shader only where it runs
+        boolean normals = shadersWanted() && fxLevel >= Gfx.FX_SHADERS;
         CarSprites[] sp = new CarSprites[r.cars.length];
         for (int i = 0; i < sp.length; i++) {
             sp[i] = CarSprites.forCar(platform, r.cars[i], q == 0 ? 32 : 48, carSpriteScale(), q == 0 ? 1 : 2,
-                    r.weather == Settings.RAIN, true);
+                    r.weather == Settings.RAIN, true, normals);
         }
         return sp;
     }

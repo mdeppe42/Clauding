@@ -16,9 +16,11 @@ import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 
+import de.rccars.flitzer.core.CarLights;
 import de.rccars.flitzer.core.Fx;
 import de.rccars.flitzer.core.GImage;
 import de.rccars.flitzer.core.Gfx;
+import de.rccars.flitzer.core.Proj;
 import de.rccars.flitzer.core.Shaders;
 
 import java.lang.reflect.Constructor;
@@ -516,6 +518,61 @@ final class AndroidGfx implements Gfx {
         Object glow = createBlurOf.invoke(null, r, r, bright, Shader.TileMode.CLAMP);
         Object lit = createBlend.invoke(null, createOffset.invoke(null, 0f, 0f), glow, blendScreen);
         return createChain.invoke(null, grade, lit);
+    }
+
+    // ------------------------------------------------------------------ lit car pictures
+
+    private Object litShader;
+    private boolean litOk = true;
+    private final Paint litPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Matrix litMatrix = new Matrix();
+    private static final String[] LP = {"lp0", "lp1", "lp2", "lp3"}, LC = {"lc0", "lc1", "lc2", "lc3"};
+
+    @Override
+    public boolean imageLit(GImage img, float dx, float dy, float dw, float dh, GImage nrm, float nx, float ny, float nw,
+                            float nh, CarLights lights) {
+        if (!litOk || fxLevel() < FX_SHADERS) return false;
+        AndroidImage ci = (AndroidImage) img, ni = (AndroidImage) nrm;
+        if (ci.bitmap == null || ni.bitmap == null) return false;
+        try {
+            if (litShader == null) litShader = newShader.newInstance(Shaders.CAR_LIGHT);
+            Object sh = litShader;
+            uniform(sh, "zmid", lights.zMid);
+            uniform(sh, "proj", Proj.K, Proj.H);
+            uniform(sh, "view", 0f, Proj.CY, Proj.CZ);
+            uniform(sh, "shine", lights.shine);
+            for (int i = 0; i < CarLights.MAX; i++) {
+                int o = i * 4;
+                boolean on = i < lights.n;
+                uniform(sh, LP[i], on ? lights.pos[o] : 0f, on ? lights.pos[o + 1] : 0f, on ? lights.pos[o + 2] : 0f,
+                        on ? Math.max(1f, lights.pos[o + 3]) : 1f);
+                uniform(sh, LC[i], on ? lights.col[o] : 0f, on ? lights.col[o + 1] : 0f, on ? lights.col[o + 2] : 0f,
+                        on ? lights.col[o + 3] : 0f);
+            }
+            setInput.invoke(sh, "carColor", placed(ci, dx, dy, dw, dh));
+            setInput.invoke(sh, "carNormals", placed(ni, nx, ny, nw, nh));
+            litPaint.setShader((Shader) sh);
+            litPaint.setAlpha(Math.round(alphaMul * 255));
+            canvas.drawRect(dx, dy, dx + dw, dy + dh, litPaint);
+            return true;
+        } catch (Throwable e) {
+            // the light program does not run here: draw the plain pictures from now on
+            litOk = false;
+            litPaint.setShader(null);
+            return false;
+        }
+    }
+
+    /** The image as a filtered shader stretched over (x, y, w, h). */
+    private BitmapShader placed(AndroidImage im, float x, float y, float w, float h) throws Exception {
+        if (im.shader == null) {
+            im.shader = new BitmapShader(im.bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+            setFilterMode.invoke(im.shader, 2); // linear
+        }
+        litMatrix.setScale(w / im.bitmap.getWidth(), h / im.bitmap.getHeight());
+        litMatrix.postTranslate(x, y);
+        im.shader.setLocalMatrix(litMatrix);
+        return im.shader;
     }
 
     /** Miniature look: the finished picture blurred, faded in towards the top and the bottom. */

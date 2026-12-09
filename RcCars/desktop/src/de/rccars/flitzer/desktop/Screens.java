@@ -40,16 +40,22 @@ public final class Screens {
         System.out.println("saved " + name);
     }
 
-    /** Taps a point given in virtual coordinates. */
-    /** A shot with the screen shaders and the same moment without them (name_plain). */
+    /**
+     * A shot with the screen shaders, the same moment without them (name_plain) and with them but
+     * without the light on the cars (name_unlit).
+     */
     private void shotBoth(String name) throws Exception {
         Settings st = game.settings();
         shot(name + ".png");
         st.shaders = false;
         shot(name + "_plain.png");
         st.shaders = true;
+        SoftShaders.carLights = false;
+        shot(name + "_unlit.png");
+        SoftShaders.carLights = true;
     }
 
+    /** Taps a point given in virtual coordinates. */
     private void tap(float vx, float vy) {
         float s = game.scale();
         render();

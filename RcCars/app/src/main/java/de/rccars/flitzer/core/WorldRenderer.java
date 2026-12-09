@@ -78,6 +78,7 @@ public final class WorldRenderer {
 
     public void draw(Gfx g, float sw, float sh, float dt) {
         time += dt;
+        if (shaders) gatherLights();
         float s = sh / race.viewH;
         float cx = race.camX + race.shakeX, cy = race.camY * Proj.K + race.shakeY;
         // keep the view inside the world
@@ -268,6 +269,111 @@ public final class WorldRenderer {
         atmosphere(g, sw, sh);
     }
 
+    // ------------------------------------------------------------------ light on the cars
+
+    /** Per scene light: x, y, z, reach, red, green, blue, strength, direction x, y (0, 0: all round), owner car. */
+    private static final int SL = 11, MAXSL = 48;
+    private final float[] sceneLights = new float[MAXSL * SL];
+    private int nSceneLights;
+    private final CarLights carLights = new CarLights();
+
+    private void sceneLight(float x, float y, float z, float reach, float r, float gr, float b, float strength, float dx, float dy,
+                            int owner) {
+        if (nSceneLights >= MAXSL || strength <= 0.01f) return;
+        int o = nSceneLights++ * SL;
+        float[] a = sceneLights;
+        a[o] = x;
+        a[o + 1] = y;
+        a[o + 2] = z;
+        a[o + 3] = reach;
+        a[o + 4] = r;
+        a[o + 5] = gr;
+        a[o + 6] = b;
+        a[o + 7] = strength;
+        a[o + 8] = dx;
+        a[o + 9] = dy;
+        a[o + 10] = owner;
+    }
+
+    /**
+     * Collects what shines on the cars this frame: explosions, lightning, missile flames and turbo
+     * flames always; at dusk and at night also headlights, tail and brake lights, lanterns and
+     * pumpkins. The light shader brightens the pre-rendered cars with the strongest of them.
+     */
+    private void gatherLights() {
+        nSceneLights = 0;
+        Items it = race.items;
+        for (int i = 0; i < Items.MAXE; i++) {
+            if (it.eT[i] <= 0) continue;
+            float k = M.clamp(it.eT[i] / 0.45f, 0f, 1f);
+            sceneLight(it.eX[i], it.eY[i], it.eZ[i] + 16, 125f, 1f, 0.6f, 0.24f, 2.6f * (float) Math.pow(k, 1.2), 0, 0, -1);
+        }
+        for (int i = 0; i < Items.MAXL; i++) {
+            if (it.lT[i] <= 0) continue;
+            float k = M.clamp(it.lT[i] / 0.5f, 0f, 1f);
+            float flick = 0.75f + 0.25f * M.sin(time * 47 + i * 3);
+            sceneLight(it.lX[i], it.lY[i], it.lZ[i] + 30, 135f, 0.62f, 0.78f, 1f, 2.3f * k * flick, 0, 0, -1);
+        }
+        for (int i = 0; i < Items.MAXP; i++) {
+            if (it.pType[i] != Items.MISSILE) continue;
+            float ca = M.cos(it.pA[i]), sa = M.sin(it.pA[i]);
+            sceneLight(it.pX[i] - ca * 10, it.pY[i] - sa * 10, it.pZ[i] + 4, 55f, 1f, 0.55f, 0.2f, 1.3f, 0, 0, -1);
+        }
+        boolean dark = th.night || evening;
+        for (int i = 0; i < race.cars.length; i++) {
+            Car c = race.cars[i];
+            if (!carVisible(c)) continue;
+            float ca = M.cos(c.a), sa = M.sin(c.a), half = c.spec.length * 0.5f;
+            if (c.turbo > 0) {
+                sceneLight(c.x - ca * (half + 8), c.y - sa * (half + 8), c.z + 8, 55f, 1f, 0.58f, 0.25f, dark ? 1.3f : 0.7f, 0, 0,
+                        i);
+            }
+            if (!dark) continue;
+            float head = th.night ? 1.3f : 0.8f;
+            sceneLight(c.x + ca * (half + 4), c.y + sa * (half + 4), c.z + 8, 85f, 1f, 0.95f, 0.82f, head, ca, sa, i);
+            boolean brake = c.inBrake > 0 && !c.finished;
+            sceneLight(c.x - ca * half, c.y - sa * half, c.z + 9, 32f, 1f, 0.12f, 0.1f, brake ? 1.4f : 0.45f, -ca, -sa, i);
+        }
+        if (th.night) {
+            for (int i = 0; i < race.statics.size(); i++) {
+                Obstacle o = race.statics.get(i);
+                if (o.kind != Obstacle.LANTERN) continue;
+                float flick = 0.88f + 0.12f * M.sin(time * 11 + i) * M.sin(time * 6.3f + i * 2);
+                sceneLight(o.x, o.y, o.height, 130f, 1f, 0.8f, 0.5f, 1.25f * flick, 0, 0, -1);
+            }
+            for (int i = 0; i < race.dynamics.size(); i++) {
+                Obstacle o = race.dynamics.get(i);
+                if (o.kind != Obstacle.PUMPKIN) continue;
+                sceneLight(o.x, o.y, o.r, 65f, 1f, 0.55f, 0.15f, 0.9f, 0, 0, -1);
+            }
+        }
+    }
+
+    /** The strongest lights on car i (relative to it), or null if none reaches it. */
+    private CarLights lightsFor(int i) {
+        Car c = race.cars[i];
+        CarLights l = carLights;
+        l.clear();
+        float[] a = sceneLights;
+        for (int k = 0; k < nSceneLights; k++) {
+            int o = k * SL;
+            if ((int) a[o + 10] == i) continue;
+            float dx = a[o] - c.x, dy = a[o + 1] - c.y, dz = a[o + 2] - c.z;
+            float reach = a[o + 3];
+            if (dx * dx + dy * dy > 36f * reach * reach) continue;
+            float strength = a[o + 7];
+            float ux = a[o + 8], uy = a[o + 9];
+            if (ux != 0 || uy != 0) {
+                // a lamp that shines one way: only what lies in front of it
+                float d = M.sqrt(dx * dx + dy * dy) + 1e-3f;
+                float facing = -(dx * ux + dy * uy) / d;
+                strength *= M.clamp((facing + 0.25f) / 0.75f, 0f, 1f);
+            }
+            l.offer(dx, dy, dz, reach, a[o + 4], a[o + 5], a[o + 6], strength);
+        }
+        return l.n > 0 ? l : null;
+    }
+
     private boolean carVisible(Car c) {
         if (c.respawn > 0 && c.respawn < 0.75f) return false;
         if (c.ghost > 0 && c.respawn <= 0 && ((int) (c.ghost * 12)) % 2 == 1) return false;
@@ -321,7 +427,7 @@ public final class WorldRenderer {
             extraR = lastRoll[i];
         }
         CarSprites sp = sprites != null && i < sprites.length ? sprites[i] : null;
-        if (sp != null) sp.draw(g, c, c.pitch + extraP, c.roll + extraR, time);
+        if (sp != null) sp.draw(g, c, c.pitch + extraP, c.roll + extraR, time, shaders ? lightsFor(i) : null);
         else CarRenderer.draw(g, c, extraP, extraR);
         if (c == race.player && race.player != null && race.cars.length > 1) {
             // small marker above the player's car

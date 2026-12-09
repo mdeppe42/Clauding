@@ -1,5 +1,6 @@
 package de.rccars.flitzer.desktop;
 
+import de.rccars.flitzer.core.CarLights;
 import de.rccars.flitzer.core.GImage;
 import de.rccars.flitzer.core.Fx;
 import de.rccars.flitzer.core.Gfx;
@@ -271,6 +272,21 @@ public final class J2DGfx implements Gfx {
         at.translate(dx, dy);
         at.scale(dw / isw, dh / ish);
         g.drawImage(sub, at, null);
+    }
+
+    @Override
+    public boolean imageLit(GImage img, float dx, float dy, float dw, float dh, GImage nrm, float nx, float ny, float nw,
+                            float nh, CarLights lights) {
+        if (fxLevel() < FX_SHADERS || !SoftShaders.carLights) return false;
+        int[] o = new int[2];
+        AffineTransform t = g.getTransform();
+        BufferedImage out = SoftShaders.carLight(((J2DImage) img).image, dx, dy, dw, dh, ((J2DImage) nrm).image, nx, ny, nw, nh,
+                lights, t, o);
+        if (out == null) return true;
+        g.setTransform(new AffineTransform());
+        g.drawImage(out, o[0], o[1], null);
+        g.setTransform(t);
+        return true;
     }
 
     public float strokeWidth() {

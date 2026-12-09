@@ -1,6 +1,8 @@
 package de.rccars.flitzer.desktop;
 
+import de.rccars.flitzer.core.CarLights;
 import de.rccars.flitzer.core.Fx;
+import de.rccars.flitzer.core.Proj;
 
 import java.awt.geom.AffineTransform;
 import java.awt.image.BufferedImage;
@@ -17,6 +19,8 @@ public final class SoftShaders {
 
     /** Whether the desktop target offers the shader effects. */
     public static volatile boolean preview;
+    /** Whether the light on the cars is drawn (off for comparison shots). */
+    public static volatile boolean carLights = true;
 
     // ------------------------------------------------------------------ helpers (as in AGSL)
 
@@ -338,5 +342,114 @@ public final class SoftShaders {
                     acc += in[(Math.min(h - 1, y + r + 1) * w + x) * 3 + k] - in[(Math.max(0, y - r) * w + x) * 3 + k];
                 }
             }
+    }
+
+    // ------------------------------------------------------------------ lit car pictures (CAR_LIGHT)
+
+    /** Bilinear sample (clamped) with premultiplied alpha; out = a, r*a, g*a, b*a in 0..1. */
+    private static void samplePremul(int[] px, int w, int h, float x, float y, float[] out) {
+        x -= 0.5f;
+        y -= 0.5f;
+        int x0 = (int) Math.floor(x), y0 = (int) Math.floor(y);
+        float fx = x - x0, fy = y - y0;
+        int xa = Math.max(0, Math.min(w - 1, x0)), xb = Math.max(0, Math.min(w - 1, x0 + 1));
+        int ya = Math.max(0, Math.min(h - 1, y0)), yb = Math.max(0, Math.min(h - 1, y0 + 1));
+        out[0] = out[1] = out[2] = out[3] = 0f;
+        tap(px[ya * w + xa], (1 - fx) * (1 - fy), out);
+        tap(px[ya * w + xb], fx * (1 - fy), out);
+        tap(px[yb * w + xa], (1 - fx) * fy, out);
+        tap(px[yb * w + xb], fx * fy, out);
+    }
+
+    private static void tap(int c, float wt, float[] out) {
+        float a = (c >>> 24) / 255f * wt;
+        out[0] += a;
+        out[1] += ((c >> 16) & 0xFF) / 255f * a;
+        out[2] += ((c >> 8) & 0xFF) / 255f * a;
+        out[3] += (c & 0xFF) / 255f * a;
+    }
+
+    /**
+     * The car picture ci stretched over (dx, dy, dw, dh) and lit through the normal picture ni over
+     * (nx, ny, nw, nh), drawn with transform t: returns the device pixels around it (origin receives
+     * their top left corner), or null if nothing shows.
+     */
+    public static BufferedImage carLight(BufferedImage ci, float dx, float dy, float dw, float dh, BufferedImage ni, float nx,
+                                         float ny, float nw, float nh, CarLights l, AffineTransform t, int[] origin) {
+        java.awt.geom.Rectangle2D b = t.createTransformedShape(new java.awt.geom.Rectangle2D.Float(dx, dy, dw, dh))
+                .getBounds2D();
+        int x0 = (int) Math.floor(b.getMinX()), y0 = (int) Math.floor(b.getMinY());
+        int x1 = (int) Math.ceil(b.getMaxX()), y1 = (int) Math.ceil(b.getMaxY());
+        x0 = Math.max(x0, -16);
+        y0 = Math.max(y0, -16);
+        x1 = Math.min(x1, x0 + 4096);
+        y1 = Math.min(y1, y0 + 4096);
+        int bw = x1 - x0, bh = y1 - y0;
+        if (bw <= 0 || bh <= 0) return null;
+        AffineTransform inv;
+        try {
+            inv = t.createInverse();
+        } catch (java.awt.geom.NoninvertibleTransformException e) {
+            return null;
+        }
+        int cw = ci.getWidth(), ch = ci.getHeight(), nwp = ni.getWidth(), nhp = ni.getHeight();
+        int[] cp = pixels(ci), np = pixels(ni);
+        BufferedImage out = new BufferedImage(bw, bh, BufferedImage.TYPE_INT_ARGB);
+        int[] op = ((DataBufferInt) out.getRaster().getDataBuffer()).getData();
+        float[] c = new float[4], e = new float[4];
+        double[] pt = new double[2];
+        float vy = Proj.CY, vz = Proj.CZ;
+        for (int y = 0; y < bh; y++) {
+            for (int x = 0; x < bw; x++) {
+                pt[0] = x0 + x + 0.5;
+                pt[1] = y0 + y + 0.5;
+                inv.transform(pt, 0, pt, 0, 1);
+                float px = (float) pt[0], py = (float) pt[1];
+                if (px < dx || py < dy || px >= dx + dw || py >= dy + dh) continue;
+                samplePremul(cp, cw, ch, (px - dx) / dw * cw, (py - dy) / dh * ch, c);
+                if (c[0] < 0.004f) continue;
+                samplePremul(np, nwp, nhp, (px - nx) / nw * nwp, (py - ny) / nh * nhp, e);
+                float ea = Math.max(e[0], 0.004f);
+                float na = e[1] / ea * 2f - 1f, nb = e[2] / ea * 2f - 1f, mat = e[3] / ea;
+                float nv = (float) Math.sqrt(Math.max(0f, 1f - na * na - nb * nb));
+                float n0 = na, n1 = nb * vz + nv * vy, n2 = nv * vz - nb * vy;
+                float gloss = (mat < 0.2f ? 0.1f : (mat < 0.55f ? 0.8f : 1.2f)) * l.shine;
+                float lit = (mat >= 0.85f ? 0f : 1f) * (e[0] >= 0.004f ? 1f : 0f);
+                float p0 = px, p1 = (py + Proj.H * l.zMid) / Proj.K, p2 = l.zMid;
+                float dr = 0, dg = 0, db = 0, sr = 0, sg = 0, sb = 0;
+                for (int i = 0; i < l.n; i++) {
+                    int o = i * 4;
+                    float str = l.col[o + 3];
+                    if (str <= 0f) continue;
+                    float lx = l.pos[o] - p0, ly = l.pos[o + 1] - p1, lz = l.pos[o + 2] - p2;
+                    float d = (float) Math.sqrt(lx * lx + ly * ly + lz * lz) + 0.001f;
+                    lx /= d;
+                    ly /= d;
+                    lz /= d;
+                    float r = Math.max(1f, l.pos[o + 3]);
+                    float att = str / (1f + d * d / (r * r));
+                    float nl = n0 * lx + n1 * ly + n2 * lz;
+                    float wrap = Math.max((nl + 0.3f) / 1.3f, 0f) * att;
+                    dr += l.col[o] * wrap;
+                    dg += l.col[o + 1] * wrap;
+                    db += l.col[o + 2] * wrap;
+                    float hx = lx, hy = ly + vy, hz = lz + vz;
+                    float hl = (float) Math.sqrt(hx * hx + hy * hy + hz * hz);
+                    float nh2 = hl > 0f ? (n0 * hx + n1 * hy + n2 * hz) / hl : 0f;
+                    float sp = (float) Math.pow(Math.max(nh2, 0f), 40.0) * gloss * (nl >= 0f ? 1f : 0f) * att;
+                    sr += l.col[o] * sp;
+                    sg += l.col[o + 1] * sp;
+                    sb += l.col[o + 2] * sp;
+                }
+                float a = c[0];
+                float cr = Math.min(a, c[1] + (c[1] * dr * 1.2f + sr * a) * lit);
+                float cg = Math.min(a, c[2] + (c[2] * dg * 1.2f + sg * a) * lit);
+                float cb = Math.min(a, c[3] + (c[3] * db * 1.2f + sb * a) * lit);
+                op[y * bw + x] = pack(a, cr / a, cg / a, cb / a);
+            }
+        }
+        origin[0] = x0;
+        origin[1] = y0;
+        return out;
     }
 }

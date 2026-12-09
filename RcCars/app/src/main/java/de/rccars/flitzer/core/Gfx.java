@@ -112,4 +112,13 @@ public interface Gfx {
 
     /** Shows the captured picture of the layer with the effects in fx. */
     void endFx(int layer, Fx fx);
+
+    /**
+     * Draws the whole picture img into the rectangle (dx, dy, dw, dh) like {@link #image}, lit by the
+     * lights through the normal picture nrm, which is stretched over (nx, ny, nw, nh) (see
+     * {@link Shaders#CAR_LIGHT}). Only where {@link #fxLevel} is {@link #FX_SHADERS}; returns false
+     * and draws nothing otherwise.
+     */
+    boolean imageLit(GImage img, float dx, float dy, float dw, float dh, GImage nrm, float nx, float ny, float nw, float nh,
+                     CarLights lights);
 }

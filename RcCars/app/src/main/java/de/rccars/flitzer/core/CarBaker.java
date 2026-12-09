@@ -40,6 +40,9 @@ final class CarBaker {
     private int[] cb = new int[0];
     private float[] mud = new float[0];
     private int[] mudCol = new int[0];
+    /** Per sample: surface normal and material for the normal picture (0 = empty), see {@link #packNormal}. */
+    private int[] nb = new int[0];
+    private boolean withNormals;
 
     /** Pixel size and origin of the pictures of a car with the given length and width at q pixels per unit. */
     static int[] frame(float len, float wid, float q) {
@@ -50,12 +53,23 @@ final class CarBaker {
         return new int[]{w, h, ox, oy};
     }
 
+    /** Materials in the normal picture (blue channel). */
+    static final float MAT_MATTE = 0f, MAT_PAINT = 0.4f, MAT_GLASS = 0.7f, MAT_LIGHT = 1f;
+
     /**
-     * Renders the body of a car at yaw angle a into out (w x h ARGB, not premultiplied) and, if
-     * mudOut is not null, the mud layer at half resolution into mudOut ((w+1)/2 x (h+1)/2).
+     * Renders the car at yaw angle a into out (w x h ARGB, not premultiplied) and, if mudOut is not
+     * null, the mud layer at half resolution into mudOut ((w+1)/2 x (h+1)/2). If nrmOut is not null,
+     * the normal picture goes there, also at half resolution: red and green hold the surface normal
+     * in the viewer's frame (0..1 for -1..1, see {@link #packNormal}), blue the material (MAT_*),
+     * alpha 255 where the car is.
      */
     void bake(int style, float len, float wid, int color, Design d, int num, float a, float q, int ss, boolean rain,
               int[] out, int w, int h, int ox, int oy, int[] mudOut) {
+        bake(style, len, wid, color, d, num, a, q, ss, rain, out, w, h, ox, oy, mudOut, null);
+    }
+
+    void bake(int style, float len, float wid, int color, Design d, int num, float a, float q, int ss, boolean rain,
+              int[] out, int w, int h, int ox, int oy, int[] mudOut, int[] nrmOut) {
         synchronized (TrackTiles.LOCK) {
             CarRenderer.antennaState(0, 0);
             CarRenderer.build(style, len, wid, color, d, num, 0, 0, 0, a, 0, 0, 0, 0,
@@ -76,8 +90,11 @@ final class CarBaker {
             mud = new float[n];
             mudCol = new int[n];
         }
+        withNormals = nrmOut != null;
+        if (withNormals && nb.length < n) nb = new int[n];
         java.util.Arrays.fill(zb, 0, n, -1e9f);
         java.util.Arrays.fill(cb, 0, n, 0);
+        if (withNormals) java.util.Arrays.fill(nb, 0, n, 0);
         if (mudOut != null) java.util.Arrays.fill(mud, 0, n, 0f);
         float s = q * ss;
         float px0 = ox * ss, py0 = oy * ss;
@@ -101,6 +118,64 @@ final class CarBaker {
         }
         resolve(out, w, h, ss);
         if (mudOut != null) resolveMud(mudOut, (w + 1) / 2, (h + 1) / 2, ss * 2);
+        if (nrmOut != null) resolveNormals(nrmOut, (w + 1) / 2, (h + 1) / 2, ss * 2);
+    }
+
+    /**
+     * One sample of the normal picture. The world normal (nx, ny, nz) is stored in the frame of the
+     * viewer: red = along the screen's x axis, green = along U = (0, CZ, -CY); the rest, towards the
+     * viewer (0, CY, CZ), is positive for every visible surface and follows from the other two.
+     * Blue holds the material.
+     */
+    static int packNormal(float nx, float ny, float nz, float mat) {
+        return packView(nx, ny * Proj.CZ - nz * Proj.CY, mat);
+    }
+
+    private static int packView(float va, float vb, float mat) {
+        int r = Math.max(0, Math.min(255, Math.round((va * 0.5f + 0.5f) * 255f)));
+        int g = Math.max(0, Math.min(255, Math.round((vb * 0.5f + 0.5f) * 255f)));
+        int b = Math.max(0, Math.min(255, Math.round(mat * 255f)));
+        return 0xFF000000 | (r << 16) | (g << 8) | b;
+    }
+
+    private float material(int f) {
+        int kind = fkind[f];
+        if (kind == CarRenderer.K_LIGHT) return MAT_LIGHT;
+        if (kind == CarRenderer.K_GLASS) return MAT_GLASS;
+        if (kind == CarRenderer.K_PAINT || kind == CarRenderer.K_DECAL || kind == CarRenderer.K_FLAG) return MAT_PAINT;
+        return MAT_MATTE;
+    }
+
+    /** Averages the normals of f x f samples per pixel (as vectors in the viewer's frame, then normalized). */
+    private void resolveNormals(int[] out, int w, int h, int f) {
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                float sx = 0, sy = 0, sz = 0, sm = 0;
+                int cnt = 0;
+                for (int j = 0; j < f; j++) {
+                    int yy = y * f + j;
+                    if (yy >= bh) break;
+                    for (int i = 0; i < f; i++) {
+                        int xx = x * f + i;
+                        if (xx >= bw) break;
+                        int c = nb[yy * bw + xx];
+                        if ((c >>> 24) == 0) continue;
+                        float nx = ((c >> 16) & 255) / 127.5f - 1f, ny = ((c >> 8) & 255) / 127.5f - 1f;
+                        sx += nx;
+                        sy += ny;
+                        sz += M.sqrt(Math.max(0f, 1f - nx * nx - ny * ny));
+                        sm += (c & 255) / 255f;
+                        cnt++;
+                    }
+                }
+                if (cnt == 0) {
+                    out[y * w + x] = 0;
+                } else {
+                    float l = Math.max(1e-4f, M.sqrt(sx * sx + sy * sy + sz * sz));
+                    out[y * w + x] = packView(sx / l, sy / l, sm / cnt);
+                }
+            }
+        }
     }
 
     private void copyFaces() {
@@ -303,6 +378,7 @@ final class CarBaker {
                 float v = w0 * flv[a0] + w1 * flv[a1] + w2 * flv[a2];
                 float w = w0 * flw[a0] + w1 * flw[a1] + w2 * flw[a2];
                 cb[p] = shade(f, nx, ny, nz, u, v, w);
+                if (withNormals) nb[p] = packNormal(nx, ny, nz, material(f));
                 if (withMud) mudAt(p, nz, u, v, w);
             }
         }
@@ -337,6 +413,7 @@ final class CarBaker {
                 float nx = sxp, ny = -syp * Proj.CZ + c * Proj.CY, nz = syp * Proj.CY + c * Proj.CZ;
                 float nl = M.sqrt(nx * nx + ny * ny + nz * nz);
                 cb[p] = light(col, CarRenderer.K_PAINT, nx / nl, ny / nl, nz / nl, 1f);
+                if (withNormals) nb[p] = packNormal(nx / nl, ny / nl, nz / nl, MAT_PAINT);
                 if (withMud) mud[p] = 0f;
             }
         }

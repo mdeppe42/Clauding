@@ -2,8 +2,10 @@ package de.rccars.flitzer.core;
 
 /**
  * Pre-rendered pictures of one car (body and wheels) at many angles (see {@link CarBaker}), plus a half
- * size mud layer. Drawing cross-fades the two pictures next to the angle and bends them with an affine
- * transform to the exact angle, slope and roll; only the swinging antenna is drawn live.
+ * size mud layer and, for the light shader, a half size normal picture. Drawing cross-fades the two
+ * pictures next to the angle and bends them with an affine transform to the exact angle, slope and
+ * roll; only the swinging antenna is drawn live. With normal pictures, explosions, headlights and other
+ * lights nearby brighten the pre-rendered car live (see {@link CarLights}).
  */
 public final class CarSprites {
     public final int angles;
@@ -12,18 +14,18 @@ public final class CarSprites {
     private final int style, color, number;
     private final float len, wid;
     private final Design design;
-    private final boolean rain, withMud;
+    private final boolean rain, withMud, withNormals;
     private final Platform platform;
-    private final GImage[] body, mud;
+    private final GImage[] body, mud, nrm;
     /** Where each (cropped) picture starts inside the full frame, in its own pixels. */
-    private final int[] bodyX, bodyY, mudX, mudY;
+    private final int[] bodyX, bodyY, mudX, mudY, nrmX, nrmY;
     private final int w, h, ox, oy;
     private final String key;
     private int baked;
     private volatile boolean cancelled;
 
     private CarSprites(Platform p, int style, float len, float wid, int color, Design d, int number, int angles, float q,
-                       int ss, boolean rain, boolean withMud, String key) {
+                       int ss, boolean rain, boolean withMud, boolean withNormals, String key) {
         platform = p;
         this.style = style;
         this.len = len;
@@ -36,6 +38,7 @@ public final class CarSprites {
         this.ss = ss;
         this.rain = rain;
         this.withMud = withMud;
+        this.withNormals = withNormals;
         this.key = key;
         int[] fr = CarBaker.frame(len, wid, q);
         w = fr[0];
@@ -48,12 +51,20 @@ public final class CarSprites {
         bodyY = new int[angles];
         mudX = new int[angles];
         mudY = new int[angles];
+        nrm = new GImage[angles];
+        nrmX = new int[angles];
+        nrmY = new int[angles];
     }
 
     static String key(int style, float len, float wid, int color, Design d, int number, int angles, float q, int ss, boolean rain,
-                      boolean withMud) {
+                      boolean withMud, boolean withNormals) {
         return style + "|" + len + "|" + wid + "|" + color + "|" + (d == null ? 0 : d.version) + "|" + number + "|" + angles + "|"
-                + Math.round(q * 100) + "|" + ss + "|" + rain + "|" + withMud + "|" + Proj.sunKind();
+                + Math.round(q * 100) + "|" + ss + "|" + rain + "|" + withMud + "|" + withNormals + "|" + Proj.sunKind();
+    }
+
+    /** Whether the pictures come with normal pictures for the light shader. */
+    public boolean lightable() {
+        return withNormals;
     }
 
     // ------------------------------------------------------------------ cache
@@ -64,9 +75,15 @@ public final class CarSprites {
     private static final java.util.ArrayList<CarSprites> cache = new java.util.ArrayList<CarSprites>();
 
     /** The sprites of a car: from the cache, or new (not baked yet). */
+    public static CarSprites get(Platform p, int style, float len, float wid, int color, Design d, int number, int angles,
+                                 float q, int ss, boolean rain, boolean withMud) {
+        return get(p, style, len, wid, color, d, number, angles, q, ss, rain, withMud, false);
+    }
+
+    /** As above; withNormals also bakes the normal pictures for the light shader. */
     public static synchronized CarSprites get(Platform p, int style, float len, float wid, int color, Design d, int number,
-                                              int angles, float q, int ss, boolean rain, boolean withMud) {
-        String k = key(style, len, wid, color, d, number, angles, q, ss, rain, withMud);
+                                              int angles, float q, int ss, boolean rain, boolean withMud, boolean withNormals) {
+        String k = key(style, len, wid, color, d, number, angles, q, ss, rain, withMud, withNormals);
         for (int i = 0; i < cache.size(); i++) {
             CarSprites cs = cache.get(i);
             if (cs.key.equals(k)) {
@@ -75,7 +92,7 @@ public final class CarSprites {
                 return cs;
             }
         }
-        CarSprites cs = new CarSprites(p, style, len, wid, color, d, number, angles, q, ss, rain, withMud, k);
+        CarSprites cs = new CarSprites(p, style, len, wid, color, d, number, angles, q, ss, rain, withMud, withNormals, k);
         cache.add(cs);
         long total = 0;
         for (int i = 0; i < cache.size(); i++) total += cache.get(i).pixels();
@@ -88,7 +105,13 @@ public final class CarSprites {
     }
 
     public static CarSprites forCar(Platform p, Car c, int angles, float q, int ss, boolean rain, boolean withMud) {
-        return get(p, c.spec.style, c.spec.length, c.spec.width, c.color, c.design, c.number, angles, q, ss, rain, withMud);
+        return forCar(p, c, angles, q, ss, rain, withMud, false);
+    }
+
+    public static CarSprites forCar(Platform p, Car c, int angles, float q, int ss, boolean rain, boolean withMud,
+                                    boolean withNormals) {
+        return get(p, c.spec.style, c.spec.length, c.spec.width, c.color, c.design, c.number, angles, q, ss, rain, withMud,
+                withNormals);
     }
 
     /** Drops all cached pictures (e.g. when the screen size or the quality changes). */
@@ -152,15 +175,21 @@ public final class CarSprites {
             int[] px = new int[w * h];
             int mw = (w + 1) / 2, mh = (h + 1) / 2;
             int[] mp = withMud ? new int[mw * mh] : null;
-            baker.bake(style, len, wid, color, design, number, k * M.TAU / angles, q, ss, rain, px, w, h, ox, oy, mp);
+            int[] np = withNormals ? new int[mw * mh] : null;
+            baker.bake(style, len, wid, color, design, number, k * M.TAU / angles, q, ss, rain, px, w, h, ox, oy, mp, np);
             int[] box = new int[4];
             GImage img = cropped(px, w, h, box);
             int[] mbox = new int[4];
             GImage mi = mp != null ? cropped(mp, mw, mh, mbox) : null;
+            int[] nbox = new int[4];
+            GImage ni = np != null ? cropped(np, mw, mh, nbox) : null;
             synchronized (this) {
                 mud[k] = mi;
                 mudX[k] = mbox[0];
                 mudY[k] = mbox[1];
+                nrm[k] = ni;
+                nrmX[k] = nbox[0];
+                nrmY[k] = nbox[1];
                 body[k] = img;
                 bodyX[k] = box[0];
                 bodyY[k] = box[1];
@@ -203,6 +232,7 @@ public final class CarSprites {
         for (int i = 0; i < angles; i++) {
             if (body[i] != null) n += (long) body[i].width() * body[i].height();
             if (mud[i] != null) n += (long) mud[i].width() * mud[i].height();
+            if (nrm[i] != null) n += (long) nrm[i].width() * nrm[i].height();
         }
         return n;
     }
@@ -231,8 +261,10 @@ public final class CarSprites {
                 for (int i = 0; i < angles; i++) {
                     if (body[i] != null) body[i].dispose();
                     if (mud[i] != null) mud[i].dispose();
+                    if (nrm[i] != null) nrm[i].dispose();
                     body[i] = null;
                     mud[i] = null;
+                    nrm[i] = null;
                 }
                 baked = 0;
             }
@@ -279,6 +311,18 @@ public final class CarSprites {
      */
     public boolean drawBody(Gfx g, float x, float y, float z, float a, float pitch, float roll, float dirt, boolean bakeNow,
                             boolean blend) {
+        return drawBody(g, x, y, z, a, pitch, roll, dirt, bakeNow, blend, null);
+    }
+
+    private final CarLights framed = new CarLights();
+
+    /**
+     * As above, lit by lights (positions relative to (x, y, z)) if there are any, this car has normal
+     * pictures and the screen can run the light shader.
+     */
+    public boolean drawBody(Gfx g, float x, float y, float z, float a, float pitch, float roll, float dirt, boolean bakeNow,
+                            boolean blend, CarLights lights) {
+        if (lights != null && (lights.n == 0 || !withNormals)) lights = null;
         float fa = a / (M.TAU / angles);
         int k0 = (int) Math.floor(fa);
         float t = fa - k0;
@@ -291,19 +335,19 @@ public final class CarSprites {
         float zm = zMid();
         float alpha = g.alpha();
         // the nearer picture fully, the other one faded in on top: (1 - t) * k0 + t * k1 inside the car
-        place(g, near, img, false, 1f, x, y, z, a, pitch, roll, zm, alpha);
+        place(g, near, img, false, 1f, x, y, z, a, pitch, roll, zm, alpha, lights);
         float other = Math.min(t, 1f - t);
         if (blend && other > 0.01f) {
             int ko = near == k0 ? k1 : k0;
             GImage io = picture(ko, bakeNow);
-            if (io != null) place(g, ko, io, false, other, x, y, z, a, pitch, roll, zm, alpha);
+            if (io != null) place(g, ko, io, false, other, x, y, z, a, pitch, roll, zm, alpha, lights);
         }
         if (dirt > 0.02f) {
             GImage mi;
             synchronized (this) {
                 mi = mud[near];
             }
-            if (mi != null) place(g, near, mi, true, M.clamp(dirt, 0f, 1f), x, y, z, a, pitch, roll, zm, alpha);
+            if (mi != null) place(g, near, mi, true, M.clamp(dirt, 0f, 1f), x, y, z, a, pitch, roll, zm, alpha, lights);
         }
         g.setAlpha(alpha);
         return true;
@@ -315,7 +359,7 @@ public final class CarSprites {
      * little (at most half a step of angle times the distance to zm).
      */
     private void place(Gfx g, int k, GImage img, boolean isMud, float opacity, float x, float y, float z, float a, float pitch,
-                       float roll, float zm, float alpha) {
+                       float roll, float zm, float alpha, CarLights lights) {
         float ak = k * M.TAU / angles;
         // projected axes of the picture (flat at angle ak) and of the car (angle a, pitch, roll)
         float cak = M.cos(ak), sak = M.sin(ak);
@@ -339,30 +383,53 @@ public final class CarSprites {
         g.transform(m00, m10, m01, m11, x + shx, Proj.vy(y, z) + shy);
         g.setAlpha(alpha * opacity);
         int iw = img.width(), ih = img.height();
+        float dx, dy, dw, dh;
+        int x0, y0, nx0 = 0, ny0 = 0;
+        GImage ni = null;
+        synchronized (this) {
+            x0 = isMud ? mudX[k] : bodyX[k];
+            y0 = isMud ? mudY[k] : bodyY[k];
+            if (lights != null) {
+                ni = nrm[k];
+                nx0 = nrmX[k];
+                ny0 = nrmY[k];
+            }
+        }
         if (isMud) {
             float inv = 2f / q;
-            int x0, y0;
-            synchronized (this) {
-                x0 = mudX[k];
-                y0 = mudY[k];
-            }
-            g.image(img, 0, 0, iw, ih, x0 * inv - ox / q, y0 * inv - oy / q, iw * inv, ih * inv);
+            dx = x0 * inv - ox / q;
+            dy = y0 * inv - oy / q;
+            dw = iw * inv;
+            dh = ih * inv;
         } else {
             float inv = 1f / q;
-            int x0, y0;
-            synchronized (this) {
-                x0 = bodyX[k];
-                y0 = bodyY[k];
-            }
-            g.image(img, 0, 0, iw, ih, (x0 - ox) * inv, (y0 - oy) * inv, iw * inv, ih * inv);
+            dx = (x0 - ox) * inv;
+            dy = (y0 - oy) * inv;
+            dw = iw * inv;
+            dh = ih * inv;
         }
+        boolean lit = false;
+        if (ni != null) {
+            // the normal picture has the size of the mud layer: half the pixels of the body
+            float inv = 2f / q;
+            lights.frame(ak, a, zm, framed);
+            framed.shine = isMud ? 0.1f : 1f;
+            lit = g.imageLit(img, dx, dy, dw, dh, ni, nx0 * inv - ox / q, ny0 * inv - oy / q, ni.width() * inv,
+                    ni.height() * inv, framed);
+        }
+        if (!lit) g.image(img, 0, 0, iw, ih, dx, dy, dw, dh);
         g.restore();
     }
 
     /** Draws a whole car of a race: the pre-rendered body with its wheels, then the antenna. */
     public void draw(Gfx g, Car c, float pitch, float roll, float time) {
+        draw(g, c, pitch, roll, time, null);
+    }
+
+    /** As above, lit by the lights around the car (see {@link CarLights}; null for none). */
+    public void draw(Gfx g, Car c, float pitch, float roll, float time, CarLights lights) {
         CarRenderer.antennaState(c.speed() / 600f, time + c.number * 0.37f);
-        if (drawBody(g, c.x, c.y, c.z, c.a, pitch, roll, c.dirt, false)) {
+        if (drawBody(g, c.x, c.y, c.z, c.a, pitch, roll, c.dirt, false, true, lights)) {
             synchronized (TrackTiles.LOCK) {
                 CarRenderer.drawParts(g, c, pitch, roll, CarRenderer.PART_ANTENNA);
             }

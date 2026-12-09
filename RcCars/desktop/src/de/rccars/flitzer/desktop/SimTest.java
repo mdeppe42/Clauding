@@ -2,6 +2,7 @@ package de.rccars.flitzer.desktop;
 
 import de.rccars.flitzer.core.Car;
 import de.rccars.flitzer.core.CarSpec;
+import de.rccars.flitzer.core.CarSprites;
 import de.rccars.flitzer.core.Design;
 import de.rccars.flitzer.core.M;
 import de.rccars.flitzer.core.Race;
@@ -67,7 +68,37 @@ public final class SimTest {
         }
         System.out.println(ok ? "SIMULATION PASSED" : "SIMULATION FAILED");
         ok &= designPaintingKeepsPattern();
+        ok &= carLights();
         if (!ok) System.exit(1);
+    }
+
+    /**
+     * The light list keeps the strongest lights and turns them into the frame of a picture; normal
+     * pictures are baked only when asked for and add a quarter of the body's pixels at most.
+     */
+    private static boolean carLights() {
+        de.rccars.flitzer.core.CarLights l = new de.rccars.flitzer.core.CarLights();
+        for (int i = 0; i < 6; i++) l.offer(10 + i * 40, 0, 10, 80, 1, 1, 1, 1);
+        l.offer(5000, 0, 0, 80, 1, 1, 1, 1);
+        boolean ok = l.n == de.rccars.flitzer.core.CarLights.MAX;
+        float far = 0;
+        for (int i = 0; i < l.n; i++) far = Math.max(far, l.pos[i * 4]);
+        ok &= far < 150f;
+        de.rccars.flitzer.core.CarLights f = l.frame(1f, 1f + M.PI / 2, 8f, new de.rccars.flitzer.core.CarLights());
+        // the car turned a quarter left of the picture: a light ahead of the picture is on its right
+        ok &= f.n == l.n && Math.abs(f.pos[0] - l.pos[1]) < 1e-3f && Math.abs(f.pos[1] + l.pos[0]) < 1e-3f;
+        DesktopPlatform p = new DesktopPlatform(null);
+        CarSpec cs = CarSpec.ALL[1];
+        CarSprites plain = CarSprites.get(p, cs.style, cs.length, cs.width, CarSpec.COLORS[0], null, 3, 8, 2f, 1, false, true,
+                false);
+        CarSprites lit = CarSprites.get(p, cs.style, cs.length, cs.width, CarSpec.COLORS[0], null, 3, 8, 2f, 1, false, true,
+                true);
+        plain.bakeAll();
+        lit.bakeAll();
+        long a = plain.pixels(), b = lit.pixels();
+        ok &= !plain.lightable() && lit.lightable() && b > a && b < a * 1.35f;
+        System.out.println("car lights and normal pictures: " + (ok ? "ok" : "FAILED") + " (" + a + " / " + b + " pixels)");
+        return ok;
     }
 
     /** Painting a few cells must keep the chosen pattern everywhere else, and survive saving. */

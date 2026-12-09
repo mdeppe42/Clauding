@@ -299,10 +299,22 @@ GPU-Effekte schon, und die sind eingebaut.**
   * Jedes Bild ist auf seinen Inhalt zugeschnitten, das spart etwa 60 % Speicher.
 
   Was vorgerenderte Autos nicht von selbst können, ist Licht aus wechselnder Richtung (z. B. eine
-  Explosion, die nur eine Seite anstrahlt). Alles, was über das ganze Bild oder über und unter dem
-  Auto liegt, wirkt aber auch auf sie: Scheinwerferkegel, Bremslichter, Unterbodenlicht, Schatten,
-  Glühen, Farbstimmung, Lichtblitze, Spiegelung auf nasser Straße.
-* **Möglicher nächster Schritt:** Mit jedem Autobild zusätzlich eine Normalen-Karte vorrendern
-  (in welche Richtung jeder Pixel zeigt). Dann könnte ein Shader die vorgerenderten Autos live von
-  beliebigen Lichtern beleuchten: Explosionen, Scheinwerfer anderer Autos, Laternen. Das kostet etwa
-  doppelt so viel Speicher für die Autos.
+  Explosion, die nur eine Seite anstrahlt). Das löst seit 4.2 die Normalen-Karte (nächster Punkt).
+* **Live-Licht auf den vorgerenderten Autos (Version 4.2, nur Qualität „Hoch“ mit Shadern):**
+  * Beim Vorrendern entsteht pro Winkel zusätzlich eine **Normalen-Karte** in halber Auflösung.
+    Sie speichert, in welche Richtung jeder Pixel zeigt (im Blickrahmen der Kamera) und aus welchem
+    Material er ist: matt, Lack, Glas oder Lampe. Das kostet etwa 20 % mehr Speicher pro Auto,
+    nicht das Doppelte.
+  * Das AGSL-Programm CAR_LIGHT setzt jeden Pixel auf halber Autohöhe in 3D zurück und beleuchtet ihn
+    mit bis zu **vier Lichtern** in der Nähe: weiches Streulicht plus Glanzpunkte je nach Material.
+    Lampen leuchten selbst und bleiben unverändert.
+  * Lichtquellen: Explosionen (orange), Blitze (blauweiß, flackernd), Raketenflammen, Turboflammen;
+    am Abend und in der Nacht auch Scheinwerfer und Rück- bzw. Bremslichter der anderen Autos (nur in
+    ihre Richtung), Laternen und Kürbisse. Pro Auto zählen die vier stärksten.
+  * Die Lichter werden in den Winkel des jeweiligen Bildes gedreht. Darum passt die Beleuchtung auch
+    beim Überblenden zwischen zwei Winkeln.
+  * Ohne Shader-Unterstützung werden keine Normalen-Karten gebacken; die Autos sehen aus wie bisher.
+  * Das Desktop-Testsystem rechnet das Licht auf der CPU nach (`SoftShaders.carLight`). Die Screens
+    erzeugen dafür zusätzlich `*_unlit.png` zum Vergleich.
+
+  ![Live-Licht: oben links ohne, rechts mit (Scheinwerfer am Abend); darunter ohne Licht, dann Licht von links, rechts, vorne und hinten (orange Explosion, blauer Blitz)](docs/carlight.jpg)
