@@ -7,9 +7,12 @@ Mit Sprungschanzen, Brücken, Tunneln, Abkürzungen, Schlamm, Sand, Wasser und G
 Tieren und beweglichen Hindernissen, die einem in die Quere kommen, und mit Extras aus
 Überraschungskisten: zielsuchende Rakete, Bombe, Blitz, Ölfleck und Turbo.
 
-Die Strecken sind eng gewundene Serpentinenkurse auf kleinem Raum: Jede Fahrbahn ist durchgehend
-eingefasst (Holzpalisaden, Strohballen, Reifenstapel, Betonbaken, Mauern, Hecken, Eisenzaun …), und
-zwischen den Kurven stehen dicht an dicht Bäume, Büsche, Kisten, Fässer und andere Deko.
+Die Strecken sind frei geschwungene Rundkurse wie echte Rennstrecken – mit Geraden, schnellen
+Bögen, Haarnadeln, Schikanen und Doppelkurven – und werden von Strecke 1 bis 6 immer anspruchsvoller:
+breite Fahrbahn und weite Kurven am Seerosenteich, enge Kehren, Schikanen und Glatteis auf dem
+Geisterfriedhof. Jede Fahrbahn ist durchgehend eingefasst (Holzpalisaden, Strohballen, Reifenstapel,
+Betonbaken, Mauern, Hecken, Eisenzaun …), und dazwischen stehen dicht an dicht Bäume, Büsche, Kisten,
+Fässer und andere Deko.
 Wasser glitzert und kräuselt sich, Schilf wiegt sich im Wind, Fahnen wehen, Warnlampen blinken,
 Wolkenschatten ziehen über die Strecke, nachts wabert Nebel; alle Elemente werfen Schatten, und auf
 dem Boden liegen Reifenspuren.
@@ -39,22 +42,23 @@ Bilddateien außer dem App-Icon und keine Bibliotheken.
 | Extra auslösen | Extra-Knopf rechts über BREMSE/GAS | E / Strg / Umschalt / R1 / L1 / B / Y |
 | Pause | ❚❚ oben rechts oder Zurück-Taste | Esc / P / Start |
 
-* **6 Strecken** (eigene Entwürfe):
-  * **Seerosenteich** – Holzsteg über den Teich, Bach mit Sprungschanze, Abkürzung durch die Schilf-Furt,
-    Frösche hüpfen über die Strecke, Enten auf dem Teich
-  * **Baustelle** – Achterkurs mit Rampenbrücke über die Kreuzung, Betonrohr-Tunnel, Sprungschanze,
-    Abrissbirnen, Walze, Hütchen und Fässer, Baustellenbaken mit Warnlampen
-  * **Bauernhof** – Bach-Furt, Durchfahrt durch die Scheune, Bodenwellen, Schlamm-Abkürzung über die Weide,
-    Reifenschaukeln, Maulwürfe, die Autos hochwerfen, und Hühner
-  * **Hinterhof** – Tunnel unter dem Gartentisch, Sandkasten-Abkürzung, Sprungschanze,
-    Hund an der Hundehütte (Achtung, er schnappt!), Katzen, Planschbecken
-  * **Minigolf** – Kunstrasenbahn durch die Windmühle (die Flügel drehen sich), Brücke über den Teich,
-    Abkürzung durch den Bunker, Schanze über das Wasserhindernis, rollende Golfbälle
-  * **Geisterfriedhof** – nachts mit Laternenlicht und Nebel: Gruft-Tunnel, Sensenpendel, Fallgruben,
-    Hände aus dem Boden, Geister, Fledermäuse und Glibber-Pfützen
+* **6 Strecken** (eigene Entwürfe), nach Schwierigkeit geordnet – das Menü zeigt die Stufe an:
+  * **Seerosenteich** (leicht) – breite Fahrbahn, weite Bögen rund um den Seerosenteich, Holzbrücke über den
+    Zulauf, Furt durch den Bach, ein paar Frösche, Enten auf dem Teich
+  * **Baustelle** (leicht) – eine Acht mit Überführung über die Kreuzung, Schikane mit Schlammloch,
+    Betonrohr-Tunnel, Sprungschanze, eine Abrissbirne und eine Walze, Hütchen und Fässer
+  * **Bauernhof** (mittel) – lange Gerade mit Bodenwellen, Durchfahrt durch die Scheune, Haarnadel,
+    Bach-Furt am Ententeich, Reifenschaukeln, Maulwürfe und Hühner
+  * **Hinterhof** (mittel) – enge Kehren und schräge Geraden, Tunnel unter dem Gartentisch, Sprungschanze,
+    Hund an der Hundehütte (Achtung, er schnappt!), Katzen, Sandkasten und Planschbecken
+  * **Minigolf** (schwer) – Acht mit Brücke, schneller Bogen durch die Windmühle (Flügel abpassen!),
+    kurvige Westschleife mit Bunker-Abkürzung, Schanze über das Wasserhindernis, rollende Golfbälle
+  * **Geisterfriedhof** (Profi) – schmale Fahrbahn, Schikanen mit Glibber-Glätte in den Kehren, Gruft-Tunnel,
+    Sensenpendel, Fallgruben, Hände aus dem Boden, Geister und Fledermäuse, nachts mit Laternen und Nebel
 * **3 Autos:** *Blitz* (schnell, rutschig), *Buggy* (beschleunigt stark, fährt gut im Gelände),
   *Brummi* (schwer, griffig, schiebt andere weg) – jeweils in 8 Farben
-* **3 computergesteuerte Gegner**, Schwierigkeit Leicht / Mittel / Schwer, 2, 3 oder 5 Runden
+* **3 computergesteuerte Gegner**, Schwierigkeit Leicht / Mittel / Schwer, 2, 3 oder 5 Runden; auf den
+  leichten Strecken fahren die Gegner etwas gemütlicher, und die Begrenzungen bremsen beim Anstreifen weniger
 * **Extras:** Wer durch eine Überraschungskiste fährt, bekommt per Glücksrad ein Extra, das mit dem
   Extra-Knopf ausgelöst wird (wer hinten liegt, bekommt eher die starken Extras):
   * **Rakete** – folgt der Strecke und sucht sich das nächste Auto vor dir, Explosion wirft es in die Luft
@@ -129,7 +133,9 @@ app/src/main/java/de/rccars/flitzer/
 desktop/src/de/rccars/flitzer/desktop/                             Desktop-Fenster, Tests, Screenshots, Icons
 ```
 
-Eine neue Strecke wird in `TrackDefs` aus Kreisen und ihren Tangenten gelegt (`belt(...)`, daraus ein geschlossener Spline)
-plus Brücken, Tunnel, Rampen, Abkürzungen, Zonen (Wasser, Schlamm, Sand, Eis), Tiere, Hindernisse und Deko.
+Eine neue Strecke wird in `TrackDefs` wie ein Band um eine Kette frei platzierter Kreise gelegt (`belt(...)`:
+Kreisradius und Vorzeichen bestimmen Kurvenradius und -richtung, die Tangenten dazwischen sind die Geraden;
+daraus wird ein geschlossener Spline). Dazu kommen Brücken, Tunnel, Rampen, Abkürzungen, Zonen (Wasser,
+Schlamm, Sand, Eis), Tiere, Hindernisse und Deko sowie die Schwierigkeit (`difficulty(stufe, kiTempo, weicheWände)`).
 `./build.sh test` meldet zu enge Kurven, zu nahe Streckenteile oder Hindernisse auf der Fahrbahn und legt
 Plan- und Vorschaubilder unter `build/preview` ab.

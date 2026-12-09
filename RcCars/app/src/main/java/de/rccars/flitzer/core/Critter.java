@@ -174,7 +174,7 @@ public final class Critter {
                 for (int k = 0; k < 4; k++) {
                     float ang = M.wrapAngle(phase + k * M.PI / 2);
                     float dd = Math.abs(ang);
-                    if (dd < 0.38f) best = Math.max(best, 1f - dd / 0.38f);
+                    if (dd < 0.3f) best = Math.max(best, 1f - dd / 0.3f);
                 }
                 val = best;
                 break;

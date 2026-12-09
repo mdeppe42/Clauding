@@ -30,6 +30,50 @@ public final class TrackDef {
     public float wallMargin = 8f;
     /** Wall style of the shortcuts (-1: theme default). */
     public int branchWall = -1;
+    /** Difficulty 1 (easy) .. 6 (hardest), shown in the menu. */
+    public int level = 1;
+    /** Pace of the computer drivers on this track (multiplies their skill). */
+    public float aiPace = 1f;
+    /** 0..1: how forgiving the walls are (less bounce and scrubbing when sliding along them). */
+    public float wallSoft = 0f;
+
+    /** Name of a difficulty level for the menu. */
+    public static String levelName(int level) {
+        switch (level) {
+            case 1:
+            case 2:
+                return "Leicht";
+            case 3:
+            case 4:
+                return "Mittel";
+            case 5:
+                return "Schwer";
+            default:
+                return "Profi";
+        }
+    }
+
+    public static int levelColor(int level) {
+        switch (level) {
+            case 1:
+            case 2:
+                return 0xFF2E7D32;
+            case 3:
+            case 4:
+                return 0xFFEF6C00;
+            case 5:
+                return 0xFFD32F2F;
+            default:
+                return 0xFF6A1B9A;
+        }
+    }
+
+    public TrackDef difficulty(int level, float aiPace, float wallSoft) {
+        this.level = level;
+        this.aiPace = aiPace;
+        this.wallSoft = wallSoft;
+        return this;
+    }
 
     public TrackDef(String name, String subtitle, int theme, float worldW, float worldH, float halfWidth,
                     float startFrac, float... ctrl) {

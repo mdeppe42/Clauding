@@ -91,7 +91,8 @@ public final class Race {
                 CarSpec spec = CarSpec.ALL[specs[i] % CarSpec.ALL.length];
                 c = new Car(spec, cols[i % cols.length], CarSpec.AI_NAMES[names[i]], false, i + 1);
                 float var = (i - 1) * 0.012f;
-                ai[i] = new AiDriver(SKILL[d] + var, CORNER[d] + var, bias[i], seed + i * 31);
+                float pace = track.def.aiPace;
+                ai[i] = new AiDriver((SKILL[d] + var) * pace, (CORNER[d] + var) * pace, bias[i], seed + i * 31);
             }
             track.gridSlot(i, tmp);
             c.place(tmp[0], tmp[1], tmp[2]);
@@ -636,13 +637,15 @@ public final class Race {
         c.y += ny * pen;
         float vn = c.vx * nx + c.vy * ny;
         if (vn >= 0) return;
-        float e = 0.35f;
+        float soft = track.def.wallSoft;
+        float e = 0.35f - 0.15f * soft;
         float jx = -(1 + e) * vn * nx, jy = -(1 + e) * vn * ny;
         c.vx += jx;
         c.vy += jy;
         float tvx = c.vx - (c.vx * nx + c.vy * ny) * nx, tvy = c.vy - (c.vx * nx + c.vy * ny) * ny;
-        c.vx -= tvx * 0.08f;
-        c.vy -= tvy * 0.08f;
+        float scrub = 0.08f * (1f - 0.6f * soft);
+        c.vx -= tvx * scrub;
+        c.vy -= tvy * scrub;
         float rx = cx - c.x, ry = cy - c.y;
         c.spin += (rx * jy - ry * jx) * 0.0006f;
         float impact = -vn;

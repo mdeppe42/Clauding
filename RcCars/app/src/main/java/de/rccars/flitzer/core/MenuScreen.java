@@ -32,7 +32,16 @@ final class MenuScreen {
         // ---- track card
         float l = cx - 450, r = cx - 10, ccx = (l + r) / 2;
         Ui.panel(g, l, top, r, bottom, 0xE6F5F7FA);
-        Ui.plainText(g, "STRECKE " + (st.track + 1) + "/" + game.defs.length, ccx, top + 32, 21, Gfx.ALIGN_CENTER, 0xFF546E7A, true);
+        TrackDef td = game.defs[st.track];
+        Ui.plainText(g, "STRECKE " + (st.track + 1) + "/" + game.defs.length, ccx - 70, top + 32, 21, Gfx.ALIGN_CENTER, 0xFF546E7A, true);
+        // difficulty: six bars and the level's name
+        int lc = TrackDef.levelColor(td.level);
+        for (int k = 0; k < 6; k++) {
+            float bx = ccx + 22 + k * 11, bh = 6 + k * 2.4f;
+            g.setColor(k < td.level ? lc : 0x33546E7A);
+            g.fillRoundRect(bx, top + 30 - bh, bx + 7, top + 30, 2);
+        }
+        Ui.plainText(g, TrackDef.levelName(td.level), ccx + 92, top + 32, 19, Gfx.ALIGN_LEFT, lc, true);
         GImage th = game.thumb(st.track);
         float aspect = th != null ? th.height() / (float) th.width() : 0.65f;
         float tw = Math.min(THUMB_W, THUMB_H / aspect), thh = tw * aspect;
