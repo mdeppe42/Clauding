@@ -14,6 +14,7 @@ import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 
+import de.rccars.flitzer.core.Fx;
 import de.rccars.flitzer.core.GImage;
 import de.rccars.flitzer.core.Gfx;
 
@@ -109,6 +110,11 @@ final class AndroidGfx implements Gfx {
     public void setAlpha(float a) {
         alphaMul = Math.max(0f, Math.min(1f, a));
         bitmapPaint.setAlpha(Math.round(alphaMul * 255));
+    }
+
+    @Override
+    public float alpha() {
+        return alphaMul;
     }
 
     @Override
@@ -311,7 +317,24 @@ final class AndroidGfx implements Gfx {
     }
 
     @Override
-    public boolean beginTiltShift(float w, float h) {
+    public int fxLevel() {
+        if (!tsChecked) tsCheck();
+        return tsOk && canvas.isHardwareAccelerated() ? FX_BLUR : FX_NONE;
+    }
+
+    @Override
+    public boolean beginFx(int layer) {
+        if (layer != Fx.SCENE) return false;
+        return beginTiltShift(canvas.getWidth(), canvas.getHeight());
+    }
+
+    @Override
+    public void endFx(int layer, Fx fx) {
+        if (layer != Fx.SCENE) return;
+        endTiltShift(fx.tiltBand * tsH, Math.max(2f, fx.tiltRadius * tsH));
+    }
+
+    private boolean beginTiltShift(float w, float h) {
         if (!tsChecked) tsCheck();
         if (!tsOk || tsMain != null || !canvas.isHardwareAccelerated()) return false;
         try {
@@ -335,8 +358,7 @@ final class AndroidGfx implements Gfx {
         }
     }
 
-    @Override
-    public void endTiltShift(float band, float radius) {
+    private void endTiltShift(float band, float radius) {
         if (tsMain == null) return;
         Canvas main = tsMain;
         tsMain = null;

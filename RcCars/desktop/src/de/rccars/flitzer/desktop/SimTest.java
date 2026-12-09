@@ -2,6 +2,7 @@ package de.rccars.flitzer.desktop;
 
 import de.rccars.flitzer.core.Car;
 import de.rccars.flitzer.core.CarSpec;
+import de.rccars.flitzer.core.Design;
 import de.rccars.flitzer.core.M;
 import de.rccars.flitzer.core.Race;
 import de.rccars.flitzer.core.Track;
@@ -65,6 +66,28 @@ public final class SimTest {
             }
         }
         System.out.println(ok ? "SIMULATION PASSED" : "SIMULATION FAILED");
+        ok &= designPaintingKeepsPattern();
         if (!ok) System.exit(1);
+    }
+
+    /** Painting a few cells must keep the chosen pattern everywhere else, and survive saving. */
+    private static boolean designPaintingKeepsPattern() {
+        Design d = Design.defaults(0);
+        d.pattern = Design.P_STRIPES;
+        d.touch();
+        int base = 0xFF102030;
+        float hl = 26, hw = 14;
+        // a point on a stripe and one in a plain area, both on the top
+        int stripe = d.paint(base, -10f, 0.2f * hw, 12, hl, hw, 6, 0);
+        int plain = d.paint(base, -10f, 0.6f * hw, 12, hl, hw, 6, 0);
+        d.paint[0] = 5;
+        d.touch();
+        Design e = Design.decode(d.encode(), 0);
+        boolean ok = e.pattern == Design.P_STRIPES
+                && e.paint(base, -10f, 0.2f * hw, 12, hl, hw, 6, 0) == stripe && stripe != base
+                && e.paint(base, -10f, 0.6f * hw, 12, hl, hw, 6, 0) == plain
+                && e.paint(base, -hl + 0.5f, -hw + 0.5f, 12, hl, hw, 6, 0) == Design.PALETTE[4];
+        System.out.println("design painting over a pattern: " + (ok ? "ok" : "FAILED"));
+        return ok;
     }
 }

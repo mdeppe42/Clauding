@@ -270,7 +270,7 @@ final class MenuScreen {
         float carY = top + 130;
         float ang = t * 0.6f;
         Ui.turntable(g, ccx, carY + 14, 112, ang, t);
-        CarSprites sp = CarSprites.get(game.platform, cs.style, cs.length, cs.width, color, game.designs[st.car], 0, 48,
+        CarSprites sp = CarSprites.get(game.platform, cs.style, cs.length, cs.width, color, game.designs[st.car], 0, 96,
                 2.8f * game.scale, 2, false, false);
         g.save();
         g.translate(ccx, carY + 10);

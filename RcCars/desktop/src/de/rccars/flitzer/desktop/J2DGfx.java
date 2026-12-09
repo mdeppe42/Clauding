@@ -1,6 +1,7 @@
 package de.rccars.flitzer.desktop;
 
 import de.rccars.flitzer.core.GImage;
+import de.rccars.flitzer.core.Fx;
 import de.rccars.flitzer.core.Gfx;
 
 import java.awt.BasicStroke;
@@ -107,6 +108,11 @@ public final class J2DGfx implements Gfx {
     public void setAlpha(float a) {
         alpha = Math.max(0f, Math.min(1f, a));
         applyComposite();
+    }
+
+    @Override
+    public float alpha() {
+        return alpha;
     }
 
     private void applyComposite() {
@@ -336,15 +342,30 @@ public final class J2DGfx implements Gfx {
     private boolean tilt;
 
     @Override
-    public boolean beginTiltShift(float w, float h) {
+    public int fxLevel() {
+        return FX_BLUR;
+    }
+
+    @Override
+    public boolean beginFx(int layer) {
+        if (layer != Fx.SCENE || targetW <= 0) return false;
+        return beginTiltShift(targetW, targetH);
+    }
+
+    @Override
+    public void endFx(int layer, Fx fx) {
+        if (layer != Fx.SCENE) return;
+        endTiltShift(fx.tiltBand * targetH, Math.max(2f, fx.tiltRadius * targetH));
+    }
+
+    private boolean beginTiltShift(float w, float h) {
         if (tilt) return false;
         tilt = true;
         redirect(new BufferedImage(Math.max(1, (int) Math.ceil(w)), Math.max(1, (int) Math.ceil(h)), BufferedImage.TYPE_INT_RGB));
         return true;
     }
 
-    @Override
-    public void endTiltShift(float band, float radius) {
+    private void endTiltShift(float band, float radius) {
         if (!tilt) return;
         tilt = false;
         BufferedImage img = restoreTarget();

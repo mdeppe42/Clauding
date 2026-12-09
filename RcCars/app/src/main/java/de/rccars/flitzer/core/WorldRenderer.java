@@ -28,6 +28,10 @@ public final class WorldRenderer {
     public int quality = 2;
     /** Miniature look: blurred bands at the top and the bottom of the picture. */
     public boolean tiltShift;
+    /** Programmable screen effects (quality high, setting on). */
+    public boolean shaders;
+    /** Screen effect settings of the current frame. */
+    public final Fx fx = new Fx();
     /** Pre-rendered car bodies (same order as the race's cars); null entries are drawn as vectors. */
     public CarSprites[] sprites;
     private final boolean evening, rain;

@@ -34,7 +34,8 @@ Scheinwerferfarbe.
 Alles (Grafik, Musik, Sound, Strecken) wird im Code erzeugt: Boden, Wasser, Schatten, 3D-Autos und
 Requisiten werden beim Laden einer Strecke berechnet und als Bildkacheln vorbereitet. Die Autos werden
 mit einem kleinen Software-Renderer (Z-Puffer, weiche Normalen, Glanzlicht, Umgebungsspiegelung) aus
-48 Blickwinkeln vorgerendert. Es gibt keine Bilddateien außer dem App-Icon und keine Bibliotheken.
+48 Blickwinkeln vorgerendert (Drehteller im Menü: 96), Räder inklusive. Es gibt keine Bilddateien
+außer dem App-Icon und keine Bibliotheken.
 Alle Strecken, Autos und Grafiken sind eigene Entwürfe.
 
 ![Rennen](docs/race.jpg)
@@ -248,6 +249,33 @@ GPU-Effekte schon, und die sind eingebaut.**
   * **Miniatur-Look** mit echter GPU-Unschärfe über `RenderNode` + `RenderEffect` (ab Android 12,
     per Reflection angesprochen, damit die App weiter ab Android 5 läuft). Ältere Geräte zeigen das
     Bild einfach scharf.
+* **Vorgerendert oder live? (Messung, Version 4.0.1)** Gemessen mit dem Desktop-Testsystem, Rennen
+  mit vier Autos:
+
+  | | Live als Vektorgrafik | Vorgerendert |
+  |---|---|---|
+  | Zeichenbefehle pro Auto | ca. 107 Flächen | 1–2 Bilder + Antenne (ca. 9) |
+  | Anteil der Autos an allen Befehlen eines Rennbilds | ca. 15 % | ca. 2 % |
+  | Rechenzeit pro Auto und Bild (Java, PC) | 22 µs | 2 µs |
+  | Speicher | – | ca. 3–4 MB pro Auto im Rennen, ca. 15 MB fürs Drehteller-Auto |
+  | Ladezeit | – | ca. 0,25 s pro Auto am PC (Handy: einige Sekunden, im Hintergrund) |
+  | Lackierung (Muster, Malerei, Nummern) | nur eine Farbe pro Fläche | pixelgenau |
+  | Licht | flach pro Fläche, frei änderbar | weich, Glanz, Spiegelung; Sonnenrichtung eingebacken |
+
+  Ergebnis: Der Geschwindigkeitsgewinn ist spürbar, aber nicht riesig, weil der Rest des Bildes
+  (Requisiten, Effekte) ohnehin die meisten Befehle braucht. Entscheidend ist die Optik: Ohne
+  Vorrendern wären Muster, Malerei und Startnummern aus der Lackiererei kaum zu sehen. Darum bleibt es
+  dabei. Die Fehler aus 4.0 sind behoben:
+  * Die Räder sind jetzt Teil des Bildes, sodass die Karosserie sie richtig verdeckt.
+  * Zwischen zwei Blickwinkeln wird überblendet.
+  * Die Winkelkorrektur sitzt auf halber Höhe; der Rest-Versatz liegt im Menü unter 1 Pixel statt
+    bei ±2,6 Pixeln.
+  * Jedes Bild ist auf seinen Inhalt zugeschnitten, das spart etwa 60 % Speicher.
+
+  Was vorgerenderte Autos nicht von selbst können, ist Licht aus wechselnder Richtung (z. B. eine
+  Explosion, die nur eine Seite anstrahlt). Alles, was über das ganze Bild oder über und unter dem
+  Auto liegt, wirkt aber auch auf sie: Scheinwerferkegel, Bremslichter, Unterbodenlicht, Schatten,
+  Glühen, Farbstimmung, Lichtblitze, Spiegelung auf nasser Straße.
 * **Möglicher nächster Schritt:** Ab Android 13 könnten `RuntimeShader` (AGSL) Wasser-Wellen,
   Hitzeflimmern oder Regen auf der Linse als kleine GPU-Shader rechnen – mit dem heutigen Bild als
   Rückfallebene für ältere Geräte.

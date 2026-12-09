@@ -286,7 +286,63 @@ public final class TrackTiles {
         }
     }
 
+    // ------------------------------------------------------------------ ground map for the shaders
+
+    /** Pixels per view unit and origin of {@link #fxMask}. */
+    public static final float MASK_Q = 0.5f, MASK_X0 = -100f, MASK_Y0 = -200f;
+    /** Where the ground is water or road (see {@link GroundPainter#fxMask}); null until built. */
+    public volatile GImage fxMask;
+
+    /** Builds {@link #fxMask}: water and road, hidden where something stands on the ground. */
+    public void buildFxMask() {
+        if (cancelled || fxMask != null) return;
+        Track t = track;
+        GroundPainter gp = new GroundPainter(t);
+        int w = Math.round((t.worldW - 2 * MASK_X0) * MASK_Q), h = Math.round((t.worldH * Proj.K - 2 * MASK_Y0) * MASK_Q);
+        int[] buf = new int[w * h];
+        for (int y = 0; y < h && !cancelled; y++) {
+            float wy = (MASK_Y0 + (y + 0.5f) / MASK_Q) / Proj.K;
+            for (int x = 0; x < w; x++) {
+                float wx = MASK_X0 + (x + 0.5f) / MASK_Q;
+                buf[y * w + x] = wx < 0 || wy < 0 || wx > t.worldW || wy > t.worldH ? 0xFF000000 : gp.fxMask(wx, wy);
+            }
+        }
+        if (cancelled) return;
+        // things standing on the ground hide it (their pixels must not ripple)
+        GImage sil = platform.createImage(w, h, false);
+        Gfx g = sil.graphics();
+        g.scale(MASK_Q, MASK_Q);
+        g.translate(-MASK_X0, -MASK_Y0);
+        synchronized (LOCK) {
+            Theme th = scenery.theme;
+            for (int i = 0; i < t.ramps.length; i++) StructurePainter.ramp(g, t.ramps[i], th.theme);
+            int[] idx = new int[Math.max(1, scenery.n)];
+            int n = scenery.query(MASK_X0, MASK_Y0, t.worldW - MASK_X0, t.worldH * Proj.K - MASK_Y0, idx);
+            sortByKey(idx, n, scenery.key);
+            for (int k = 0; k < n; k++) if (!scenery.live[idx[k]]) scenery.draw(g, idx[k], 0);
+        }
+        sil.finishDrawing();
+        int[] a = new int[w * h];
+        sil.getPixels(a, 0, 0, w, h);
+        sil.dispose();
+        for (int i = 0; i < buf.length; i++) {
+            float k = 1f - ((a[i] >>> 24) & 0xFF) / 255f;
+            if (k >= 1f) continue;
+            int c = buf[i];
+            int r = Math.round(((c >> 16) & 0xFF) * k), bl = Math.round((c & 0xFF) * k);
+            buf[i] = (c & 0xFF00FF00) | (r << 16) | bl;
+        }
+        GImage img = platform.createImage(w, h, false);
+        img.setPixels(buf, 0, 0, w, h);
+        img.finishDrawing();
+        fxMask = img;
+    }
+
     public void dispose() {
+        if (fxMask != null) {
+            fxMask.dispose();
+            fxMask = null;
+        }
         for (int i = 0; i < tiles.length; i++) {
             if (tiles[i] != null) tiles[i].dispose();
             tiles[i] = null;

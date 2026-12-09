@@ -66,7 +66,7 @@ final class DesignScreen {
         Ui.plainText(g, cs.name, pcx, 156, 28, Gfx.ALIGN_CENTER, 0xFF263238, true);
         float ty = 400;
         Ui.turntable(g, pcx, ty, 190, ang, t);
-        CarSprites sp = CarSprites.get(game.platform, cs.style, cs.length, cs.width, CarSpec.COLORS[st.color], d, 0, 48,
+        CarSprites sp = CarSprites.get(game.platform, cs.style, cs.length, cs.width, CarSpec.COLORS[st.color], d, 0, 96,
                 3.4f * game.scale, 1, false, false);
         g.save();
         g.translate(pcx, ty - 4);
@@ -185,7 +185,7 @@ final class DesignScreen {
         float by = gridT + gh + 52;
         Ui.pill(g, ui, FILL, gridL, by, gridL + 200, by + 48, "Alles füllen", 0xFF1565C0, 0xFFFFFFFF, 20);
         Ui.pill(g, ui, CLEAR, gridL + 216, by, gridL + 416, by + 48, "Leeren", 0xFF90A4AE, 0xFFFFFFFF, 20);
-        Ui.plainText(g, "Wische über das Raster, um zu malen.", (l + r) / 2, by + 92, 16, Gfx.ALIGN_CENTER, 0xFF78909C, false);
+        Ui.plainText(g, "Wische über das Raster, um zu malen. Das Muster bleibt darunter.", (l + r) / 2, by + 92, 16, Gfx.ALIGN_CENTER, 0xFF78909C, false);
     }
 
     private void partsTab(Gfx g, Design d, float l, float r) {
@@ -242,7 +242,6 @@ final class DesignScreen {
             brush = 0;
         } else if (id == FILL) {
             java.util.Arrays.fill(d.paint, (byte) Math.max(1, brush));
-            d.pattern = Design.P_PAINT;
             changed();
         } else if (id == CLEAR) {
             java.util.Arrays.fill(d.paint, (byte) 0);
@@ -282,24 +281,42 @@ final class DesignScreen {
         game.sfx(Sfx.CLICK, 0.8f);
     }
 
-    private boolean paintAt(float x, float y) {
+    /** Cell of the last painting point of the current stroke. */
+    private int lastGX, lastGY;
+
+    /**
+     * Paints the cell under (x, y). Within a stroke (more) every cell on the line from the previous
+     * point is painted too, so a quick swipe leaves no gaps. The painting lies on top of the pattern.
+     */
+    private boolean paintAt(float x, float y, boolean more) {
         if (tab != 1) return false;
         int gx = (int) Math.floor((x - gridL) / CELL), gy = (int) Math.floor((y - gridT) / CELL);
-        if (gx < 0 || gy < 0 || gx >= Design.GW || gy >= Design.GH) return false;
-        Design d = design();
-        byte v = (byte) brush;
-        int i = gy * Design.GW + gx;
-        if (d.paint[i] != v || d.pattern != Design.P_PAINT) {
-            d.paint[i] = v;
-            d.pattern = Design.P_PAINT;
-            d.touch();
-            dirty = true;
+        if (!more) {
+            if (gx < 0 || gy < 0 || gx >= Design.GW || gy >= Design.GH) return false;
+            setCell(gx, gy);
+        } else {
+            int dx = gx - lastGX, dy = gy - lastGY, n = Math.max(Math.abs(dx), Math.abs(dy));
+            for (int i = 1; i <= n; i++) setCell(lastGX + Math.round(dx * i / (float) n), lastGY + Math.round(dy * i / (float) n));
         }
+        lastGX = gx;
+        lastGY = gy;
         return true;
     }
 
+    private void setCell(int gx, int gy) {
+        if (gx < 0 || gy < 0 || gx >= Design.GW || gy >= Design.GH) return;
+        Design d = design();
+        byte v = (byte) brush;
+        int i = gy * Design.GW + gx;
+        if (d.paint[i] != v) {
+            d.paint[i] = v;
+            d.touch();
+            dirty = true;
+        }
+    }
+
     void pointerDown(int id, float x, float y) {
-        if (paintId < 0 && paintAt(x, y)) {
+        if (paintId < 0 && paintAt(x, y, false)) {
             paintId = id;
             return;
         }
@@ -312,7 +329,7 @@ final class DesignScreen {
 
     void pointerMove(int id, float x, float y) {
         if (id == paintId) {
-            paintAt(x, y);
+            paintAt(x, y, true);
         } else if (id == turnId) {
             ang -= (x - lastX) * 0.012f;
             lastX = x;

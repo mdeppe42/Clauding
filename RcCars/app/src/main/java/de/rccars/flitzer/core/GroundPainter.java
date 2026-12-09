@@ -114,6 +114,22 @@ public final class GroundPainter {
         rfN = n;
     }
 
+    /**
+     * The ground at (x, y) for the screen shaders, as a color: red = water (rising over the first few
+     * units from the shore), green = how deep, blue = road surface.
+     */
+    public int fxMask(float x, float y) {
+        float z = zoneAt(x, y);
+        int ty = zoneType;
+        float water = 0, depth = 0;
+        if (ty == Track.WATER || ty == Track.DEEP) {
+            water = smooth(1f, 8f, z);
+            depth = ty == Track.DEEP ? 0.5f + 0.5f * smooth(0, 110f, z) : 0.45f * smooth(0, 50f, z);
+        }
+        float road = smooth(1.5f, -3f, roadAt(x, y)) * (1f - water);
+        return 0xFF000000 | (Math.round(water * 255) << 16) | (Math.round(depth * 255) << 8) | Math.round(road * 255);
+    }
+
     private int zoneTypeAt(float x, float y) {
         zoneAt(x, y);
         return zoneType;

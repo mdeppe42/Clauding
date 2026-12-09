@@ -56,6 +56,21 @@ public final class Design {
         }
     }
 
+    private int paintedVersion = -1;
+    private boolean painted;
+
+    /** Whether any cell is painted (checked again after each {@link #touch}). */
+    public boolean painted() {
+        int v = version;
+        if (paintedVersion != v) {
+            boolean any = false;
+            for (int i = 0; i < paint.length && !any; i++) any = paint[i] != 0;
+            painted = any;
+            paintedVersion = v;
+        }
+        return painted;
+    }
+
     public static Design defaults(int car) {
         Design d = new Design();
         d.number = 7;
@@ -160,6 +175,13 @@ public final class Design {
     public int paint(int base, float u, float v, float w, float hl, float hw, float wMid, float side) {
         int acc = PALETTE[accent];
         float uf = u / hl, vf = v / hw;
+        // the hand painted cells lie on top of every pattern
+        if (painted()) {
+            int col = M.clamp((int) Math.floor((uf + 1f) * 0.5f * GW), 0, GW - 1);
+            int row = M.clamp((int) Math.floor((vf + 1f) * 0.5f * GH), 0, GH - 1);
+            int p = paint[row * GW + col];
+            if (p > 0) return PALETTE[p - 1];
+        }
         boolean isSide = side > 0.62f;
         switch (pattern) {
             case P_STRIPES:

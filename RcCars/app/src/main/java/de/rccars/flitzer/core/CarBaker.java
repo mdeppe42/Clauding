@@ -4,8 +4,8 @@ package de.rccars.flitzer.core;
  * A small software renderer that pre-renders the body of a car at one angle: z-buffered,
  * supersampled, with smooth (interpolated) normals, clear coat gloss, sky reflections, soft
  * ambient light, the paint pattern and start numbers evaluated per pixel, optional rain drops and a
- * separate mud layer. The wheels and the antenna are not part of the picture: they move and are
- * drawn live around it.
+ * separate mud layer. The wheels are part of the picture (so the body hides them where it should);
+ * only the swinging antenna is drawn live.
  */
 final class CarBaker {
     private static final int MAXF = CarRenderer.MAXF, MAXV = CarRenderer.MAXV;
@@ -58,7 +58,8 @@ final class CarBaker {
               int[] out, int w, int h, int ox, int oy, int[] mudOut) {
         synchronized (TrackTiles.LOCK) {
             CarRenderer.antennaState(0, 0);
-            CarRenderer.build(style, len, wid, color, d, num, 0, 0, 0, a, 0, 0, 0, 0, CarRenderer.PART_BODY);
+            CarRenderer.build(style, len, wid, color, d, num, 0, 0, 0, a, 0, 0, 0, 0,
+                    CarRenderer.PART_BODY | CarRenderer.PART_FAR | CarRenderer.PART_NEAR);
             copyFaces();
         }
         ca = M.cos(a);

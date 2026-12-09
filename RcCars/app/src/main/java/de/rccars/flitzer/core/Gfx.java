@@ -31,6 +31,9 @@ public interface Gfx {
     /** Global opacity (0..1) for everything drawn afterwards, until it is set back to 1. */
     void setAlpha(float a);
 
+    /** The opacity set with {@link #setAlpha}. */
+    float alpha();
+
     /** Following fills use a linear gradient (local coordinates) until {@link #setColor} is called. */
     void linearGradient(float x0, float y0, int c0, float x1, float y1, int c1);
 
@@ -90,14 +93,23 @@ public interface Gfx {
     /** Composites the layer started by {@link #beginLayer} onto what was below it. */
     void endLayer();
 
-    /**
-     * Miniature look: what is drawn until {@link #endTiltShift} is captured and then shown sharp in the
-     * middle and increasingly blurred towards the top and the bottom edge. Call with an unchanged
-     * transform; w and h are the size of the target. Returns false where the platform cannot blur (then
-     * nothing is captured and endTiltShift does nothing).
-     */
-    boolean beginTiltShift(float w, float h);
+    /** No screen effects. */
+    int FX_NONE = 0;
+    /** Blur only (Android 12): the miniature look. */
+    int FX_BLUR = 1;
+    /** Programmable shaders (Android 13 and newer): all screen effects. */
+    int FX_SHADERS = 2;
 
-    /** Shows the captured picture; band is the height of each blurred band, radius the strongest blur (pixels). */
-    void endTiltShift(float band, float radius);
+    /** Which screen effects this target can show. */
+    int fxLevel();
+
+    /**
+     * Starts capturing a picture for screen effects: {@link Fx#GROUND} (inside {@link Fx#SCENE} or
+     * alone) or {@link Fx#SCENE}. Drawing goes into the capture until {@link #endFx}. Returns false
+     * (and captures nothing) where the platform cannot do it.
+     */
+    boolean beginFx(int layer);
+
+    /** Shows the captured picture of the layer with the effects in fx. */
+    void endFx(int layer, Fx fx);
 }

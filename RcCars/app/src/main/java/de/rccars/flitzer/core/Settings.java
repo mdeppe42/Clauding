@@ -32,6 +32,8 @@ public final class Settings {
     public boolean battery;
     /** Miniature look: the top and bottom of the picture are blurred (quality "Hoch" only). */
     public boolean tiltShift;
+    /** Screen shaders (water, glow, color mood; Android 13 and newer, graphics "high"). */
+    public boolean shaders = true;
     public int mode;
     public int variant;
     public int weather;
@@ -59,6 +61,7 @@ public final class Settings {
         quality = storage.getInt("quality", 2);
         battery = storage.getInt("battery", 0) != 0;
         tiltShift = storage.getInt("tiltshift", 0) != 0;
+        shaders = storage.getInt("shaders", 1) != 0;
         mode = storage.getInt("mode", 0);
         variant = storage.getInt("variant", 0);
         weather = storage.getInt("weather", 0);
@@ -102,6 +105,7 @@ public final class Settings {
         storage.putInt("assist", assist);
         storage.putInt("quality", quality);
         storage.putInt("tiltshift", tiltShift ? 1 : 0);
+        storage.putInt("shaders", shaders ? 1 : 0);
         storage.putInt("battery", battery ? 1 : 0);
         storage.putInt("mode", mode);
         storage.putInt("variant", variant);

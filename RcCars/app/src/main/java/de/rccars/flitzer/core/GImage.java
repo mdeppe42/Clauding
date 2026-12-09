@@ -12,6 +12,9 @@ public interface GImage {
     /** Writes a block of ARGB pixels (row stride = w). */
     void setPixels(int[] argb, int x, int y, int w, int h);
 
+    /** Reads a block of ARGB pixels (row stride = w). */
+    void getPixels(int[] argb, int x, int y, int w, int h);
+
     /** Call when finished drawing into the image. */
     void finishDrawing();
 

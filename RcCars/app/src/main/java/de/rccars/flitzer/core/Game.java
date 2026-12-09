@@ -534,6 +534,8 @@ public final class Game {
             @Override
             public void run() {
                 if (tt != null) tt.buildAll(threads());
+                TrackTiles mt = tt != null ? tt : tiles;
+                if (mt != null && shadersWanted()) mt.buildFxMask();
                 bakeAll(sp);
                 synchronized (Game.this) {
                     if (tt != null && tt.cancelled()) tt.dispose();
@@ -570,6 +572,14 @@ public final class Game {
                 Thread.currentThread().interrupt();
             }
         }
+    }
+
+    /** The screen shaders are still being built: off until the whole chain is in place. */
+    private static final boolean SHADERS_READY = false;
+
+    /** Whether races use the programmable screen effects (setting on, graphics "Hoch"). */
+    boolean shadersWanted() {
+        return SHADERS_READY && effectiveQuality() == 2 && settings.shaders;
     }
 
     /** Size of the pre-rendered car pictures: as sharp as the closest camera shows them. */

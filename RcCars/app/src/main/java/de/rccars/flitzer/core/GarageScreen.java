@@ -50,7 +50,7 @@ final class GarageScreen {
         float ang = t * 0.5f;
         Ui.turntable(g, ccx, carY + 34, 150, ang, t);
         CarSprites sp = CarSprites.get(game.platform, cs.style, cs.length, cs.width, CarSpec.COLORS[st.color],
-                game.designs[st.car], 0, 48, 3.2f * game.scale, 2, false, false);
+                game.designs[st.car], 0, 96, 3.2f * game.scale, 2, false, false);
         g.save();
         g.translate(ccx, carY + 28);
         g.scale(3.2f, 3.2f);
