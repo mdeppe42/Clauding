@@ -1,14 +1,21 @@
 package de.rccars.flitzer.core;
 
+import java.util.HashMap;
+
 /**
- * Top level of the game: screens, input routing and settings. Everything is drawn in a virtual
- * coordinate system that is {@link #VH} units high; its width follows the screen's aspect ratio.
+ * Top level of the game: screens, input routing, settings and the race setup (mode, track variant,
+ * weather, championship). Everything is drawn in a virtual coordinate system that is {@link #VH} units
+ * high; its width follows the screen's aspect ratio.
  */
 public final class Game {
     public static final float VH = 720f;
     static final int MENU = 0;
     static final int LOADING = 1;
     static final int RACE = 2;
+    static final int OPTIONS = 3;
+    static final int GARAGE = 4;
+    static final int CHALLENGES = 5;
+    static final int EDITOR = 6;
 
     public static final int KEY_LEFT = 1;
     public static final int KEY_RIGHT = 2;
@@ -19,32 +26,47 @@ public final class Game {
     public static final int KEY_PAUSE = 7;
     public static final int KEY_FIRE = 8;
 
+    /** Weather of the six championship races. */
+    static final int[] CUP_WEATHER = {Settings.SUN, Settings.RAIN, Settings.SUN, Settings.EVENING, Settings.RAIN, Settings.SUN};
+    static final int[] CUP_POINTS = {10, 6, 4, 2};
+
     final Platform platform;
     public final Synth synth = new Synth();
     final Settings settings;
+    /** Built-in tracks followed by the slots of the track editor (null while empty). */
     final TrackDef[] defs;
-    private final Track[] tracks;
-    private final Scenery[] sceneries;
+    private final HashMap<Integer, Track> tracks = new HashMap<Integer, Track>();
+    private final HashMap<Integer, Scenery> sceneries = new HashMap<Integer, Scenery>();
     private final GImage[] thumbs;
     private Thread thumbThread;
+    private int thumbWidth;
 
     int screen = MENU;
     Race race;
     WorldRenderer world;
     TrackTiles tiles;
-    private int tilesTrack = -1;
+    private int tilesKey = -1;
     float time;
     float scale = 1f, vw = 1280f;
     private int screenW, screenH;
 
+    // the race being set up / driven
+    int curTrack, curVariant, curMode, curWeather, curLaps, curDifficulty;
+
     // background loading of a track's pictures
     private TrackTiles loadingTiles;
-    private int loadingTrack = -1;
+    private int loadingKey = -1;
     private boolean loadDone;
     private float loadT;
 
     final MenuScreen menu;
     final RaceScreen raceScreen;
+    final OptionsScreen options;
+    final GarageScreen garage;
+    final ChallengesScreen challenges;
+    final EditorScreen editor;
+    /** Where the editor's test drive returns to. */
+    boolean testDrive;
 
     // touch pointers in virtual coordinates
     static final int MAXP = 10;
@@ -61,21 +83,45 @@ public final class Game {
     public Game(Platform platform) {
         this.platform = platform;
         settings = new Settings(platform.storage());
-        defs = TrackDefs.all();
-        tracks = new Track[defs.length];
-        sceneries = new Scenery[defs.length];
+        int nb = TrackDefs.count();
+        defs = new TrackDef[nb + Editor.SLOTS];
+        for (int i = 0; i < nb; i++) defs[i] = TrackDefs.get(i);
+        for (int s = 0; s < Editor.SLOTS; s++) defs[nb + s] = Editor.loadDef(settings, s);
         thumbs = new GImage[defs.length];
+        if (defs[settings.track] == null) settings.track = 0;
         menu = new MenuScreen(this);
         raceScreen = new RaceScreen(this);
+        options = new OptionsScreen(this);
+        garage = new GarageScreen(this);
+        challenges = new ChallengesScreen(this);
+        editor = new EditorScreen(this);
         applyAudio();
+        applyQuality();
         synth.setSong(Music.MENU);
         platform.setTiltEnabled(false);
     }
 
-    private void applyAudio() {
+    void applyAudio() {
         synth.setEffects(settings.sound);
         synth.setMusicLevel(settings.music ? (screen == RACE ? 0.7f : 1f) : 0f);
+        synth.setRain(screen == RACE && race != null && race.weather == Settings.RAIN ? 1f : 0f);
         platform.setAudioEnabled(settings.sound || settings.music);
+    }
+
+    /** Graphics quality and battery saver: particle count and effects. */
+    void applyQuality() {
+        float[] dens = {0.45f, 0.75f, 1f};
+        Particles.density = dens[settings.quality] * (settings.battery ? 0.6f : 1f);
+        if (world != null) world.quality = effectiveQuality();
+    }
+
+    int effectiveQuality() {
+        return settings.battery ? Math.min(1, settings.quality) : settings.quality;
+    }
+
+    /** Milliseconds between frames the host should keep (0 = every display refresh). */
+    public int frameIntervalMs() {
+        return settings.battery ? 33 : 0;
     }
 
     /** The running race, or null (for tests and tools). */
@@ -95,14 +141,81 @@ public final class Game {
         return scale;
     }
 
-    synchronized Track track(int i) {
-        if (tracks[i] == null) tracks[i] = new Track(defs[i]);
-        return tracks[i];
+    // ------------------------------------------------------------------ tracks
+
+    int trackCount() {
+        return defs.length;
     }
 
-    synchronized Scenery scenery(int i) {
-        if (sceneries[i] == null) sceneries[i] = new Scenery(track(i));
-        return sceneries[i];
+    boolean hasTrack(int i) {
+        return i >= 0 && i < defs.length && defs[i] != null;
+    }
+
+    boolean isCustom(int i) {
+        return i >= TrackDefs.count();
+    }
+
+    /** The next track in the list that exists, going in direction dir. */
+    int stepTrack(int from, int dir) {
+        int n = defs.length;
+        int i = from;
+        for (int k = 0; k < n; k++) {
+            i = ((i + dir) % n + n) % n;
+            if (defs[i] != null) return i;
+        }
+        return from;
+    }
+
+    synchronized Track track(int i, int variant) {
+        int key = i * 4 + variant;
+        Track t = tracks.get(key);
+        if (t == null) {
+            if (variant != 0) {
+                // keep the normal layouts and only the most recent variant
+                java.util.Iterator<Integer> it = tracks.keySet().iterator();
+                while (it.hasNext()) {
+                    int k = it.next();
+                    if (k % 4 != 0) {
+                        it.remove();
+                        sceneries.remove(k);
+                    }
+                }
+            }
+            t = new Track(Variants.make(defs[i], variant));
+            tracks.put(key, t);
+        }
+        return t;
+    }
+
+    synchronized Scenery scenery(int i, int variant) {
+        int key = i * 4 + variant;
+        Scenery s = sceneries.get(key);
+        if (s == null) {
+            s = new Scenery(track(i, variant));
+            sceneries.put(key, s);
+        }
+        return s;
+    }
+
+    /** A custom track was saved or deleted: forget everything made from the old version. */
+    void customChanged(int slot) {
+        int i = TrackDefs.count() + slot;
+        synchronized (this) {
+            defs[i] = Editor.loadDef(settings, slot);
+            for (int v = 0; v < 4; v++) {
+                tracks.remove(i * 4 + v);
+                sceneries.remove(i * 4 + v);
+            }
+            thumbs[i] = null;
+            if (tiles != null && tilesKey / 10 / 4 == i) {
+                tiles.dispose();
+                tiles = null;
+                tilesKey = -1;
+            }
+        }
+        settings.clearRecords(i);
+        if (!hasTrack(settings.track)) settings.track = 0;
+        ensureThumbs(thumbWidth);
     }
 
     /** True while a track is being prepared (for tools that drive the game). */
@@ -112,7 +225,7 @@ public final class Game {
 
     /** True once all menu pictures are made (for tools that drive the game). */
     public synchronized boolean thumbsReady() {
-        for (int i = 0; i < thumbs.length; i++) if (thumbs[i] == null) return false;
+        for (int i = 0; i < thumbs.length; i++) if (defs[i] != null && thumbs[i] == null) return false;
         return true;
     }
 
@@ -121,18 +234,30 @@ public final class Game {
         return thumbs[i];
     }
 
-    /** Starts making the menu pictures in the background (once the screen size is known). */
+    /** Makes the missing menu pictures in the background (once the screen size is known). */
     void ensureThumbs(final int widthPx) {
-        if (thumbThread != null) return;
+        if (widthPx <= 0) return;
+        thumbWidth = widthPx;
+        if (thumbThread != null && thumbThread.isAlive()) return;
         thumbThread = new Thread(new Runnable() {
             @Override
             public void run() {
-                int first = settings.track;
-                for (int k = 0; k < defs.length; k++) {
-                    int i = (first + k) % defs.length;
-                    GImage img = TrackTiles.overview(platform, track(i), widthPx);
+                while (true) {
+                    int next = -1;
                     synchronized (Game.this) {
-                        thumbs[i] = img;
+                        int first = settings.track;
+                        for (int k = 0; k < defs.length && next < 0; k++) {
+                            int i = (first + k) % defs.length;
+                            if (defs[i] != null && thumbs[i] == null) next = i;
+                        }
+                    }
+                    if (next < 0) return;
+                    TrackDef d = defs[next];
+                    Track t = d == defs[next] ? track(next, 0) : null;
+                    if (t == null) continue;
+                    GImage img = TrackTiles.overview(platform, t, widthPx);
+                    synchronized (Game.this) {
+                        if (defs[next] == d) thumbs[next] = img;
                     }
                 }
             }
@@ -146,7 +271,7 @@ public final class Game {
     }
 
     public boolean wantsTilt() {
-        return settings.tilt && screen == RACE;
+        return settings.tilt() && screen == RACE;
     }
 
     public void resize(int w, int h) {
@@ -172,6 +297,18 @@ public final class Game {
                 break;
             case RACE:
                 raceScreen.update(dt);
+                break;
+            case OPTIONS:
+                options.update(dt);
+                break;
+            case GARAGE:
+                garage.update(dt);
+                break;
+            case CHALLENGES:
+                challenges.update(dt);
+                break;
+            case EDITOR:
+                editor.update(dt);
                 break;
             default:
                 menu.update(dt);
@@ -201,6 +338,18 @@ public final class Game {
             case RACE:
                 raceScreen.render(g);
                 break;
+            case OPTIONS:
+                options.render(g);
+                break;
+            case GARAGE:
+                garage.render(g);
+                break;
+            case CHALLENGES:
+                challenges.render(g);
+                break;
+            case EDITOR:
+                editor.render(g);
+                break;
             default:
                 menu.render(g);
                 break;
@@ -211,19 +360,29 @@ public final class Game {
     private void renderLoading(Gfx g) {
         g.setColor(0xFF1B2333);
         g.fillRect(0, 0, vw, VH);
-        TrackDef d = defs[settings.track];
-        GImage th = thumb(settings.track);
+        TrackDef d = defs[curTrack];
+        GImage th = thumb(curTrack);
         float cy = VH / 2;
         if (th != null) {
             float tw = 520, thh = tw * th.height() / th.width();
             float tx = vw / 2 - tw / 2, ty = 70;
             g.setColor(0x55000000);
             g.fillRoundRect(tx - 6, ty - 6, tx + tw + 6, ty + thh + 6, 12);
+            boolean mirror = (curVariant & Variants.MIRROR) != 0;
+            g.save();
+            if (mirror) {
+                g.translate(tx * 2 + tw, 0);
+                g.scale(-1, 1);
+            }
             g.image(th, 0, 0, th.width(), th.height(), tx, ty, tw, thh);
+            g.restore();
             cy = ty + thh + 70;
         }
         Ui.text(g, d.name, vw / 2, cy, 50, Gfx.ALIGN_CENTER, 0xFFFFFFFF);
-        Ui.plainText(g, d.subtitle, vw / 2, cy + 36, 22, Gfx.ALIGN_CENTER, 0xFFB0BEC5, false);
+        String sub = curMode == Settings.MODE_CUP ? "Meisterschaft · Rennen " + (curTrack + 1) + " von 6" : d.subtitle;
+        if (curVariant != 0) sub += "  ·  " + Settings.VARIANTS[curVariant];
+        if (curWeather != Settings.SUN) sub += "  ·  " + Settings.WEATHER[curWeather];
+        Ui.plainText(g, sub, vw / 2, cy + 36, 22, Gfx.ALIGN_CENTER, 0xFFB0BEC5, false);
         TrackTiles lt = loadingTiles;
         float p = lt != null ? lt.progress() : 1f;
         float w = 360, by = cy + 64;
@@ -236,26 +395,89 @@ public final class Game {
 
     // ------------------------------------------------------------------ screen changes
 
+    void show(int s) {
+        screen = s;
+        clearPointers();
+        if (s == MENU) menu.ui.press(-1);
+    }
+
+    /** Takes the race setup from the menu (or the championship) and loads the track. */
     void startRace() {
         settings.save();
+        testDrive = false;
+        curMode = settings.mode;
+        if (curMode == Settings.MODE_CUP) {
+            if (settings.cupRace < 0) newCup();
+            curTrack = settings.cupRace;
+            curVariant = 0;
+            curWeather = CUP_WEATHER[curTrack % CUP_WEATHER.length];
+            curLaps = 3;
+            curDifficulty = settings.cupDifficulty;
+        } else {
+            curTrack = hasTrack(settings.track) ? settings.track : 0;
+            curVariant = settings.variant;
+            curWeather = settings.weather;
+            curLaps = settings.laps();
+            curDifficulty = settings.difficulty;
+        }
+        load();
+    }
+
+    /** Test drive of the editor's track (slot). */
+    void startTestDrive(int slot) {
+        testDrive = true;
+        curMode = Settings.MODE_RACE;
+        curTrack = TrackDefs.count() + slot;
+        curVariant = 0;
+        curWeather = Settings.SUN;
+        curLaps = 2;
+        curDifficulty = 0;
+        load();
+    }
+
+    void newCup() {
+        settings.cupRace = 0;
+        settings.cupDifficulty = settings.difficulty;
+        settings.cupSeed = 1 + (int) (System.nanoTime() & 0x7FFFFFF);
+        java.util.Arrays.fill(settings.cupPoints, 0);
+        settings.saveCup();
+    }
+
+    /** After a championship race: the next one (or the menu with the final table). */
+    void nextCupRace() {
+        if (settings.cupRace < 0) {
+            toMenu();
+            return;
+        }
+        screen = MENU;
+        startRace();
+    }
+
+    private int tilesKeyFor(int track, int variant) {
+        return (track * 4 + variant) * 10 + effectiveQuality();
+    }
+
+    private void load() {
         screen = LOADING;
         loadT = 0;
         sfx(Sfx.CLICK, 1f);
-        final int ti = settings.track;
+        final int key = tilesKeyFor(curTrack, curVariant);
         synchronized (this) {
-            if (tiles != null && tilesTrack == ti) {
+            if (tiles != null && tilesKey == key) {
                 loadDone = true;
                 return;
             }
             if (tiles != null) {
                 tiles.dispose();
                 tiles = null;
-                tilesTrack = -1;
+                tilesKey = -1;
             }
             loadDone = false;
-            loadingTrack = ti;
+            loadingKey = key;
             // as sharp as the screen shows the track at normal zoom; TrackTiles caps it by memory
-            loadingTiles = new TrackTiles(platform, track(ti), scenery(ti), scale * VH / 560f);
+            float[] qf = {0.6f, 0.8f, 1f};
+            loadingTiles = new TrackTiles(platform, track(curTrack, curVariant), scenery(curTrack, curVariant),
+                    scale * VH / 560f * qf[effectiveQuality()]);
         }
         final TrackTiles tt = loadingTiles;
         Thread th = new Thread(new Runnable() {
@@ -287,34 +509,48 @@ public final class Game {
         synchronized (this) {
             if (loadingTiles != null) {
                 tiles = loadingTiles;
-                tilesTrack = loadingTrack;
+                tilesKey = loadingKey;
                 loadingTiles = null;
             }
             loadDone = false;
         }
         newRace();
         screen = RACE;
-        synth.setSong(1 + defs[tilesTrack].theme);
+        synth.setSong(1 + defs[curTrack].theme);
         applyAudio();
-        platform.setTiltEnabled(settings.tilt);
+        platform.setTiltEnabled(settings.tilt());
         clearPointers();
     }
 
     private void newRace() {
-        race = new Race(track(tilesTrack), CarSpec.ALL[settings.car], CarSpec.COLORS[settings.color], settings.laps(),
-                settings.difficulty, true, System.nanoTime());
-        world = new WorldRenderer(race, scenery(tilesTrack), tiles);
+        Race.Options o = new Race.Options();
+        o.weather = curWeather;
+        o.assist = settings.assist;
+        if (curMode == Settings.MODE_TRIAL) {
+            o.opponents = 0;
+            o.items = false;
+            o.ghost = Ghost.decode(settings.ghost(curTrack, curVariant));
+        } else if (curMode == Settings.MODE_CUP) {
+            o.rosterSeed = settings.cupSeed;
+        }
+        race = new Race(track(curTrack, curVariant), settings.tunedCar(settings.car), CarSpec.COLORS[settings.color], curLaps,
+                curDifficulty, true, System.nanoTime(), o);
+        world = new WorldRenderer(race, scenery(curTrack, curVariant), tiles);
+        world.quality = effectiveQuality();
         raceScreen.begin();
     }
 
     void restartRace() {
         newRace();
+        applyAudio();
         clearPointers();
     }
 
     void toMenu() {
         if (screen == LOADING) cancelLoading();
-        screen = MENU;
+        boolean fromTest = testDrive;
+        testDrive = false;
+        screen = fromTest ? EDITOR : MENU;
         race = null;
         world = null;
         // keep the pictures of the last track: starting it again is then instant
@@ -356,7 +592,43 @@ public final class Game {
     }
 
     private Ui activeUi() {
-        return screen == RACE ? raceScreen.ui : menu.ui;
+        switch (screen) {
+            case RACE:
+                return raceScreen.ui;
+            case OPTIONS:
+                return options.ui;
+            case GARAGE:
+                return garage.ui;
+            case CHALLENGES:
+                return challenges.ui;
+            case EDITOR:
+                return editor.ui;
+            default:
+                return menu.ui;
+        }
+    }
+
+    private void click(int b) {
+        switch (screen) {
+            case RACE:
+                raceScreen.click(b);
+                break;
+            case OPTIONS:
+                options.click(b);
+                break;
+            case GARAGE:
+                garage.click(b);
+                break;
+            case CHALLENGES:
+                challenges.click(b);
+                break;
+            case EDITOR:
+                editor.click(b);
+                break;
+            default:
+                menu.click(b);
+                break;
+        }
     }
 
     public void touchDown(int id, float x, float y) {
@@ -372,12 +644,18 @@ public final class Game {
         int b = ui.hit(pX[id], pY[id]);
         pButton[id] = b;
         if (b >= 0) ui.press(b);
+        else if (screen == EDITOR) editor.pointerDown(id, pX[id], pY[id]);
+        else if (screen == CHALLENGES) challenges.pointerDown(pX[id], pY[id]);
     }
 
     public void touchMove(int id, float x, float y) {
         if (id < 0 || id >= MAXP || !pDown[id]) return;
         pX[id] = x / scale;
         pY[id] = y / scale;
+        if (pButton[id] < 0) {
+            if (screen == EDITOR) editor.pointerMove(id, pX[id], pY[id]);
+            else if (screen == CHALLENGES) challenges.pointerMove(pX[id], pY[id]);
+        }
     }
 
     public void touchUp(int id, float x, float y) {
@@ -387,19 +665,25 @@ public final class Game {
         pDown[id] = false;
         int b = pButton[id];
         pButton[id] = -1;
-        if (b < 0 || screen == LOADING) return;
+        if (b < 0) {
+            if (screen == EDITOR) editor.pointerUp(id, pX[id], pY[id]);
+            return;
+        }
+        if (screen == LOADING) return;
         Ui ui = activeUi();
         ui.press(-1);
-        if (ui.hit(pX[id], pY[id]) == b) {
-            if (screen == RACE) raceScreen.click(b);
-            else menu.click(b);
-        }
+        if (ui.hit(pX[id], pY[id]) == b) click(b);
     }
 
     public void touchCancelAll() {
         clearPointers();
         menu.ui.press(-1);
         raceScreen.ui.press(-1);
+        options.ui.press(-1);
+        garage.ui.press(-1);
+        challenges.ui.press(-1);
+        editor.ui.press(-1);
+        editor.cancelPointers();
     }
 
     public void key(int code, boolean down) {
@@ -420,8 +704,28 @@ public final class Game {
                 break;
         }
         if (!down) return;
-        if (screen == MENU) menu.key(code);
-        else if (screen == RACE) raceScreen.key(code);
+        switch (screen) {
+            case MENU:
+                menu.key(code);
+                break;
+            case RACE:
+                raceScreen.key(code);
+                break;
+            case OPTIONS:
+                options.key(code);
+                break;
+            case GARAGE:
+                garage.key(code);
+                break;
+            case CHALLENGES:
+                challenges.key(code);
+                break;
+            case EDITOR:
+                editor.key(code);
+                break;
+            default:
+                break;
+        }
     }
 
     /** Steering from the tilt sensor, -1 (left) .. 1 (right). */
@@ -431,10 +735,22 @@ public final class Game {
 
     /** Back button. Returns false if the app should close. */
     public boolean back() {
-        if (screen == MENU) return false;
-        if (screen == RACE) raceScreen.back();
-        else if (screen == LOADING) toMenu();
-        return true;
+        switch (screen) {
+            case MENU:
+                return false;
+            case RACE:
+                raceScreen.back();
+                return true;
+            case LOADING:
+                toMenu();
+                return true;
+            case EDITOR:
+                editor.back();
+                return true;
+            default:
+                show(MENU);
+                return true;
+        }
     }
 
     /** The app goes to the background. */

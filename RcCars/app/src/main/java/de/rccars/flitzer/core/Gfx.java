@@ -25,6 +25,9 @@ public interface Gfx {
     /** Solid color for fills, strokes and text; also ends a gradient. */
     void setColor(int argb);
 
+    /** Global opacity (0..1) for everything drawn afterwards, until it is set back to 1. */
+    void setAlpha(float a);
+
     /** Following fills use a linear gradient (local coordinates) until {@link #setColor} is called. */
     void linearGradient(float x0, float y0, int c0, float x1, float y1, int c1);
 

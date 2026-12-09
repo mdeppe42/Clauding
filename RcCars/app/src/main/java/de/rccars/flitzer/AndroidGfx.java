@@ -76,8 +76,23 @@ final class AndroidGfx implements Gfx {
         canvas.clipRect(l, t, r, b);
     }
 
+    private float alphaMul = 1f;
+
+    private int mulAlpha(int argb) {
+        if (alphaMul >= 1f) return argb;
+        int a = Math.round(((argb >>> 24) & 0xFF) * alphaMul);
+        return (a << 24) | (argb & 0xFFFFFF);
+    }
+
+    @Override
+    public void setAlpha(float a) {
+        alphaMul = Math.max(0f, Math.min(1f, a));
+        bitmapPaint.setAlpha(Math.round(alphaMul * 255));
+    }
+
     @Override
     public void setColor(int argb) {
+        argb = mulAlpha(argb);
         if (fill.getShader() != null) {
             fill.setShader(null);
             fillStroke.setShader(null);
@@ -90,7 +105,7 @@ final class AndroidGfx implements Gfx {
 
     @Override
     public void linearGradient(float x0, float y0, int c0, float x1, float y1, int c1) {
-        Shader sh = new LinearGradient(x0, y0, x1, y1, c0, c1, Shader.TileMode.CLAMP);
+        Shader sh = new LinearGradient(x0, y0, x1, y1, mulAlpha(c0), mulAlpha(c1), Shader.TileMode.CLAMP);
         fill.setColor(0xFFFFFFFF);
         fill.setShader(sh);
         fillStroke.setColor(0xFFFFFFFF);
@@ -99,7 +114,7 @@ final class AndroidGfx implements Gfx {
 
     @Override
     public void radialGradient(float cx, float cy, float r, int c0, int c1) {
-        Shader sh = new RadialGradient(cx, cy, Math.max(1e-3f, r), c0, c1, Shader.TileMode.CLAMP);
+        Shader sh = new RadialGradient(cx, cy, Math.max(1e-3f, r), mulAlpha(c0), mulAlpha(c1), Shader.TileMode.CLAMP);
         fill.setColor(0xFFFFFFFF);
         fill.setShader(sh);
         fillStroke.setColor(0xFFFFFFFF);

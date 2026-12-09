@@ -3,6 +3,7 @@ package de.rccars.flitzer.desktop;
 import de.rccars.flitzer.core.Game;
 import de.rccars.flitzer.core.Items;
 import de.rccars.flitzer.core.Race;
+import de.rccars.flitzer.core.Settings;
 
 import javax.imageio.ImageIO;
 import java.io.File;
@@ -58,7 +59,7 @@ public final class Screens {
         int w = args.length > 1 ? Integer.parseInt(args[1]) : 2400;
         int h = args.length > 2 ? Integer.parseInt(args[2]) : 1080;
         Screens s = new Screens(w, h, dir);
-        s.run(args.length > 3 && args[3].equals("all"));
+        s.run(args.length > 3 && args[3].equals("tracks"));
     }
 
     private void waitLoading() throws InterruptedException {
@@ -77,12 +78,44 @@ public final class Screens {
         }
     }
 
+    private void finishRace() {
+        Race r = game.race();
+        int guard = 0;
+        while (r.state != Race.PLAYER_DONE && guard++ < 60 * 400) game.update(1f / 60f);
+    }
+
+    private void startAndLoad() throws InterruptedException {
+        float cx = game.virtualWidth() / 2;
+        tap(cx, 634); // START
+        frames(2);
+        waitLoading();
+        frames(2);
+        game.race().autopilot = true;
+    }
+
+    /** From the results to the menu. */
+    private void resultsToMenu() {
+        seconds(4f);
+        tap(game.virtualWidth() / 2 + 265, 623);
+        frames(2);
+    }
+
+    private void item(Race r, int kind, float wait) {
+        r.player.item = kind;
+        r.player.itemSpin = 0;
+        r.player.aiItemWait = 99;
+        r.fire = true;
+        seconds(wait);
+    }
+
     private void run(boolean allTracks) throws Exception {
         float vw = game.virtualWidth(), cx = vw / 2;
+        Settings st = game.settings();
+        st.coins = 450;
         frames(1);
         waitThumbs();
         shot("01_menu.png");
-        tap(cx, 666); // START
+        tap(cx, 634); // START
         frames(2);
         shot("01b_loading.png");
         waitLoading();
@@ -103,51 +136,169 @@ public final class Screens {
         seconds(0.1f);
         shot("03b_lightning.png");
         seconds(1.5f);
-        r.player.item = Items.MISSILE;
-        r.fire = true;
-        seconds(0.3f);
+        item(r, Items.MISSILE, 0.3f);
         shot("03c_missile.png");
         seconds(1.2f);
         shot("03d_explosion.png");
-        r.player.item = Items.OIL;
-        r.fire = true;
-        seconds(0.4f);
-        r.player.item = Items.BOMB;
-        r.fire = true;
-        seconds(0.45f);
+        item(r, Items.OIL, 0.4f);
+        item(r, Items.BOMB, 0.45f);
         shot("03e_oil_bomb.png");
+        seconds(1.5f);
+        item(r, Items.SHIELD, 0.6f);
+        item(r, Items.MAGNET, 0.8f);
+        shot("03f_shield_magnet.png");
+        seconds(3f);
+        item(r, Items.JAMMER, 0.25f);
+        shot("03g_jammer.png");
+        seconds(1.2f);
+        item(r, Items.SPRING, 0.35f);
+        shot("03h_spring.png");
         tap(vw - 52, 52); // pause
         shot("04_pause.png");
         tap(cx, 313); // resume
-        int guard = 0;
-        while (r.state != Race.PLAYER_DONE && guard++ < 60 * 400) game.update(1f / 60f);
+        finishRace();
         seconds(1.0f);
         shot("05_finish.png");
         seconds(3.5f);
         shot("06_results.png");
-        if (!allTracks) return;
-        for (int t = 1; t < 6; t++) {
-            tap(cx + 145, 594); // Hauptmenue (results)
-            frames(2);
-            game.settings().track = t;
-            game.settings().car = t % 3;
-            game.settings().color = t + 1;
-            frames(1);
-            shot("07_menu_track" + t + ".png");
-            tap(cx, 666);
+        tap(cx, 623); // replay
+        seconds(4f);
+        shot("06b_replay.png");
+        tap(vw - 180, Game.VH - 33); // end replay
+        resultsToMenu();
+
+        // menu screens
+        tap(cx - 403, 639);
+        frames(2);
+        shot("09_options.png");
+        tap(cx, 658);
+        tap(cx - 239, 639);
+        frames(2);
+        tap(cx + 348, 220); // buy tires
+        frames(10);
+        shot("10_garage.png");
+        tap(cx, 658);
+        tap(cx + 239, 639);
+        frames(2);
+        shot("11_challenges.png");
+        tap(cx, 658);
+        tap(cx + 403, 639);
+        frames(3);
+        shot("12_editor.png");
+        tap(vw - 151, 595); // test drive
+        frames(2);
+        waitLoading();
+        frames(2);
+        game.race().autopilot = true;
+        seconds(8f);
+        shot("13_testdrive.png");
+        tap(vw - 52, 52);
+        tap(cx, 489); // back to the editor
+        frames(2);
+        tap(52, 52); // editor -> menu
+        frames(2);
+
+        // weather
+        st.track = 2;
+        st.weather = Settings.RAIN;
+        st.steer = Settings.STEER_STICK;
+        st.assist = 1;
+        startAndLoad();
+        seconds(10f);
+        shot("14_rain.png");
+        finishRace();
+        resultsToMenu();
+        st.steer = Settings.STEER_KEYS;
+        st.assist = 0;
+        st.track = 5;
+        st.weather = Settings.EVENING;
+        startAndLoad();
+        seconds(12f);
+        shot("15_evening.png");
+        finishRace();
+        resultsToMenu();
+        // low graphics quality with the battery saver
+        st.quality = 0;
+        st.battery = true;
+        st.track = 3;
+        st.weather = Settings.SUN;
+        startAndLoad();
+        seconds(10f);
+        shot("15b_low_quality.png");
+        finishRace();
+        resultsToMenu();
+        st.quality = 2;
+        st.battery = false;
+
+        // time trial: the second run races the ghost of the first
+        st.weather = Settings.SUN;
+        st.track = 0;
+        st.mode = Settings.MODE_TRIAL;
+        st.lapOption = 0;
+        frames(1);
+        shot("16_menu_trial.png");
+        startAndLoad();
+        finishRace();
+        seconds(4f);
+        tap(cx - 265, 623); // again
+        frames(2);
+        game.race().autopilot = true;
+        seconds(9f);
+        shot("16b_trial_ghost.png");
+        finishRace();
+        resultsToMenu();
+
+        // variants
+        st.mode = Settings.MODE_RACE;
+        st.lapOption = 1;
+        st.track = 4;
+        st.variant = 3;
+        frames(1);
+        shot("17_menu_variant.png");
+        startAndLoad();
+        seconds(10f);
+        shot("17b_variant_race.png");
+        finishRace();
+        resultsToMenu();
+
+        // championship
+        st.variant = 0;
+        st.mode = Settings.MODE_CUP;
+        frames(1);
+        shot("18_menu_cup.png");
+        startAndLoad();
+        finishRace();
+        seconds(4f);
+        shot("18b_cup_results.png");
+        if (game.settings().cupRace > 0) {
+            tap(cx - 265, 623); // next race
             frames(2);
             waitLoading();
             frames(2);
             game.race().autopilot = true;
+            finishRace();
+            resultsToMenu();
+        } else {
+            resultsToMenu();
+        }
+        frames(1);
+        shot("18c_menu_cup_progress.png");
+        st.mode = Settings.MODE_RACE;
+        if (!allTracks) return;
+        for (int t = 1; t < 6; t++) {
+            st.track = t;
+            st.car = t % 3;
+            st.color = t + 1;
+            frames(1);
+            shot("07_menu_track" + t + ".png");
+            startAndLoad();
             r = game.race();
             for (int k = 0; k < 3; k++) {
                 seconds(3.5f + 4f + t * 1.3f + k * 3f);
                 shot("08_race_track" + t + "_" + k + ".png");
             }
-            guard = 0;
-            while (r.state != Race.PLAYER_DONE && guard++ < 60 * 400) game.update(1f / 60f);
-            seconds(4.5f);
-            render();
+            finishRace();
+            resultsToMenu();
         }
     }
 }

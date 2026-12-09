@@ -84,6 +84,12 @@ public final class J2DGfx implements Gfx {
     }
 
     @Override
+    public void setAlpha(float a) {
+        a = Math.max(0f, Math.min(1f, a));
+        g.setComposite(a >= 1f ? java.awt.AlphaComposite.SrcOver : java.awt.AlphaComposite.getInstance(java.awt.AlphaComposite.SRC_OVER, a));
+    }
+
+    @Override
     public void setColor(int argb) {
         color = new Color(argb, true);
         fillPaint = null;

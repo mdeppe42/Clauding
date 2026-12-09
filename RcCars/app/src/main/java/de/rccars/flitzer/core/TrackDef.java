@@ -36,6 +36,8 @@ public final class TrackDef {
     public float aiPace = 1f;
     /** 0..1: how forgiving the walls are (less bounce and scrubbing when sliding along them). */
     public float wallSoft = 0f;
+    /** Built with the track editor. */
+    public boolean custom;
 
     /** Name of a difficulty level for the menu. */
     public static String levelName(int level) {

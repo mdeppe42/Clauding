@@ -110,7 +110,17 @@ public final class DesktopPlatform implements Platform, Storage {
 
     @Override
     public void putInt(String key, int value) {
-        props.setProperty(key, Integer.toString(value));
+        putString(key, Integer.toString(value));
+    }
+
+    @Override
+    public String getString(String key, String def) {
+        return props.getProperty(key, def);
+    }
+
+    @Override
+    public void putString(String key, String value) {
+        props.setProperty(key, value);
         if (file == null) return;
         try (FileOutputStream out = new FileOutputStream(file)) {
             props.store(out, "RC Flitzer");

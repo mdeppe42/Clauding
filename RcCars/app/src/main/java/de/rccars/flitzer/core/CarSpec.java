@@ -44,6 +44,29 @@ public final class CarSpec {
                     54, 34, 535, 560, 950, 13.5f, 3.2f, 1.7f, 0.35f),
     };
 
+    /** Tuning levels (0..3) this spec was built with. */
+    public int tires, motor, battery;
+
+    /**
+     * The same car with upgrades: tires add grip and a little steering, the motor top speed,
+     * the battery acceleration and a longer turbo.
+     */
+    public CarSpec tuned(int tires, int motor, int battery) {
+        if (tires == 0 && motor == 0 && battery == 0) return this;
+        CarSpec s = new CarSpec(name, description, style, length, width, maxSpeed * (1f + 0.025f * motor),
+                accel * (1f + 0.07f * battery), brake * (1f + 0.03f * tires), grip * (1f + 0.06f * tires),
+                turn * (1f + 0.025f * tires), mass, offroad);
+        s.tires = tires;
+        s.motor = motor;
+        s.battery = battery;
+        return s;
+    }
+
+    /** Seconds a turbo lasts with this car's battery. */
+    public float turboTime() {
+        return 2.1f * (1f + 0.1f * battery);
+    }
+
     /** Normalized stats for the menu: speed, acceleration, grip. */
     public float statSpeed() {
         return (maxSpeed - 480) / 100f;

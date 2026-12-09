@@ -5,4 +5,8 @@ public interface Storage {
     int getInt(String key, int def);
 
     void putInt(String key, int value);
+
+    String getString(String key, String def);
+
+    void putString(String key, String value);
 }

@@ -61,14 +61,65 @@ public final class Race {
     // hazards for the AI
     final float[] hzX = new float[160], hzY = new float[160], hzR = new float[160];
 
+    /** Race setup beyond track, car and laps. */
+    public static final class Options {
+        /** Computer cars (0 for a time trial). */
+        public int opponents = 3;
+        public boolean items = true;
+        public int weather = Settings.SUN;
+        /** Steering assist for the player: 0 off, 1 light, 2 strong. */
+        public int assist;
+        /** Seed of the field (names, colors, cars) - the same for every race of a championship; 0 = race seed. */
+        public long rosterSeed;
+        /** Best lap to race against (see {@link Ghost}), or null. */
+        public Ghost ghost;
+    }
+
+    public final Options options;
+    public final int weather;
+    /** Grip factor of the weather (rain makes everything slippery). */
+    public final float gripFactor;
+    private AiDriver assistAi;
+
+    // puddles (rain)
+    public float[] pdX = new float[0], pdY = new float[0], pdRx = new float[0], pdRy = new float[0], pdA = new float[0];
+    private float thunderT = 9f;
+
+    // ghost of the best lap: playback and recording of the player's current lap
+    public Ghost ghost;
+    public final Ghost.Sample ghostNow = new Ghost.Sample();
+    public boolean ghostVisible;
+    private Ghost lapRec = new Ghost();
+    /** Best lap of this session (time trial), to be saved by the screen. */
+    public Ghost sessionBest;
+
+    // replay of the last seconds
+    public final Replay replay;
+    public boolean replaying;
+
+    // statistics for the challenges
+    public int cleanLaps, shortcutMask, lapHitsStart, itemsUsedByPlayer;
+    public float maxAir;
+
     public Race(Track track, CarSpec playerSpec, int playerColor, int laps, int difficulty, boolean withPlayer, long seed) {
+        this(track, playerSpec, playerColor, laps, difficulty, withPlayer, seed, new Options());
+    }
+
+    public Race(Track track, CarSpec playerSpec, int playerColor, int laps, int difficulty, boolean withPlayer, long seed,
+                Options opt) {
         this.track = track;
         this.laps = laps;
-        Random r = new Random(seed);
-        cars = new Car[4];
-        ai = new AiDriver[4];
-        progMark = new float[4];
-        progT = new float[4];
+        this.options = opt;
+        this.weather = opt.weather;
+        this.gripFactor = weather == Settings.RAIN ? 0.8f : 1f;
+        Random r = new Random(opt.rosterSeed != 0 ? opt.rosterSeed : seed);
+        int nOpp = M.clamp(opt.opponents, 0, 3);
+        int total = nOpp + (withPlayer ? 1 : 0);
+        if (total == 0) total = nOpp = 1;
+        cars = new Car[total];
+        ai = new AiDriver[total];
+        progMark = new float[total];
+        progT = new float[total];
         java.util.Arrays.fill(progMark, -1e9f);
         int[] cols = new int[CarSpec.COLORS.length - 1];
         int k = 0;
@@ -81,8 +132,8 @@ public final class Race {
         shuffle(specs, r);
         int d = M.clamp(difficulty, 0, 2);
         Car pl = null;
-        for (int i = 0; i < 4; i++) {
-            boolean isPlayer = withPlayer && i == 3;
+        for (int i = 0; i < total; i++) {
+            boolean isPlayer = withPlayer && i == total - 1;
             Car c;
             if (isPlayer) {
                 c = new Car(playerSpec, playerColor, "Du", true, i + 1);
@@ -94,13 +145,14 @@ public final class Race {
                 float pace = track.def.aiPace;
                 ai[i] = new AiDriver((SKILL[d] + var) * pace, (CORNER[d] + var) * pace, bias[i], seed + i * 31);
             }
-            track.gridSlot(i, tmp);
+            track.gridSlot(total == 1 ? 0 : i, tmp);
             c.place(tmp[0], tmp[1], tmp[2]);
             c.idx = track.nearestGlobal(c.x, c.y);
             c.safeIdx = c.idx;
             c.sector = Track.SECTORS - 1;
             c.laps = -1;
             c.speedMul = isPlayer ? 1f : ai[i].skill;
+            c.weatherGrip = gripFactor;
             cars[i] = c;
         }
         player = pl;
@@ -123,7 +175,64 @@ public final class Race {
         camX = focus.x;
         camY = focus.y;
         this.difficulty = d;
-        items = new Items(this, seed);
+        items = new Items(this, seed, opt.items);
+        if (player != null && opt.assist > 0) {
+            assistAi = new AiDriver(1f, 1f, 0f, seed + 5);
+            assistAi.noShortcuts = true;
+        }
+        if (weather == Settings.RAIN) makePuddles(new Random(seed * 3 + 1));
+        ghost = opt.ghost;
+        replay = new Replay(this);
+    }
+
+    /** Puddles on the road for a rainy race: along the lap, away from the grid, bridges and tunnels. */
+    private void makePuddles(Random r) {
+        int n = M.clamp(track.n / 26, 8, 26);
+        float[] x = new float[n], y = new float[n], rx = new float[n], ry = new float[n], a = new float[n];
+        int m = 0;
+        for (int tries = 0; tries < n * 6 && m < n; tries++) {
+            int i = 24 + r.nextInt(track.n - 40);
+            if (track.zMain[i] > 0.5f || track.walled[i]) continue;
+            float lat = (r.nextFloat() * 2f - 1f) * track.hw * 0.55f;
+            float px = track.offX(i, lat), py = track.offY(i, lat);
+            if (track.surfaceAt(px, py) != Track.ROAD) continue;
+            boolean close = false;
+            for (int j = 0; j < m; j++) if (M.len(x[j] - px, y[j] - py) < 160) close = true;
+            if (close) continue;
+            x[m] = px;
+            y[m] = py;
+            rx[m] = 30 + r.nextFloat() * 26;
+            ry[m] = rx[m] * (0.45f + r.nextFloat() * 0.25f);
+            a[m] = (float) Math.atan2(track.ty[i], track.tx[i]) + (r.nextFloat() - 0.5f) * 0.6f;
+            m++;
+        }
+        pdX = java.util.Arrays.copyOf(x, m);
+        pdY = java.util.Arrays.copyOf(y, m);
+        pdRx = java.util.Arrays.copyOf(rx, m);
+        pdRy = java.util.Arrays.copyOf(ry, m);
+        pdA = java.util.Arrays.copyOf(a, m);
+    }
+
+    private boolean inPuddle(float x, float y) {
+        for (int i = 0; i < pdX.length; i++) {
+            float dx = x - pdX[i], dy = y - pdY[i];
+            if (Math.abs(dx) > pdRx[i] || Math.abs(dy) > pdRx[i]) continue;
+            float c = M.cos(pdA[i]), sn = M.sin(pdA[i]);
+            float u = (dx * c + dy * sn) / pdRx[i], v = (-dx * sn + dy * c) / pdRy[i];
+            if (u * u + v * v < 1f) return true;
+        }
+        return false;
+    }
+
+    /** The opponents' names of a championship (same order as the cars, without the player). */
+    static String[] rosterNames(long seed) {
+        Random r = new Random(seed);
+        shuffle(new int[CarSpec.COLORS.length - 1], r);
+        int[] names = {0, 1, 2, 3, 4, 5};
+        shuffle(names, r);
+        String[] out = new String[3];
+        for (int i = 0; i < 3; i++) out[i] = CarSpec.AI_NAMES[names[i]];
+        return out;
     }
 
     float rndF() {
@@ -202,6 +311,12 @@ public final class Race {
 
     public void update(float frameDt) {
         float dt = Math.min(frameDt, 0.1f);
+        if (replaying) {
+            replaying = replay.play(dt);
+            camera(dt);
+            particles.update(dt);
+            return;
+        }
         acc += dt;
         int steps = 0;
         while (acc >= DT && steps < 12) {
@@ -214,6 +329,36 @@ public final class Race {
         camera(dt);
         particles.update(dt);
         if (bannerTime > 0) bannerTime -= dt;
+        replay.record(dt);
+        updateGhost();
+        if (weather == Settings.RAIN && state != COUNTDOWN) {
+            thunderT -= dt;
+            if (thunderT <= 0) {
+                thunderT = 14f + rnd.nextFloat() * 18f;
+                items.flash = Math.max(items.flash, 0.55f);
+                event(Sfx.THUNDER, 0.8f);
+            }
+        }
+    }
+
+    /** Starts the replay of the last seconds (after the finish). */
+    public void startReplay() {
+        if (replay.frames() < 10) return;
+        replaying = true;
+        replay.begin();
+    }
+
+    public void stopReplay() {
+        if (!replaying) return;
+        replaying = false;
+        replay.end();
+    }
+
+    private void updateGhost() {
+        ghostVisible = false;
+        if (ghost == null || player == null || state == COUNTDOWN || player.finished) return;
+        float t = (timeMs() - player.lapStartMs) / 1000f;
+        ghostVisible = ghost.sample(t, ghostNow);
     }
 
     public void step(float dt) {
@@ -236,7 +381,7 @@ public final class Race {
             time += dt;
         }
 
-        if (fire && player != null) items.use(player);
+        if (fire && player != null && items.use(player)) itemsUsedByPlayer++;
         fire = false;
         boolean playerRacing = player != null && !player.finished;
         for (int i = 0; i < cars.length; i++) {
@@ -249,9 +394,7 @@ public final class Race {
                 continue;
             }
             if (c == player && !c.finished && !autopilot) {
-                c.inSteer = inSteer;
-                c.inThrottle = inThrottle;
-                c.inBrake = inBrake;
+                playerInput(c, dt);
                 c.speedMul = 1f;
                 continue;
             }
@@ -286,8 +429,39 @@ public final class Race {
         collisions();
 
         for (int i = 0; i < cars.length; i++) track(cars[i]);
+        if (player != null && state != COUNTDOWN && !player.finished) lapRec.track(timeMs() - player.lapStartMs, player);
         items.update(dt);
         rank();
+    }
+
+    /** The player's controls, blended with the steering assist if it is on. */
+    private void playerInput(Car c, float dt) {
+        float st = inSteer, th = inThrottle, br = inBrake;
+        if (assistAi != null && !c.air) {
+            assistAi.resetRescue();
+            assistAi.drive(c, this, dt);
+            float aS = c.inSteer, aT = c.inThrottle, aB = c.inBrake;
+            boolean strong = options.assist >= 2;
+            boolean free = Math.abs(st) < 0.06f;
+            if (strong) st = free ? aS : M.clamp(st * 0.6f + aS * 0.4f, -1f, 1f);
+            else st = free ? aS * 0.5f : M.clamp(st + (aS - st) * 0.2f, -1f, 1f);
+            float v = c.forwardSpeed();
+            if (th > 0 && aB > 0 && v > 140f) {
+                // lift (and with the strong assist brake) before a corner that is too fast
+                if (strong) {
+                    th = 0;
+                    br = Math.max(br, 0.75f);
+                } else {
+                    th = Math.min(th, 0.35f);
+                }
+            } else if (strong && th > 0 && aT < 0.5f) {
+                th = Math.min(th, 0.5f);
+            }
+        }
+        c.inSteer = st;
+        c.inThrottle = th;
+        c.inBrake = br;
+        if (c.airTime > maxAir && c.air) maxAir = c.airTime;
     }
 
     private void physics(Car c, float dt) {
@@ -318,6 +492,16 @@ public final class Race {
             s = Track.OIL;
         }
         c.surface = s;
+        boolean wasPuddle = c.puddle;
+        c.puddle = pdX.length > 0 && !c.air && c.level == 0 && s == Track.ROAD && inPuddle(c.x, c.y);
+        if (c.puddle && !wasPuddle && c.speed() > 160) {
+            event(Sfx.SPLASH, volumeFor(c, 0.45f));
+            for (int k = 0; k < 10; k++) {
+                float a = rnd.nextFloat() * M.TAU;
+                particles.spawn(c.x, c.y, 2, M.cos(a) * 90 + c.vx * 0.3f, M.sin(a) * 90 + c.vy * 0.3f,
+                        100 + rnd.nextFloat() * 90, 0.6f, 3f, 2f, 0xCCD6E6F0, Particles.GRAVITY);
+            }
+        }
         if (!c.air && (s == Track.WATER || s == Track.MUD) && before != s && c.speed() > 140) {
             event(s == Track.WATER ? Sfx.SPLASH : Sfx.BUMP, volumeFor(c, 0.8f));
             int col = s == Track.WATER ? 0xDDCFE8F5 : 0xDD5D4037;
@@ -758,6 +942,7 @@ public final class Race {
                 if (bd < d2 * 0.6f && bd < br.path.hw * br.path.hw * 1.6f) {
                     c.br = b;
                     c.bj = j;
+                    if (c == player) shortcutMask |= 1 << b;
                     idx = track.branchToMain(b, j);
                     break;
                 }
@@ -825,6 +1010,14 @@ public final class Race {
         c.lastLapMs = lap;
         boolean best = c.bestLapMs < 0 || lap < c.bestLapMs;
         if (best) c.bestLapMs = lap;
+        if (c == player) {
+            if (c.hits == lapHitsStart) cleanLaps++;
+            lapHitsStart = c.hits;
+            lapRec.finish(lap);
+            if (lapRec.valid() && (sessionBest == null || lap < sessionBest.lapMs)) sessionBest = lapRec;
+            if (lapRec.valid() && (ghost == null || lap < ghost.lapMs)) ghost = lapRec;
+            lapRec = new Ghost();
+        }
         if (c.laps >= laps) {
             c.finished = true;
             c.finishMs = now;
@@ -922,6 +1115,13 @@ public final class Race {
                         (rnd.nextFloat() - 0.5f) * 40, (rnd.nextFloat() - 0.5f) * 40, 20, 0.7f, 5f, 16f, 0x66DDDDDD, 0);
             }
             if (c.turbo > 0 && rnd.nextFloat() < dt * 40f) turboFlame(c, fx, fy);
+            if (weather == Settings.RAIN && s == Track.ROAD && sp > 150f && rnd.nextFloat() < dt * sp * (c.puddle ? 0.12f : 0.03f)) {
+                // spray from the wet road
+                float side = rnd.nextBoolean() ? 1f : -1f;
+                particles.spawn(bx + rx * w * side, by + ry * w * side, 3, -c.vx * 0.2f + rx * side * 50f,
+                        -c.vy * 0.2f + ry * side * 50f, 60 + rnd.nextFloat() * 50, 0.45f, 3.2f, 10f, 0x88E3EEF5,
+                        Particles.GRAVITY);
+            }
         }
     }
 

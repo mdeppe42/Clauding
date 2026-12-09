@@ -27,6 +27,15 @@ public final class Car {
     public float wheelSpin;    // visual wheel rotation
     public float stun;         // seconds of reduced control after a bite / ghost
     public float shock;        // seconds slowed down by a lightning strike
+    public float shield;       // seconds protected by a shield
+    public float magnet;       // seconds the magnet pulls towards the car ahead
+    public float magnetPull;   // 0..1 set by the race while the magnet holds on
+    public Car magnetTarget;
+    public float jammed;       // seconds the radio is jammed
+    private float jamT;
+    /** Grip factor from the weather (rain) and whether the car drives through a puddle. */
+    public float weatherGrip = 1f;
+    public boolean puddle;
 
     // power-up
     public int item;           // Items.NONE ... Items.OIL
@@ -95,7 +104,14 @@ public final class Car {
         float vf = vx * fx + vy * fy;
         float vr = vx * rx + vy * ry;
 
-        steer = M.approach(steer, inSteer, dt * 7f);
+        float wantSteer = inSteer, throttle = inThrottle;
+        if (jammed > 0) {
+            // radio jammed: the steering twitches on its own and the motor stutters
+            jamT += dt;
+            wantSteer = M.clamp(inSteer * 0.35f + 0.8f * M.sin(jamT * 9.3f) * M.sin(jamT * 3.1f + 1f), -1f, 1f);
+            throttle *= 0.55f + 0.45f * Math.max(0f, M.sin(jamT * 17f));
+        }
+        steer = M.approach(steer, wantSteer, dt * 7f);
         float absV0 = Math.abs(vf);
         wheelSpin += vf * dt * 0.12f;
 
@@ -112,6 +128,7 @@ public final class Car {
             if (hitCooldown > 0) hitCooldown -= dt;
             if (stun > 0) stun -= dt;
             if (shock > 0) shock -= dt;
+            timers(dt);
             pitch = M.approach(pitch, M.clamp(vz / 1100f, -0.3f, 0.3f), dt * 2f);
             roll = M.approach(roll, 0, dt * 2f);
             return;
@@ -154,6 +171,12 @@ public final class Car {
             default:
                 break;
         }
+        if (surface != Track.ICE && surface != Track.OIL) gMul *= weatherGrip;
+        if (puddle) {
+            gMul *= 0.62f;
+            sMul *= 0.94f;
+            extraDrag += 0.45f;
+        }
         if (stun > 0) {
             stun -= dt;
             gMul *= 0.5f;
@@ -166,10 +189,15 @@ public final class Car {
             max *= 0.5f;
             acc *= 0.45f;
         }
+        if (magnetPull > 0) {
+            max *= 1f + 0.16f * magnetPull;
+            acc *= 1f + 0.5f * magnetPull;
+        }
+        timers(dt);
 
-        if (inThrottle > 0) {
+        if (throttle > 0) {
             if (vf < 0) vf = Math.min(0, vf + spec.brake * dt);
-            else if (vf < max) vf = Math.min(max, vf + acc * inThrottle * dt);
+            else if (vf < max) vf = Math.min(max, vf + acc * throttle * dt);
         }
         if (inBrake > 0) {
             if (vf > 12) vf = Math.max(0, vf - spec.brake * inBrake * dt);
@@ -177,7 +205,7 @@ public final class Car {
         }
         if (vf > max) vf = M.approach(vf, max, ((vf - max) * 2.2f + 40f) * dt);
         vf -= vf * (0.16f + extraDrag) * dt;
-        if (inThrottle <= 0 && inBrake <= 0) vf = M.approach(vf, 0, 110f * dt);
+        if (throttle <= 0 && inBrake <= 0) vf = M.approach(vf, 0, 110f * dt);
 
         float grip = spec.grip * gMul;
         skid = Math.abs(vr);
@@ -202,6 +230,12 @@ public final class Car {
         y += vy * dt;
         if (turbo > 0) turbo -= dt;
         if (hitCooldown > 0) hitCooldown -= dt;
+    }
+
+    private void timers(float dt) {
+        if (shield > 0) shield -= dt;
+        if (magnet > 0) magnet -= dt;
+        if (jammed > 0) jammed -= dt;
     }
 
     /**
@@ -246,6 +280,9 @@ public final class Car {
         turbo = 0;
         shock = 0;
         stun = 0;
+        jammed = 0;
+        magnet = 0;
+        magnetPull = 0;
         pitch = roll = 0;
     }
 }

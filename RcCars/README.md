@@ -5,7 +5,15 @@ Vier kleine RC-Flitzer rasen über sechs Strecken – am Seerosenteich, quer üb
 über einen Bauernhof, durch einen Hinterhof, über Minigolfbahnen und nachts über einen Spukfriedhof.
 Mit Sprungschanzen, Brücken, Tunneln, Abkürzungen, Schlamm, Sand, Wasser und Glibber, mit
 Tieren und beweglichen Hindernissen, die einem in die Quere kommen, und mit Extras aus
-Überraschungskisten: zielsuchende Rakete, Bombe, Blitz, Ölfleck und Turbo.
+Überraschungskisten: zielsuchende Rakete, Bombe, Blitz, Ölfleck, Turbo, Schutzschild, Magnet,
+Sprungfeder und Störsender.
+
+Gefahren wird ein einzelnes Rennen, ein **Zeitfahren gegen den eigenen Geist** oder eine
+**Meisterschaft** über alle sechs Strecken. Jede Strecke gibt es **normal, rückwärts, gespiegelt**
+und gespiegelt-rückwärts, bei **Sonne, Regen** (Pfützen, weniger Grip) oder am **Abend** mit
+Scheinwerfern. Mit den gewonnenen **Münzen** werden in der **Garage** Reifen, Motor und Akku
+verbessert; 15 **Erfolge** bringen Extra-Münzen. Nach jedem Rennen gibt es eine **Wiederholung**,
+und im **Streckeneditor** baut man eigene Strecken aus Kreisen und Geraden.
 
 Die Strecken sind frei geschwungene Rundkurse wie echte Rennstrecken – mit Geraden, schnellen
 Bögen, Haarnadeln, Schikanen und Doppelkurven – und werden von Strecke 1 bis 6 immer anspruchsvoller:
@@ -27,6 +35,10 @@ Bilddateien außer dem App-Icon und keine Bibliotheken.
 
 ![Menü](docs/menu.jpg)
 
+![Regen und Abend](docs/weather.jpg)
+
+![Garage, Editor, Zeitfahren mit Geist, Meisterschaft](docs/modes.jpg)
+
 ![Strecken](docs/tracks.jpg)
 
 ## Spielen
@@ -36,10 +48,10 @@ Bilddateien außer dem App-Icon und keine Bibliotheken.
 
 | Steuerung | Touch | Tastatur / Gamepad |
 |---|---|---|
-| Lenken | ◀ ▶ links unten (oder Handy neigen, Option „Lenken: Neigen“) | ← → / A D / Steuerkreuz |
+| Lenken | ◀ ▶ links unten, stufenloser Daumen-Joystick oder Handy neigen (Optionen → Lenkung) | ← → / A D / Steuerkreuz |
 | Gas | GAS rechts unten | ↑ / W / R2 / A |
 | Bremse / Rückwärts | BREMSE (gedrückt halten fährt rückwärts) | ↓ / S / L2 / X |
-| Extra auslösen | Extra-Knopf rechts über BREMSE/GAS | E / Strg / Umschalt / R1 / L1 / B / Y |
+| Extra auslösen | Extra-Knopf links über der Lenkung | E / Strg / Umschalt / R1 / L1 / B / Y |
 | Pause | ❚❚ oben rechts oder Zurück-Taste | Esc / P / Start |
 
 * **6 Strecken** (eigene Entwürfe), nach Schwierigkeit geordnet – das Menü zeigt die Stufe an:
@@ -59,6 +71,31 @@ Bilddateien außer dem App-Icon und keine Bibliotheken.
   *Brummi* (schwer, griffig, schiebt andere weg) – jeweils in 8 Farben
 * **3 computergesteuerte Gegner**, Schwierigkeit Leicht / Mittel / Schwer, 2, 3 oder 5 Runden; auf den
   leichten Strecken fahren die Gegner etwas gemütlicher, und die Begrenzungen bremsen beim Anstreifen weniger
+* **Spielmodi** (Knopf ganz links in der Menüzeile):
+  * **Rennen** – gegen drei Computergegner, Variante, Wetter, Gegnerstärke und Runden frei wählbar
+  * **Zeitfahren** – allein, ohne Extras; die beste Runde fährt als durchsichtiger **Geist** mit, die
+    Anzeige zeigt nach jeder Runde den Abstand zum Geist
+  * **Meisterschaft** – die sechs Strecken nacheinander mit festem Wetter (Sonne, Regen, Abend),
+    Punkte 10/6/4/2; wer mindestens Dritter wird, schaltet das nächste Rennen frei, am Ende gibt es
+    einen Pokal und Bonus-Münzen. Der Stand wird gespeichert.
+* **Streckenvarianten:** normal, rückwärts, gespiegelt oder beides – mit eigenen Rekorden und Geistern
+* **Wetter und Tageszeit:** Sonne; Regen mit Regenschleiern, Pfützen (spritzen und bremsen) und
+  weniger Grip; Abendrennen in der Dämmerung mit Scheinwerfern und Rücklichtern
+* **Lenkhilfe** (Aus / Leicht / Stark): lenkt sanft zur Ideallinie und bremst vor engen Kurven – gut
+  für Kinder und Einsteiger
+* **Münzen und Garage:** Jedes Rennen bringt Münzen (mehr für bessere Plätze und höhere
+  Schwierigkeit). Pro Auto lassen sich **Reifen** (Grip, Lenkung), **Motor** (Spitzentempo) und
+  **Akku** (Beschleunigung, längerer Turbo) in drei Stufen verbessern.
+* **Erfolge:** 15 Herausforderungen (z. B. saubere Runde ohne Wandkontakt, alle Abkürzungen in einem
+  Rennen, im Regen gewinnen, eine Sekunde Flugzeit, Geist schlagen, Meister werden) mit Münz-Belohnung
+* **Wiederholung:** Nach dem Rennen lässt sich das Rennen noch einmal ansehen (Kamera folgt dir)
+* **Streckeneditor:** Kreise auf einem Gartenplan setzen, verschieben, vergrößern und die Kurvenrichtung
+  umschalten – die Strecke läuft als Band um die Kreise, die Geraden ergeben sich als Tangenten. Der
+  Editor prüft, ob die Strecke fahrbar ist (Rand, enge Kurven, Berührungen), legt Begrenzungen, Deko
+  passend zum Thema, Bodenwelle und Extrakisten automatisch an. Drei Speicherplätze; gespeicherte
+  Strecken stehen im Menü hinter den sechs festen und lassen sich in allen Modi fahren.
+* **Optionen:** Ton, Musik, Lenkung (Tasten / Joystick / Neigen), Lenkhilfe, Grafikqualität
+  (Niedrig / Mittel / Hoch) und Akkusparmodus (30 Bilder pro Sekunde, weniger Effekte)
 * **Extras:** Wer durch eine Überraschungskiste fährt, bekommt per Glücksrad ein Extra, das mit dem
   Extra-Knopf ausgelöst wird (wer hinten liegt, bekommt eher die starken Extras):
   * **Rakete** – folgt der Strecke und sucht sich das nächste Auto vor dir, Explosion wirft es in die Luft
@@ -66,11 +103,15 @@ Bilddateien außer dem App-Icon und keine Bibliotheken.
   * **Blitz** – Blitze schlagen in alle Autos in der Nähe ein und machen sie einige Sekunden lang langsam
   * **Ölfleck** – bleibt hinter dir auf der Fahrbahn liegen, wer drüberfährt, dreht sich
   * **Turbo** – kurzer Schub nach vorn
+  * **Schutzschild** – eine Blase hält einige Sekunden Raketen, Bomben, Blitze, Öl und Störsender ab
+  * **Magnet** – zieht dich an das Auto vor dir heran (Windschatten-Sog)
+  * **Sprungfeder** – katapultiert dich in die Luft, über Hindernisse und Gegner hinweg
+  * **Störsender** – Funkstörung für alle Autos in der Nähe: Lenkung zuckt, Gas setzt aus
 
   Die Computergegner setzen die Extras ebenfalls ein. Explosionen hinterlassen Brandflecken.
 * Hindernisse zum Wegschubsen (Hütchen, Fässer, Bälle, Kürbisse …)
 * **Untergründe:** Schlamm bremst, Sand ebenso, Wasser spritzt, Eis/Glibber ist rutschig, tiefes Wasser heißt „Platsch!“
-* Bestzeiten (Runde und Rennen) und Siege werden pro Strecke gespeichert
+* Bestzeiten (Runde und Rennen) werden pro Strecke und Variante gespeichert, Siege pro Strecke
 * **Musik:** Jede Strecke hat ein eigenes, passendes Stück (eigene Kompositionen, live synthetisiert):
   Seerosenteich – gemütlicher Swing mit Marimba, Baustelle – Rock mit Powerchords und Amboss,
   Bauernhof – Bluegrass mit Banjo und Fiddle, Hinterhof – Surf-Pop, Minigolf – Bossa Nova,
@@ -109,9 +150,11 @@ und zeichnet über eine kleine `Gfx`-Schnittstelle. Unter `desktop/` gibt es daf
 
 ```sh
 ./build.sh play    # Spiel im Desktop-Fenster (Pfeiltasten, Enter, Esc; Maus = Finger)
-./build.sh test    # prüft alle Strecken (Kurvenradien, Abstände, Hindernisse) und lässt
-                   # 4 KI-Autos auf allen Strecken und Schwierigkeiten komplette Rennen fahren
-./build.sh shots   # Screenshots nach build/shots (Standard 2400x1080)
+./build.sh test    # prüft alle Strecken in allen vier Varianten und die Startstrecke des Editors
+                   # (Kurvenradien, Abstände, Hindernisse) und lässt 4 KI-Autos auf allen Strecken
+                   # und Schwierigkeiten komplette Rennen fahren
+./build.sh shots   # Screenshots nach build/shots (Standard 2400x1080): Menü, Rennen, alle Extras,
+                   # Wiederholung, Optionen, Garage, Erfolge, Editor, Regen, Abend, Geist, Meisterschaft
 ./build.sh icons   # App-Icons neu erzeugen
 ```
 
@@ -121,6 +164,9 @@ und zeichnet über eine kleine `Gfx`-Schnittstelle. Unter `desktop/` gibt es daf
 app/src/main/java/de/rccars/flitzer/
   MainActivity, GameView, AndroidGfx, AndroidImage, AndroidAudio   Android-Anbindung
   core/Game, MenuScreen, RaceScreen, Ui                            Bildschirme, Laden im Hintergrund
+  core/OptionsScreen, GarageScreen, ChallengesScreen               Optionen, Tuning, Erfolge
+  core/Editor, EditorScreen                                        Streckeneditor (Modell, Prüfung, Bildschirm)
+  core/Settings, Challenges, Ghost, Replay, Variants               Speicherstand, Erfolge, Geist, Wiederholung, Varianten
   core/Race, Car, CarSpec, AiDriver, Critter                       Rennen, Fahrphysik (120 Hz), Sprünge, KI, Tiere
   core/Track, TrackDef, TrackDefs, Path, Obstacle                  Strecken (Spline), Brücken, Tunnel, Abkürzungen
   core/Proj, G3, Noise                                             Schrägprojektion, 3D-Grundformen, Rauschen
@@ -128,7 +174,7 @@ app/src/main/java/de/rccars/flitzer/
   core/PropPainter, CarRenderer, CritterPainter, StructurePainter  Requisiten, 3D-Autos, Tiere, Brücken/Tunnel
   core/WallPainter, Ambient                                        Streckenbegrenzungen, Animationen (Wasser, Lampen, Wolken, Nebel)
   core/Scenery, TrackTiles, WorldRenderer                          Tiefensortierung, Bildkacheln, Bildaufbau
-  core/Items, ItemPainter                                          Extras (Rakete, Bombe, Blitz, Ölfleck, Turbo)
+  core/Items, ItemPainter                                          Extras (Rakete, Bombe, Blitz, Ölfleck, Turbo, Schild, Magnet, Feder, Störsender)
   core/Particles, SkidMarks, Synth, Sfx, Music                     Effekte, Reifenspuren, Sound-Synthese, Musik-Sequenzer
 desktop/src/de/rccars/flitzer/desktop/                             Desktop-Fenster, Tests, Screenshots, Icons
 ```

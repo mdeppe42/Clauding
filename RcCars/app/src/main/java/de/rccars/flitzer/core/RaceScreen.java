@@ -1,20 +1,39 @@
 package de.rccars.flitzer.core;
 
-/** In-race screen: touch controls, HUD, minimap, countdown, pause menu and results. */
+import java.util.ArrayList;
+
+/**
+ * In-race screen: touch controls (buttons, thumb stick or tilt; the item button on the left), HUD,
+ * minimap, countdown, pause menu, results with coins, championship points and challenges, and the replay.
+ */
 final class RaceScreen {
-    private static final int PAUSE = 1, RESUME = 2, RESTART = 3, MENU = 4, AGAIN = 5;
+    private static final int PAUSE = 1, RESUME = 2, RESTART = 3, MENU = 4, AGAIN = 5, REPLAY = 6, NEXT = 7, SKIP = 8;
 
     final Ui ui = new Ui();
     private final Game game;
     boolean paused, results;
     private float resultsT;
-    private boolean recordsChecked;
+    private boolean finishDone;
     private String recordText;
     private float[] mini;
     private int miniN;
     private float[][] miniBr;
     private float lastRender = -1;
     private boolean cLeft, cRight, cGas, cBrake, cItem, prevItem;
+
+    // thumb stick
+    private int stickId = -1;
+    private float stickOX, stickOY, stickX, stickY, stickSteer;
+
+    // results
+    private int coinsWon;
+    private final ArrayList<Integer> newChallenges = new ArrayList<Integer>();
+    private boolean cupAdvanced, cupFinished, cupFinalPage;
+    private int cupFinalRank;
+    private final int[] cupGain = new int[4];
+    private int lastLaps;
+    private int refLapMs = -1;
+    private boolean beatGhost;
 
     RaceScreen(Game game) {
         this.game = game;
@@ -24,11 +43,27 @@ final class RaceScreen {
         paused = false;
         results = false;
         resultsT = 0;
-        recordsChecked = false;
+        finishDone = false;
         recordText = null;
         mini = null;
         miniBr = null;
         lastRender = -1;
+        stickId = -1;
+        coinsWon = 0;
+        newChallenges.clear();
+        cupAdvanced = cupFinished = cupFinalPage = false;
+        lastLaps = 0;
+        beatGhost = false;
+        Race r = game.race;
+        refLapMs = r != null && r.ghost != null ? r.ghost.lapMs : game.settings.bestLap(game.curTrack, game.curVariant);
+    }
+
+    private boolean trial() {
+        return game.curMode == Settings.MODE_TRIAL;
+    }
+
+    private boolean cup() {
+        return game.curMode == Settings.MODE_CUP && !game.testDrive;
     }
 
     // ------------------------------------------------------------------ layout
@@ -40,33 +75,40 @@ final class RaceScreen {
     private static final float GAS_Y = 598, GAS_R = 92;
 
     private float brakeX() {
-        return game.settings.tilt ? 130 : game.vw - 302;
+        return game.settings.tilt() ? 130 : game.vw - 302;
     }
 
     private float brakeY() {
-        return game.settings.tilt ? 610 : 632;
+        return game.settings.tilt() ? 610 : 632;
     }
 
     private float brakeR() {
-        return game.settings.tilt ? 82 : 66;
+        return game.settings.tilt() ? 82 : 66;
     }
 
     private static final float LEFT_X = 104, RIGHT_X = 280, STEER_Y = 610, STEER_R = 80;
-
-    private float itemX() {
-        return game.vw - 150;
-    }
-
-    private static final float ITEM_Y = 400, ITEM_R = 64;
+    /** The item button sits on the left, above the steering. */
+    private static final float ITEM_X = 192, ITEM_Y = 418, ITEM_R = 62;
+    private static final float STICK_X = 190, STICK_Y = 596, STICK_R = 86;
 
     // ------------------------------------------------------------------ update
 
     void update(float dt) {
         Race r = game.race;
+        if (r.replaying) {
+            r.update(dt);
+            sound(r);
+            return;
+        }
         readControls(r);
         if (!paused) r.update(dt);
+        Car p = r.player;
+        if (p != null && p.laps > lastLaps && p.laps >= 1) {
+            lapFeedback(r, p);
+            lastLaps = p.laps;
+        }
         if (r.state == Race.PLAYER_DONE) {
-            if (!recordsChecked) checkRecords(r);
+            if (!finishDone) finish(r);
             if (!results && r.stateTime > 2.8f) {
                 results = true;
                 resultsT = 0;
@@ -76,22 +118,55 @@ final class RaceScreen {
         sound(r);
     }
 
+    /** Time trial: how the lap compares with the best one. */
+    private void lapFeedback(Race r, Car p) {
+        if (!trial() || p.lastLapMs <= 0) return;
+        int lap = p.lastLapMs;
+        if (refLapMs <= 0 || lap < refLapMs) {
+            if (refLapMs > 0) beatGhost = true;
+            r.showBanner(refLapMs > 0 ? "Bestzeit!  −" + secs(refLapMs - lap) : "Runde " + M.time(lap), 1.8f, 0xFF76FF03);
+            refLapMs = lap;
+        } else {
+            r.showBanner("+" + secs(lap - refLapMs), 1.6f, 0xFFFF8A80);
+        }
+    }
+
+    private static String secs(int ms) {
+        int cs = Math.round(ms / 10f);
+        return cs / 100 + "," + (cs % 100 < 10 ? "0" : "") + cs % 100 + " s";
+    }
+
     private void readControls(Race r) {
         cLeft = cRight = cGas = cBrake = cItem = false;
-        boolean tilt = game.settings.tilt;
+        int mode = game.settings.steer;
+        boolean tilt = mode == Settings.STEER_TILT;
+        boolean stick = mode == Settings.STEER_STICK;
+        if (stickId >= 0 && (!game.pDown[stickId] || paused || results)) stickId = -1;
+        boolean stickHeld = false;
         if (!paused && !results) {
             float vw = game.vw;
             for (int i = 0; i < Game.MAXP; i++) {
                 if (!game.pDown[i] || game.pButton[i] >= 0) continue;
                 float x = game.pX[i], y = game.pY[i];
-                if (M.len(x - itemX(), y - ITEM_Y) < ITEM_R + 14) {
+                if (i != stickId && r.items.enabled && M.len(x - ITEM_X, y - ITEM_Y) < ITEM_R + 14) {
                     cItem = true;
                     continue;
                 }
-                if (y < 230) continue;
-                if (x < vw * 0.42f) {
+                if (y < 230 && i != stickId) continue;
+                if (x < vw * 0.42f || i == stickId) {
                     if (tilt) cBrake = true;
-                    else if (x < (LEFT_X + RIGHT_X) / 2) cLeft = true;
+                    else if (stick) {
+                        if (stickId < 0) {
+                            stickId = i;
+                            stickOX = x;
+                            stickOY = y;
+                        }
+                        if (i == stickId) {
+                            stickX = x;
+                            stickY = y;
+                            stickHeld = true;
+                        }
+                    } else if (x < (LEFT_X + RIGHT_X) / 2) cLeft = true;
                     else cRight = true;
                 } else if (x > vw * 0.55f) {
                     float dg = M.len(x - gasX(), y - GAS_Y);
@@ -101,6 +176,18 @@ final class RaceScreen {
                 }
             }
         }
+        stickSteer = 0;
+        if (stickHeld) {
+            float dx = stickX - stickOX;
+            // the stick follows a thumb that slides too far
+            if (Math.abs(dx) > STICK_R) {
+                stickOX = stickX - Math.signum(dx) * STICK_R;
+                dx = stickX - stickOX;
+            }
+            float v = dx / (STICK_R * 0.8f);
+            float a = Math.abs(v);
+            stickSteer = a < 0.08f ? 0f : Math.signum(v) * Math.min(1f, (a - 0.08f) / 0.92f);
+        }
         if (game.kLeft) cLeft = true;
         if (game.kRight) cRight = true;
         if (game.kUp) cGas = true;
@@ -108,6 +195,7 @@ final class RaceScreen {
         if (cItem && !prevItem) r.fire = true;
         prevItem = cItem;
         float steer = (cRight ? 1f : 0f) - (cLeft ? 1f : 0f);
+        if (steer == 0 && stickHeld) steer = stickSteer;
         if (tilt && steer == 0) steer = game.tilt;
         r.inSteer = M.clamp(steer, -1f, 1f);
         r.inThrottle = cGas ? 1f : 0f;
@@ -118,7 +206,7 @@ final class RaceScreen {
         Synth s = game.synth;
         Car p = r.player;
         s.setDuck(paused ? 0.4f : 1f);
-        if (paused || p == null) {
+        if (paused || p == null || r.replaying) {
             s.setEngine(0, 0, false);
             s.setSkid(0);
             s.setSurface(Track.ROAD, 0);
@@ -131,7 +219,7 @@ final class RaceScreen {
         s.setEngine(ratio + (r.state == Race.COUNTDOWN ? thr * 0.35f : 0f), thr, p.respawn <= 0);
         boolean road = p.surface == Track.ROAD || p.surface == Track.OIL || p.surface == Track.ICE;
         s.setSkid(road && !p.air ? M.clamp((p.skid - 90f) / 260f, 0f, 0.8f) : 0f);
-        s.setSurface(p.surface, p.air || p.respawn > 0 ? 0f : ratio);
+        s.setSurface(p.puddle ? Track.WATER : p.surface, p.air || p.respawn > 0 ? 0f : ratio);
         // the two nearest opponents, with a little Doppler shift
         float d0 = Float.MAX_VALUE, d1 = Float.MAX_VALUE;
         Car n0 = null, n1 = null;
@@ -165,36 +253,114 @@ final class RaceScreen {
         s.setOther(slot, c.speed() / c.spec.maxSpeed, M.clamp(1f - d / 650f, 0f, 1f), pitch);
     }
 
-    private void checkRecords(Race r) {
-        recordsChecked = true;
+    // ------------------------------------------------------------------ the finish: records, coins, points, challenges
+
+    private void finish(Race r) {
+        finishDone = true;
         Settings st = game.settings;
         Car p = r.player;
+        int ti = game.curTrack, va = game.curVariant;
         StringBuilder sb = new StringBuilder();
+        boolean record = false;
         if (p.bestLapMs > 0) {
-            int old = st.bestLap(st.track);
+            int old = st.bestLap(ti, va);
             if (old < 0 || p.bestLapMs < old) {
-                st.setBestLap(st.track, p.bestLapMs);
+                st.setBestLap(ti, va, p.bestLapMs);
                 sb.append("Neuer Rundenrekord: ").append(M.time(p.bestLapMs)).append("!");
+                record = true;
             }
         }
-        if (p.finishMs > 0) {
-            int old = st.bestRace(st.track, r.laps);
+        if (p.finishMs > 0 && !trial()) {
+            int old = st.bestRace(ti, va, r.laps);
             if (old < 0 || p.finishMs < old) {
-                st.setBestRace(st.track, r.laps, p.finishMs);
+                st.setBestRace(ti, va, r.laps, p.finishMs);
                 if (sb.length() > 0) sb.append("   ");
                 sb.append("Bestzeit Rennen!");
+                record = true;
             }
         }
-        if (p.place == 1) st.addWin(st.track);
-        if (sb.length() > 0) {
-            recordText = sb.toString();
-            game.sfx(Sfx.RECORD, 1f);
+        // the ghost of the best time trial lap
+        if (trial() && r.sessionBest != null) {
+            Ghost saved = Ghost.decode(st.ghost(ti, va));
+            if (saved == null || r.sessionBest.lapMs < saved.lapMs) {
+                if (saved != null) beatGhost = true;
+                st.setGhost(ti, va, r.sessionBest.encode());
+            }
         }
+        if (p.place == 1 && !trial() && !game.isCustom(ti)) st.addWin(ti);
+        if (record) game.sfx(Sfx.RECORD, 1f);
+        if (sb.length() > 0) recordText = sb.toString();
+
+        // coins
+        int coins;
+        if (game.testDrive) coins = 0;
+        else if (trial()) coins = 4 * r.laps + (record ? 15 : 0);
+        else {
+            int[] base = {30, 20, 12, 6};
+            float[] diff = {0.8f, 1f, 1.3f};
+            coins = Math.round(base[M.clamp(p.place - 1, 0, 3)] * Math.max(0.67f, r.laps / 3f) * diff[game.curDifficulty]);
+        }
+        if (game.isCustom(ti)) coins /= 2;
+
+        // championship
+        if (cup()) cupResult(r, st);
+        if (cupFinished) coins += cupFinalRank == 1 ? 120 : (cupFinalRank == 2 ? 70 : (cupFinalRank == 3 ? 40 : 0));
+        st.addCoins(coins);
+        coinsWon = coins;
+
+        Challenges.Result cr = new Challenges.Result();
+        cr.mode = game.curMode;
+        cr.trackIdx = ti;
+        cr.variant = va;
+        cr.weather = game.curWeather;
+        cr.difficulty = game.curDifficulty;
+        cr.assist = st.assist;
+        cr.place = p.place;
+        cr.finished = p.finished;
+        cr.custom = game.isCustom(ti);
+        cr.beatGhost = beatGhost;
+        cr.cupWon = cupFinished && cupFinalRank == 1;
+        cr.race = r;
+        newChallenges.addAll(Challenges.check(st, cr));
+        if (coins > 0 || !newChallenges.isEmpty()) game.sfx(Sfx.COIN, 0.9f);
+        st.save();
+    }
+
+    private void cupResult(Race r, Settings st) {
+        java.util.Arrays.fill(cupGain, 0);
+        if (r.player.place > 3) return;
+        for (int i = 0; i < r.order.length; i++) {
+            Car c = r.order[i];
+            int slot = indexOf(r, c);
+            if (slot < 0 || slot >= 4) continue;
+            cupGain[slot] = Game.CUP_POINTS[Math.min(i, Game.CUP_POINTS.length - 1)];
+            st.cupPoints[slot] += cupGain[slot];
+        }
+        cupAdvanced = true;
+        st.cupRace++;
+        if (st.cupRace >= TrackDefs.count()) {
+            cupFinished = true;
+            int me = st.cupPoints[3];
+            int rank = 1;
+            for (int i = 0; i < 3; i++) if (st.cupPoints[i] > me) rank++;
+            cupFinalRank = rank;
+            String key = "cup_best_" + st.cupDifficulty;
+            int best = st.stat(key);
+            if (best == 0 || rank < best) st.setStat(key, rank);
+            st.cupRace = -1;
+        }
+        st.saveCup();
+    }
+
+    private static int indexOf(Race r, Car c) {
+        for (int i = 0; i < r.cars.length; i++) if (r.cars[i] == c) return i;
+        return -1;
     }
 
     // ------------------------------------------------------------------ input
 
     void click(int id) {
+        Race r = game.race;
         switch (id) {
             case PAUSE:
                 if (!results) paused = true;
@@ -204,10 +370,23 @@ final class RaceScreen {
                 break;
             case RESTART:
             case AGAIN:
+                if (r != null) r.stopReplay();
                 game.restartRace();
                 break;
             case MENU:
+                if (r != null) r.stopReplay();
                 game.toMenu();
+                break;
+            case REPLAY:
+                if (r != null) r.startReplay();
+                break;
+            case SKIP:
+                if (r != null) r.stopReplay();
+                break;
+            case NEXT:
+                if (cupFinished && !cupFinalPage) cupFinalPage = true;
+                else if (cupFinished) game.toMenu();
+                else game.nextCupRace();
                 break;
             default:
                 return;
@@ -216,18 +395,25 @@ final class RaceScreen {
     }
 
     void key(int code) {
+        Race r = game.race;
+        if (r != null && r.replaying) {
+            if (code == Game.KEY_PAUSE || code == Game.KEY_BACK || code == Game.KEY_ENTER) r.stopReplay();
+            return;
+        }
         if (code == Game.KEY_PAUSE || code == Game.KEY_BACK) back();
         else if (code == Game.KEY_ENTER) {
-            if (results) click(AGAIN);
+            if (results) click(cup() && cupAdvanced ? NEXT : AGAIN);
             else if (paused) click(RESUME);
-            else if (game.race != null) game.race.fire = true;
-        } else if (code == Game.KEY_FIRE && !paused && !results && game.race != null) {
-            game.race.fire = true;
+            else if (r != null) r.fire = true;
+        } else if (code == Game.KEY_FIRE && !paused && !results && r != null) {
+            r.fire = true;
         }
     }
 
     void back() {
-        if (results) game.toMenu();
+        Race r = game.race;
+        if (r != null && r.replaying) r.stopReplay();
+        else if (results) game.toMenu();
         else paused = !paused;
     }
 
@@ -245,6 +431,10 @@ final class RaceScreen {
         lastRender = game.time;
         synchronized (TrackTiles.LOCK) {
             game.world.draw(g, vw, Game.VH, paused ? 0 : dt);
+        }
+        if (r.replaying) {
+            replayOverlay(g, r, vw, cx);
+            return;
         }
 
         if (!results) {
@@ -272,32 +462,49 @@ final class RaceScreen {
             }
         }
         if (paused) pauseOverlay(g, vw, cx);
-        if (results) resultsOverlay(g, r, vw, cx);
+        if (results) {
+            if (cupFinalPage) cupFinalOverlay(g, vw, cx);
+            else resultsOverlay(g, r, vw, cx);
+        }
     }
 
     private void hud(Gfx g, Race r, float vw) {
         Car p = r.player;
-        // place & lap
+        boolean tt = trial();
         g.setColor(0x8C000000);
-        g.fillRoundRect(14, 14, 280, 116, 18);
-        Ui.plainText(g, "PLATZ", 30, 40, 16, Gfx.ALIGN_LEFT, 0xFFB0BEC5, true);
-        Ui.text(g, String.valueOf(p.place), 28, 100, 58, Gfx.ALIGN_LEFT, p.place == 1 ? 0xFFFFD740 : 0xFFFFFFFF);
-        Ui.plainText(g, "/" + r.cars.length, 72, 100, 26, Gfx.ALIGN_LEFT, 0xFFCFD8DC, true);
         int lap = Math.min(r.laps, Math.max(1, p.laps + 1));
-        Ui.plainText(g, "RUNDE", 150, 40, 16, Gfx.ALIGN_LEFT, 0xFFB0BEC5, true);
-        Ui.text(g, lap + "/" + r.laps, 148, 96, 42, Gfx.ALIGN_LEFT, 0xFFFFFFFF);
+        if (!tt) {
+            // place & lap
+            g.fillRoundRect(14, 14, 280, 116, 18);
+            Ui.plainText(g, "PLATZ", 30, 40, 16, Gfx.ALIGN_LEFT, 0xFFB0BEC5, true);
+            Ui.text(g, String.valueOf(p.place), 28, 100, 58, Gfx.ALIGN_LEFT, p.place == 1 ? 0xFFFFD740 : 0xFFFFFFFF);
+            Ui.plainText(g, "/" + r.cars.length, 72, 100, 26, Gfx.ALIGN_LEFT, 0xFFCFD8DC, true);
+            Ui.plainText(g, "RUNDE", 150, 40, 16, Gfx.ALIGN_LEFT, 0xFFB0BEC5, true);
+            Ui.text(g, lap + "/" + r.laps, 148, 96, 42, Gfx.ALIGN_LEFT, 0xFFFFFFFF);
 
-        // standings
-        float sy = 128;
-        g.setColor(0x6E000000);
-        g.fillRoundRect(14, sy, 230, sy + r.cars.length * 27 + 10, 14);
-        for (int i = 0; i < r.order.length; i++) {
-            Car c = r.order[i];
-            float y = sy + 26 + i * 27;
-            g.setColor(c.color);
-            g.fillCircle(34, y - 6, 8);
-            int col = c == p ? 0xFFFFD740 : 0xFFFFFFFF;
-            Ui.plainText(g, (i + 1) + "  " + c.name, 50, y, 18, Gfx.ALIGN_LEFT, col, c == p);
+            // standings
+            float sy = 128;
+            g.setColor(0x6E000000);
+            g.fillRoundRect(14, sy, 230, sy + r.cars.length * 27 + 10, 14);
+            for (int i = 0; i < r.order.length; i++) {
+                Car c = r.order[i];
+                float y = sy + 26 + i * 27;
+                g.setColor(c.color);
+                g.fillCircle(34, y - 6, 8);
+                int col = c == p ? 0xFFFFD740 : 0xFFFFFFFF;
+                Ui.plainText(g, (i + 1) + "  " + c.name, 50, y, 18, Gfx.ALIGN_LEFT, col, c == p);
+            }
+        } else {
+            g.fillRoundRect(14, 14, 250, 116, 18);
+            Ui.plainText(g, "ZEITFAHREN", 30, 40, 16, Gfx.ALIGN_LEFT, 0xFFB0BEC5, true);
+            Ui.text(g, "Runde " + lap + "/" + r.laps, 28, 92, 38, Gfx.ALIGN_LEFT, 0xFFFFFFFF);
+            float sy = 128;
+            g.setColor(0x6E000000);
+            g.fillRoundRect(14, sy, 250, sy + 70, 14);
+            Ui.plainText(g, "Geist: " + (r.ghost != null ? M.time(r.ghost.lapMs) : "noch keiner"), 30, sy + 28, 18,
+                    Gfx.ALIGN_LEFT, 0xFFB3E5FC, true);
+            Ui.plainText(g, "Letzte: " + (p.lastLapMs > 0 ? M.time(p.lastLapMs) : "--"), 30, sy + 54, 18, Gfx.ALIGN_LEFT,
+                    0xFFFFFFFF, false);
         }
 
         // time
@@ -308,10 +515,15 @@ final class RaceScreen {
         Ui.text(g, M.time(ms), cx, 56, 36, Gfx.ALIGN_CENTER, 0xFFFFFFFF);
         String sub = p.bestLapMs > 0 ? "Beste Runde " + M.time(p.bestLapMs) : "Runde " + M.time(Math.max(0, ms - p.lapStartMs));
         Ui.plainText(g, sub, cx, 82, 17, Gfx.ALIGN_CENTER, 0xFFB0BEC5, true);
+        if (cup()) {
+            Ui.plainText(g, "Meisterschaft · Rennen " + (game.curTrack + 1) + "/6", cx, 116, 17, Gfx.ALIGN_CENTER, 0xFFFFE082, true);
+        }
 
-        // speed
+        // speed and active effects
         int kmh = Math.round(p.speed() * 0.1f);
         Ui.text(g, kmh + " km/h", cx, 700, 26, Gfx.ALIGN_CENTER, p.turbo > 0 ? 0xFFFFEB3B : 0xFFFFFFFF);
+        String eff = p.shield > 0 ? "Schild" : (p.magnetPull > 0 ? "Magnet" : (p.jammed > 0 ? "Funkstörung" : null));
+        if (eff != null) Ui.plainText(g, eff, cx, 664, 18, Gfx.ALIGN_CENTER, 0xFFB2EBF2, true);
 
         minimap(g, r, vw);
     }
@@ -356,6 +568,10 @@ final class RaceScreen {
         g.strokePoly(mini, miniN, true);
         g.setColor(0xFF111111);
         g.fillCircle(t.px[0], t.py[0], 50);
+        if (r.ghostVisible) {
+            g.setColor(0xAAB3E5FC);
+            g.fillCircle(r.ghostNow.x, r.ghostNow.y, 70);
+        }
         for (int i = r.cars.length - 1; i >= 0; i--) {
             Car c = r.cars[i];
             if (c == r.player) continue;
@@ -373,20 +589,50 @@ final class RaceScreen {
     }
 
     private void drawControls(Gfx g) {
-        boolean tilt = game.settings.tilt;
-        if (!tilt) {
+        int mode = game.settings.steer;
+        if (mode == Settings.STEER_KEYS) {
             roundButton(g, LEFT_X, STEER_Y, STEER_R, cLeft, 0);
             roundButton(g, RIGHT_X, STEER_Y, STEER_R, cRight, 1);
+        } else if (mode == Settings.STEER_STICK) {
+            stickControl(g);
         }
         roundButton(g, brakeX(), brakeY(), brakeR(), cBrake, 2);
         roundButton(g, gasX(), GAS_Y, GAS_R, cGas, 3);
-        itemButton(g);
+        if (game.race.items.enabled) itemButton(g);
+    }
+
+    private void stickControl(Gfx g) {
+        boolean held = stickId >= 0;
+        float bx = held ? stickOX : STICK_X, by = held ? stickOY : STICK_Y;
+        g.setColor(held ? 0x40FFFFFF : 0x26FFFFFF);
+        g.fillCircle(bx, by, STICK_R);
+        g.setColor(held ? 0x99FFFFFF : 0x55FFFFFF);
+        g.setStrokeWidth(4);
+        g.strokeCircle(bx, by, STICK_R - 2);
+        // left / right marks
+        g.setColor(0x66FFFFFF);
+        for (int s = -1; s <= 1; s += 2) {
+            P[0] = bx + s * (STICK_R - 14);
+            P[1] = by;
+            P[2] = bx + s * (STICK_R - 30);
+            P[3] = by - 12;
+            P[4] = bx + s * (STICK_R - 30);
+            P[5] = by + 12;
+            g.fillPoly(P, 3);
+        }
+        float kx = held ? M.clamp(stickX, bx - STICK_R, bx + STICK_R) : bx;
+        float ky = held ? by + M.clamp(stickY - by, -STICK_R * 0.4f, STICK_R * 0.4f) : by;
+        g.radialGradient(kx - 10, ky - 12, 50, held ? 0xEEFFFFFF : 0xAAFFFFFF, held ? 0xAAB0BEC5 : 0x66B0BEC5);
+        g.fillCircle(kx, ky, 40);
+        g.setColor(0x55000000);
+        g.setStrokeWidth(2);
+        g.strokeCircle(kx, ky, 40);
     }
 
     private void itemButton(Gfx g) {
         Car p = game.race.player;
         if (p == null) return;
-        float x = itemX(), y = ITEM_Y, rad = ITEM_R;
+        float x = ITEM_X, y = ITEM_Y, rad = ITEM_R;
         boolean ready = p.item != Items.NONE && p.itemSpin <= 0;
         boolean spinning = p.itemSpin > 0;
         float pulse = ready ? 0.5f + 0.5f * M.sin(game.time * 7f) : 0f;
@@ -410,7 +656,7 @@ final class RaceScreen {
         ItemPainter.icon(g, type, x, y, rad * 0.5f);
         g.restore();
         if (ready) {
-            Ui.plainText(g, Items.NAMES[p.item], x, y + rad + 26, 20, Gfx.ALIGN_CENTER, 0xFFFFFFFF, true);
+            Ui.plainText(g, Items.NAMES[p.item], x, y - rad - 14, 20, Gfx.ALIGN_CENTER, 0xFFFFFFFF, true);
         }
     }
 
@@ -484,7 +730,24 @@ final class RaceScreen {
         Ui.text(g, "PAUSE", cx, 230, 56, Gfx.ALIGN_CENTER, 0xFFFFFFFF);
         Ui.pill(g, ui, RESUME, cx - 160, 280, cx + 160, 346, "Weiter", 0xFF43A047, 0xFFFFFFFF, 30);
         Ui.pill(g, ui, RESTART, cx - 160, 368, cx + 160, 434, "Neustart", 0xFFFB8C00, 0xFFFFFFFF, 30);
-        Ui.pill(g, ui, MENU, cx - 160, 456, cx + 160, 522, "Hauptmenü", 0xFF1E88E5, 0xFFFFFFFF, 30);
+        Ui.pill(g, ui, MENU, cx - 160, 456, cx + 160, 522, game.testDrive ? "Zum Editor" : "Hauptmenü", 0xFF1E88E5,
+                0xFFFFFFFF, 30);
+    }
+
+    private void replayOverlay(Gfx g, Race r, float vw, float cx) {
+        g.setColor(0x66000000);
+        g.fillRect(0, 0, vw, 70);
+        g.fillRect(0, Game.VH - 64, vw, Game.VH);
+        boolean blink = ((int) (game.time * 2)) % 2 == 0;
+        g.setColor(blink ? 0xFFFF1744 : 0x55FF1744);
+        g.fillCircle(cx - 150, 36, 10);
+        Ui.text(g, "WIEDERHOLUNG", cx + 14, 48, 34, Gfx.ALIGN_CENTER, 0xFFFFFFFF);
+        float w = vw - 420;
+        g.setColor(0x44FFFFFF);
+        g.fillRoundRect(40, Game.VH - 38, 40 + w, Game.VH - 26, 6);
+        g.setColor(0xFFFFC107);
+        g.fillRoundRect(40, Game.VH - 38, 40 + Math.max(12, w * r.replay.progress()), Game.VH - 26, 6);
+        Ui.pill(g, ui, SKIP, vw - 330, Game.VH - 58, vw - 30, Game.VH - 8, "Beenden", 0xFF1E88E5, 0xFFFFFFFF, 24);
     }
 
     private void resultsOverlay(Gfx g, Race r, float vw, float cx) {
@@ -494,44 +757,153 @@ final class RaceScreen {
         float slide = (1f - a) * 60f;
         g.save();
         g.translate(0, slide);
-        Ui.panel(g, cx - 400, 60, cx + 400, 660, 0xF5263238);
+        Ui.panel(g, cx - 420, 40, cx + 420, 680, 0xF5263238);
         Car p = r.player;
-        String title = p.place == 1 ? "SIEG!" : "Platz " + p.place;
-        Ui.text(g, title, cx, 132, 54, Gfx.ALIGN_CENTER, p.place == 1 ? 0xFFFFD740 : 0xFFFFFFFF);
-        Ui.plainText(g, r.track.def.name + "  ·  " + r.laps + " Runden  ·  " + Settings.DIFFICULTY[game.settings.difficulty],
-                cx, 168, 20, Gfx.ALIGN_CENTER, 0xFFB0BEC5, true);
+        boolean tt = trial();
+        String title = tt ? "Zeitfahren" : (p.place == 1 ? "SIEG!" : "Platz " + p.place);
+        Ui.text(g, title, cx, 108, 52, Gfx.ALIGN_CENTER, p.place == 1 && !tt ? 0xFFFFD740 : 0xFFFFFFFF);
+        StringBuilder sub = new StringBuilder(r.track.def.name);
+        if (game.curVariant != 0) sub.append("  ·  ").append(Settings.VARIANTS[game.curVariant]);
+        sub.append("  ·  ").append(r.laps).append(" Runden");
+        if (!tt) sub.append("  ·  ").append(Settings.DIFFICULTY[game.curDifficulty]);
+        if (game.curWeather != Settings.SUN) sub.append("  ·  ").append(Settings.WEATHER[game.curWeather]);
+        if (cup()) sub.insert(0, "Meisterschaft, Rennen " + (game.curTrack + 1) + "/6  ·  ");
+        Ui.plainText(g, sub.toString(), cx, 144, 19, Gfx.ALIGN_CENTER, 0xFFB0BEC5, true);
 
-        float c1 = cx - 350, c2 = cx - 290, c3 = cx + 120, c4 = cx + 340;
-        float hy = 214;
-        Ui.plainText(g, "Platz", c1, hy, 17, Gfx.ALIGN_LEFT, 0xFF90A4AE, true);
-        Ui.plainText(g, "Fahrer", c2 + 30, hy, 17, Gfx.ALIGN_LEFT, 0xFF90A4AE, true);
-        Ui.plainText(g, "Zeit", c3, hy, 17, Gfx.ALIGN_RIGHT, 0xFF90A4AE, true);
-        Ui.plainText(g, "Beste Runde", c4, hy, 17, Gfx.ALIGN_RIGHT, 0xFF90A4AE, true);
-        for (int i = 0; i < r.order.length; i++) {
-            Car c = r.order[i];
-            float y = 262 + i * 54;
-            if (c == p) {
-                g.setColor(0x33FFD740);
-                g.fillRoundRect(c1 - 16, y - 36, c4 + 16, y + 14, 12);
+        float c1 = cx - 370, c2 = cx - 310, c3 = cx + 90, c4 = cx + 250, c5 = cx + 380;
+        float hy = 186;
+        if (!tt) {
+            Ui.plainText(g, "Platz", c1, hy, 17, Gfx.ALIGN_LEFT, 0xFF90A4AE, true);
+            Ui.plainText(g, "Fahrer", c2 + 30, hy, 17, Gfx.ALIGN_LEFT, 0xFF90A4AE, true);
+            Ui.plainText(g, "Zeit", c3, hy, 17, Gfx.ALIGN_RIGHT, 0xFF90A4AE, true);
+            Ui.plainText(g, "Beste Runde", c4, hy, 17, Gfx.ALIGN_RIGHT, 0xFF90A4AE, true);
+            if (cup()) Ui.plainText(g, "Punkte", c5, hy, 17, Gfx.ALIGN_RIGHT, 0xFF90A4AE, true);
+            for (int i = 0; i < r.order.length; i++) {
+                Car c = r.order[i];
+                float y = 230 + i * 48;
+                if (c == p) {
+                    g.setColor(0x33FFD740);
+                    g.fillRoundRect(c1 - 16, y - 33, cx + 396, y + 13, 12);
+                }
+                int col = c == p ? 0xFFFFD740 : 0xFFFFFFFF;
+                Ui.plainText(g, (i + 1) + ".", c1, y, 28, Gfx.ALIGN_LEFT, col, true);
+                g.setColor(c.color);
+                g.fillCircle(c2 + 10, y - 9, 10);
+                Ui.plainText(g, c.name + "  (" + c.spec.name + ")", c2 + 30, y, 22, Gfx.ALIGN_LEFT, col, c == p);
+                String time = c.finished ? M.time(c.finishMs) : "fährt noch ...";
+                Ui.plainText(g, time, c3, y, 22, Gfx.ALIGN_RIGHT, col, false);
+                Ui.plainText(g, c.bestLapMs > 0 ? M.time(c.bestLapMs) : "--", c4, y, 22, Gfx.ALIGN_RIGHT, col, false);
+                if (cup()) {
+                    int slot = indexOf(r, c);
+                    int pts = slot >= 0 && slot < 4 ? game.settings.cupPoints[slot] : 0;
+                    int gain = slot >= 0 && slot < 4 ? cupGain[slot] : 0;
+                    Ui.plainText(g, pts + (gain > 0 ? " (+" + gain + ")" : ""), c5, y, 22, Gfx.ALIGN_RIGHT, col, c == p);
+                }
             }
-            int col = c == p ? 0xFFFFD740 : 0xFFFFFFFF;
-            Ui.plainText(g, (i + 1) + ".", c1, y, 30, Gfx.ALIGN_LEFT, col, true);
-            g.setColor(c.color);
-            g.fillCircle(c2 + 10, y - 10, 11);
-            Ui.plainText(g, c.name + "  (" + c.spec.name + ")", c2 + 30, y, 24, Gfx.ALIGN_LEFT, col, c == p);
-            String time = c.finished ? M.time(c.finishMs) : "fährt noch ...";
-            Ui.plainText(g, time, c3, y, 24, Gfx.ALIGN_RIGHT, col, false);
-            Ui.plainText(g, c.bestLapMs > 0 ? M.time(c.bestLapMs) : "--", c4, y, 24, Gfx.ALIGN_RIGHT, col, false);
+        } else {
+            Ui.plainText(g, "Rundenzeiten", cx, hy, 18, Gfx.ALIGN_CENTER, 0xFF90A4AE, true);
+            Ui.text(g, "Beste Runde  " + (p.bestLapMs > 0 ? M.time(p.bestLapMs) : "--"), cx, 240, 34, Gfx.ALIGN_CENTER,
+                    0xFFFFD740);
+            Ui.plainText(g, "Gesamt  " + M.time(p.finishMs), cx, 284, 22, Gfx.ALIGN_CENTER, 0xFFFFFFFF, false);
+            int saved = game.settings.bestLap(game.curTrack, game.curVariant);
+            Ui.plainText(g, "Rekord auf dieser Strecke: " + (saved > 0 ? M.time(saved) : "--"), cx, 320, 20,
+                    Gfx.ALIGN_CENTER, 0xFFB0BEC5, false);
+            Ui.plainText(g, "Der Geist fährt ab jetzt deine beste Runde nach.", cx, 352, 18, Gfx.ALIGN_CENTER, 0xFFB3E5FC,
+                    false);
         }
+
+        // records, coins, challenges, championship info
+        float iy = 438;
         if (recordText != null) {
             float pulse = 1f + 0.04f * M.sin(game.time * 6f);
-            Ui.text(g, recordText, cx, 506, 26 * pulse, Gfx.ALIGN_CENTER, 0xFFFFD740);
-        } else {
-            int best = game.settings.bestLap(game.settings.track);
-            Ui.plainText(g, "Rundenrekord: " + (best > 0 ? M.time(best) : "--"), cx, 506, 21, Gfx.ALIGN_CENTER, 0xFFB0BEC5, true);
+            Ui.text(g, recordText, cx, iy, 24 * pulse, Gfx.ALIGN_CENTER, 0xFFFFD740);
+        } else if (!tt) {
+            int best = game.settings.bestLap(game.curTrack, game.curVariant);
+            Ui.plainText(g, "Rundenrekord: " + (best > 0 ? M.time(best) : "--"), cx, iy, 20, Gfx.ALIGN_CENTER, 0xFFB0BEC5, true);
         }
-        Ui.pill(g, ui, AGAIN, cx - 270, 560, cx - 20, 628, "Nochmal", 0xFF43A047, 0xFFFFFFFF, 30);
-        Ui.pill(g, ui, MENU, cx + 20, 560, cx + 270, 628, "Hauptmenü", 0xFF1E88E5, 0xFFFFFFFF, 30);
+        float cyCoins = iy + 40;
+        Ui.coin(g, cx - 90, cyCoins - 8, 13);
+        Ui.plainText(g, "+" + coinsWon + " Münzen", cx - 68, cyCoins, 22, Gfx.ALIGN_LEFT, 0xFFFFE082, true);
+        float ny = cyCoins + 34;
+        for (int i = 0; i < newChallenges.size() && i < 2; i++) {
+            int id = newChallenges.get(i);
+            Ui.plainText(g, "Erfolg: " + Challenges.TITLE[id] + "  +" + Challenges.REWARD[id], cx, ny, 20, Gfx.ALIGN_CENTER,
+                    0xFF80E27E, true);
+            ny += 26;
+        }
+        if (cup() && !cupAdvanced && p.place > 3) {
+            Ui.plainText(g, "Für das nächste Rennen musst du unter die ersten drei.", cx, ny, 19, Gfx.ALIGN_CENTER,
+                    0xFFFF8A80, true);
+        }
+
+        float by = 590, bh = 66;
+        boolean next = cup() && cupAdvanced;
+        if (next) {
+            Ui.pill(g, ui, NEXT, cx - 390, by, cx - 140, by + bh, cupFinished ? "Endstand" : "Weiter", 0xFF43A047, 0xFFFFFFFF, 28);
+        } else {
+            Ui.pill(g, ui, AGAIN, cx - 390, by, cx - 140, by + bh, "Nochmal", 0xFF43A047, 0xFFFFFFFF, 28);
+        }
+        Ui.pill(g, ui, REPLAY, cx - 125, by, cx + 125, by + bh, "Wiederholung", 0xFF8E24AA, 0xFFFFFFFF, 26);
+        Ui.pill(g, ui, MENU, cx + 140, by, cx + 390, by + bh, game.testDrive ? "Zum Editor" : "Hauptmenü", 0xFF1E88E5,
+                0xFFFFFFFF, 28);
         g.restore();
+    }
+
+    private void cupFinalOverlay(Gfx g, float vw, float cx) {
+        g.setColor(0xCC000000);
+        g.fillRect(0, 0, vw, Game.VH);
+        Ui.panel(g, cx - 380, 50, cx + 380, 670, 0xF5263238);
+        Ui.text(g, "Meisterschaft beendet", cx, 118, 46, Gfx.ALIGN_CENTER, 0xFFFFFFFF);
+        int rank = cupFinalRank;
+        int col = rank == 1 ? 0xFFFFD740 : (rank == 2 ? 0xFFCFD8DC : (rank == 3 ? 0xFFD7A27A : 0xFF90A4AE));
+        trophy(g, cx, 230, col);
+        Ui.text(g, rank + ". Platz" + (rank <= 3 ? "!" : ""), cx, 350, 40, Gfx.ALIGN_CENTER, col);
+        String[] names = Race.rosterNames(game.settings.cupSeed);
+        Integer[] idx = {0, 1, 2, 3};
+        final int[] pts = game.settings.cupPoints;
+        java.util.Arrays.sort(idx, new java.util.Comparator<Integer>() {
+            @Override
+            public int compare(Integer a, Integer b) {
+                return pts[b] - pts[a];
+            }
+        });
+        for (int i = 0; i < 4; i++) {
+            int s = idx[i];
+            float y = 404 + i * 38;
+            boolean me = s == 3;
+            Ui.plainText(g, (i + 1) + ".  " + (me ? "Du" : names[s]), cx - 200, y, 24, Gfx.ALIGN_LEFT,
+                    me ? 0xFFFFD740 : 0xFFFFFFFF, me);
+            Ui.plainText(g, pts[s] + " Punkte", cx + 200, y, 24, Gfx.ALIGN_RIGHT, me ? 0xFFFFD740 : 0xFFFFFFFF, me);
+        }
+        Ui.coin(g, cx - 100, 572, 13);
+        Ui.plainText(g, "+" + coinsWon + " Münzen", cx - 78, 580, 22, Gfx.ALIGN_LEFT, 0xFFFFE082, true);
+        Ui.pill(g, ui, NEXT, cx - 150, 600, cx + 150, 656, "Hauptmenü", 0xFF1E88E5, 0xFFFFFFFF, 28);
+    }
+
+    /** A cup with handles on a plinth. */
+    static void trophy(Gfx g, float x, float y, int col) {
+        int dark = M.mix(col, 0xFF000000, 0.35f);
+        g.setColor(0xFF5D4037);
+        g.fillRoundRect(x - 46, y + 56, x + 46, y + 80, 6);
+        g.setColor(dark);
+        g.fillRect(x - 10, y + 22, x + 10, y + 58);
+        g.fillRoundRect(x - 30, y + 46, x + 30, y + 60, 5);
+        g.setStrokeWidth(9);
+        g.setColor(dark);
+        g.strokeCircle(x - 46, y - 18, 18);
+        g.strokeCircle(x + 46, y - 18, 18);
+        g.linearGradient(x - 50, y - 60, M.mix(col, 0xFFFFFFFF, 0.4f), x + 50, y + 20, dark);
+        P[0] = x - 52;
+        P[1] = y - 52;
+        P[2] = x + 52;
+        P[3] = y - 52;
+        P[4] = x + 30;
+        P[5] = y + 18;
+        P[6] = x - 30;
+        P[7] = y + 18;
+        g.fillPoly(P, 4);
+        g.fillOval(x, y + 18, 30, 10);
+        g.setColor(0x66FFFFFF);
+        g.fillOval(x - 24, y - 30, 7, 18);
     }
 }

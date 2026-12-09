@@ -5,18 +5,28 @@ import java.util.Random;
 /**
  * Power-ups. Gift boxes on the road give one item that is fired with a button: turbo, a homing missile
  * that follows the road to the car in front, a bomb dropped behind, a lightning strike that slows the
- * cars nearby, and an oil slick. Also the explosions, scorch marks and lightning bolts they leave.
+ * cars nearby, an oil slick, a shield against attacks, a magnet that pulls towards the car ahead,
+ * a spring that makes the car jump and a jammer that scrambles the radio of the cars nearby.
+ * Also the explosions, scorch marks and lightning bolts they leave.
  */
 public final class Items {
     public static final int NONE = 0, TURBO = 1, MISSILE = 2, BOMB = 3, LIGHTNING = 4, OIL = 5;
-    public static final int KINDS = 6;
-    public static final String[] NAMES = {"", "Turbo", "Rakete", "Bombe", "Blitz", "Ölfleck"};
+    public static final int SHIELD = 6, MAGNET = 7, SPRING = 8, JAMMER = 9;
+    public static final int KINDS = 10;
+    public static final String[] NAMES = {"", "Turbo", "Rakete", "Bombe", "Blitz", "Ölfleck", "Schild", "Magnet",
+            "Sprungfeder", "Störsender"};
 
     /** Seconds the item roulette in the HUD spins after a box was taken. */
     public static final float ROULETTE = 0.9f;
     static final float BOX_RESPAWN = 4f;
     static final float BLAST_R = 105f;
     static final float LIGHTNING_R = 460f;
+    static final float JAMMER_R = 620f;
+    static final float MAGNET_RANGE = 720f;
+    /** False in time trials: no boxes on the road. */
+    final boolean enabled;
+    /** The player's missiles and bombs that hit another car (for the challenges). */
+    public int playerHits;
 
     private final Race race;
     private final Track track;
@@ -64,19 +74,20 @@ public final class Items {
     public final int[] used = new int[KINDS];
 
     private static final int[][] WEIGHTS = {
-            // turbo, missile, bomb, lightning, oil  for places 1..4
-            {26, 10, 30, 4, 30},
-            {26, 26, 20, 10, 18},
-            {26, 32, 12, 20, 10},
-            {32, 32, 4, 28, 4},
+            // turbo, missile, bomb, lightning, oil, shield, magnet, spring, jammer  for places 1..4
+            {18, 8, 22, 3, 22, 15, 1, 9, 2},
+            {18, 20, 14, 8, 12, 10, 8, 6, 4},
+            {18, 24, 8, 14, 6, 6, 12, 5, 7},
+            {22, 24, 3, 18, 3, 4, 14, 4, 8},
     };
 
-    Items(Race race, long seed) {
+    Items(Race race, long seed, boolean enabled) {
         this.race = race;
         this.track = race.track;
+        this.enabled = enabled;
         rnd = new Random(seed ^ 0x5DEECE66DL);
         // a row of three boxes across the road at every pickup spot
-        int n = track.pickupX.length;
+        int n = enabled ? track.pickupX.length : 0;
         boxX = new float[n * 3];
         boxY = new float[n * 3];
         boxT = new float[n * 3];
@@ -107,6 +118,8 @@ public final class Items {
         for (int i = 0; i < MAXE; i++) if (eT[i] > 0) eT[i] -= dt;
         for (int i = 0; i < MAXL; i++) if (lT[i] > 0) lT[i] -= dt;
         if (flash > 0) flash = Math.max(0, flash - dt * 3.5f);
+        if (jamT > 0) jamT -= dt;
+        magnets();
 
         Car[] cars = race.cars;
         for (int k = 0; k < cars.length; k++) {
@@ -129,8 +142,37 @@ public final class Items {
         }
     }
 
+    /** Magnets pull their cars towards the next car ahead while it is in range. */
+    private void magnets() {
+        Car[] cars = race.cars;
+        for (int k = 0; k < cars.length; k++) {
+            Car c = cars[k];
+            c.magnetPull = 0;
+            if (c.magnet <= 0 || c.respawn > 0 || c.finished) {
+                c.magnetTarget = null;
+                continue;
+            }
+            Car t = null;
+            for (int i = c.place - 2; i >= 0; i--) {
+                Car o = race.order[i];
+                if (o.respawn <= 0 && !o.finished) {
+                    t = o;
+                    break;
+                }
+            }
+            if (t != null && M.len(t.x - c.x, t.y - c.y) < MAGNET_RANGE && t.level == c.level) {
+                float fwd = (t.x - c.x) * M.cos(c.a) + (t.y - c.y) * M.sin(c.a);
+                c.magnetPull = fwd > 0 ? 1f : 0.4f;
+                c.magnetTarget = t;
+            } else {
+                c.magnetTarget = null;
+            }
+        }
+    }
+
     /** Effect of oil slicks on car c (called from the physics step). Returns true if it is on oil. */
     boolean onOil(Car c) {
+        if (c.shield > 0) return false;
         for (int i = 0; i < MAXO; i++) {
             if (oLife[i] <= 0 || oLevel[i] != c.level) continue;
             if (oOwner[i] == c && oAge[i] < 1.5f) continue;
@@ -200,7 +242,7 @@ public final class Items {
         used[it]++;
         switch (it) {
             case TURBO:
-                c.turbo = 2.1f;
+                c.turbo = c.spec.turboTime();
                 race.event(Sfx.TURBO, race.volumeFor(c, 1f));
                 if (c == race.player) race.showBanner("TURBO!", 0.9f, 0xFFFFEB3B);
                 break;
@@ -216,10 +258,86 @@ public final class Items {
             case OIL:
                 dropOil(c);
                 break;
+            case SHIELD:
+                c.shield = 7f;
+                race.event(Sfx.SHIELD, race.volumeFor(c, 1f));
+                if (c == race.player) race.showBanner("Schild!", 0.9f, 0xFF80DEEA);
+                break;
+            case MAGNET: {
+                c.magnet = 4.5f;
+                c.magnetTarget = null;
+                race.event(Sfx.MAGNET, race.volumeFor(c, 1f));
+                if (c == race.player) race.showBanner(c.place > 1 ? "Magnet!" : "Magnet ... niemand vor dir", 0.9f, 0xFFEF5350);
+                break;
+            }
+            case SPRING:
+                spring(c);
+                break;
+            case JAMMER:
+                jammer(c);
+                break;
             default:
                 break;
         }
         return true;
+    }
+
+    private void spring(Car c) {
+        race.event(Sfx.SPRING, race.volumeFor(c, 1f));
+        if (!c.air) {
+            c.air = true;
+            c.airTime = 0;
+        }
+        c.vz = Math.max(c.vz, 470f);
+        float fx = M.cos(c.a), fy = M.sin(c.a);
+        float vf = c.vx * fx + c.vy * fy;
+        if (vf < 260f) {
+            c.vx += fx * (260f - vf) * 0.6f;
+            c.vy += fy * (260f - vf) * 0.6f;
+        }
+        for (int k = 0; k < 10; k++) {
+            float a = race.rndF() * M.TAU;
+            race.particles.spawn(c.x + M.cos(a) * 12, c.y + M.sin(a) * 9, c.z, M.cos(a) * 80, M.sin(a) * 80, 20, 0.5f,
+                    4f, 12f, Theme.of(track.def.theme).dust, 0);
+        }
+        if (c == race.player) race.showBanner("Hopp!", 0.8f, 0xFFAED581);
+    }
+
+    private void jammer(Car c) {
+        race.event(Sfx.JAMMER, race.volumeFor(c, 1f));
+        int hits = 0;
+        Car[] cars = race.cars;
+        for (int k = 0; k < cars.length; k++) {
+            Car o = cars[k];
+            if (o == c || o.respawn > 0 || o.finished) continue;
+            if (M.len(o.x - c.x, o.y - c.y) > JAMMER_R) continue;
+            if (o.shield > 0) {
+                deflect(o);
+                continue;
+            }
+            o.jammed = Math.max(o.jammed, 2.8f);
+            hits++;
+        }
+        jamT = 0.6f;
+        jamX = c.x;
+        jamY = c.y;
+        if (c == race.player) race.showBanner(hits > 0 ? "Störsender!" : "Störsender ... keiner da", 0.9f, 0xFFCE93D8);
+        else if (race.player != null && race.player.jammed > 2.5f) race.showBanner("Funkstörung!", 1.0f, 0xFFCE93D8);
+    }
+
+    /** Visual ring of the last jammer pulse. */
+    public float jamT, jamX, jamY;
+
+    /** A shield takes the hit: it is used up with a flash. */
+    private void deflect(Car c) {
+        c.shield = 0;
+        race.event(Sfx.DEFLECT, race.volumeFor(c, 1f));
+        for (int k = 0; k < 14; k++) {
+            float a = race.rndF() * M.TAU;
+            race.particles.spawn(c.x + M.cos(a) * 24, c.y + M.sin(a) * 18, c.z + 12, M.cos(a) * 140, M.sin(a) * 140, 60,
+                    0.4f, 2.5f, -3f, k % 2 == 0 ? 0xFFB2EBF2 : 0xFFFFFFFF, Particles.GLOW);
+        }
+        if (c == race.player) race.showBanner("Abgewehrt!", 0.9f, 0xFF80DEEA);
     }
 
     private int freeSlot() {
@@ -297,7 +415,7 @@ public final class Items {
             pX[i] += M.cos(pA[i]) * sp * dt;
             pY[i] += M.sin(pA[i]) * sp * dt;
             if (pZ[i] < 40 && track.wallDist(pX[i], pY[i]) > track.margin + 4f) {
-                explode(pX[i], pY[i], pZ[i], null, 0.8f, pAge[i] < 1f ? pOwner[i] : null);
+                explode(pX[i], pY[i], pZ[i], null, 0.8f, pAge[i] < 1f ? pOwner[i] : null, pOwner[i]);
                 pType[i] = NONE;
                 return;
             }
@@ -360,13 +478,13 @@ public final class Items {
             if (c == pOwner[i] && pAge[i] < 0.6f) continue;
             if (Math.abs(c.z + 10 - pZ[i]) > 30) continue;
             if (M.len(c.x - pX[i], c.y - pY[i]) < c.radius() + 14f) {
-                explode(pX[i], pY[i], pZ[i], c, 0.7f);
+                explode(pX[i], pY[i], pZ[i], c, 0.7f, null, pOwner[i]);
                 pType[i] = NONE;
                 return;
             }
         }
         if (pLife[i] <= 0) {
-            explode(pX[i], pY[i], pZ[i], null, 0.45f, pAge[i] < 1f ? pOwner[i] : null);
+            explode(pX[i], pY[i], pZ[i], null, 0.45f, pAge[i] < 1f ? pOwner[i] : null, pOwner[i]);
             pType[i] = NONE;
         }
     }
@@ -439,7 +557,7 @@ public final class Items {
             }
         }
         if (pLife[i] <= 0) {
-            explode(pX[i], pY[i], pZ[i] + 6, null, 1f);
+            explode(pX[i], pY[i], pZ[i] + 6, null, 1f, null, pOwner[i]);
             pType[i] = NONE;
         }
     }
@@ -498,6 +616,11 @@ public final class Items {
             if (o == c || o.respawn > 0 || o.ghost > 0 || o.finished) continue;
             float d = M.len(o.x - c.x, o.y - c.y);
             if (d > LIGHTNING_R) continue;
+            if (o.shield > 0) {
+                deflect(o);
+                bolt(o.x, o.y, o.z + 30);
+                continue;
+            }
             float f = 1f - d / LIGHTNING_R;
             o.shock = Math.max(o.shock, 2.2f + 1.3f * f);
             o.vx *= 0.55f;
@@ -541,6 +664,10 @@ public final class Items {
 
     /** Explosion that spares `spare` (the shooter right after firing). */
     void explode(float x, float y, float z, Car direct, float power, Car spare) {
+        explode(x, y, z, direct, power, spare, null);
+    }
+
+    void explode(float x, float y, float z, Car direct, float power, Car spare, Car owner) {
         int e = eNext;
         eNext = (eNext + 1) % MAXE;
         eX[e] = x;
@@ -588,7 +715,12 @@ public final class Items {
             if (Math.abs(c.z - z) > 60) continue;
             float dx = c.x - x, dy = c.y - y, d = M.len(dx, dy);
             if (c != direct && d > radius) continue;
+            if (c.shield > 0) {
+                deflect(c);
+                continue;
+            }
             float f = c == direct ? 1f : 1f - d / radius;
+            if (owner != null && owner == race.player && c != owner) playerHits++;
             blast(c, d > 1e-3f ? dx / d : M.cos(c.a), d > 1e-3f ? dy / d : M.sin(c.a), f);
         }
         // light objects fly away too
@@ -644,12 +776,52 @@ public final class Items {
             case LIGHTNING:
                 go = nearCount(c, LIGHTNING_R * 0.75f) >= (c.itemT > 6f ? 1 : 2) || c.itemT > 12f * patience;
                 break;
+            case SHIELD:
+                go = threatened(c) || c.itemT > 14f * patience;
+                break;
+            case MAGNET: {
+                float gap = gapAhead(c);
+                go = c.place > 1 && gap > 120f && gap < MAGNET_RANGE * 0.8f || c.itemT > 12f * patience && c.place > 1;
+                break;
+            }
+            case SPRING:
+                go = hazardAhead(c) || c.itemT > 10f * patience && track.maxCurvAhead(c.idx, 20) < 1f / 300f;
+                break;
+            case JAMMER:
+                go = nearCount(c, JAMMER_R * 0.7f) >= 1 && (c.place > 1 || c.itemT > 4f) || c.itemT > 12f * patience;
+                break;
             default:
                 go = true;
                 break;
         }
         if (go) use(c);
         else c.aiItemWait = 0.25f;
+    }
+
+    /** A missile is after car c or a bomb lies right ahead. */
+    private boolean threatened(Car c) {
+        for (int i = 0; i < MAXP; i++) {
+            if (pType[i] == MISSILE && pTarget[i] == c && M.len(pX[i] - c.x, pY[i] - c.y) < 700f) return true;
+        }
+        return hazardAhead(c);
+    }
+
+    /** Oil or a bomb close ahead of car c. */
+    private boolean hazardAhead(Car c) {
+        float fx = M.cos(c.a), fy = M.sin(c.a);
+        for (int i = 0; i < MAXO; i++) {
+            if (oLife[i] <= 0 || oOwner[i] == c) continue;
+            float dx = oX[i] - c.x, dy = oY[i] - c.y;
+            float fwd = dx * fx + dy * fy;
+            if (fwd > 20 && fwd < 170 && Math.abs(-dx * fy + dy * fx) < oR[i] + 16) return true;
+        }
+        for (int i = 0; i < MAXP; i++) {
+            if (pType[i] != BOMB || pOwner[i] == c) continue;
+            float dx = pX[i] - c.x, dy = pY[i] - c.y;
+            float fwd = dx * fx + dy * fy;
+            if (fwd > 20 && fwd < 160 && Math.abs(-dx * fy + dy * fx) < 34) return true;
+        }
+        return false;
     }
 
     private float gapAhead(Car c) {

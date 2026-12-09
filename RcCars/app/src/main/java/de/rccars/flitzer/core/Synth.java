@@ -20,11 +20,14 @@ public final class Synth {
     private volatile float master = 1f;
     private volatile boolean effects = true;
     private volatile float musicLevel = 1f, duck = 1f;
+    private volatile float rainLevel;
 
     private final Music music = new Music();
 
     // smoothed state (audio thread only)
-    private float sSpeed, sThrottle, sOn, sSkid, sSurfSpeed, sMusic = 1f, sDuck = 1f;
+    private float sSpeed, sThrottle, sOn, sSkid, sSurfSpeed, sMusic = 1f, sDuck = 1f, sRain;
+    private float rainLp, rainHp, drop, dropF;
+    private double dropPh;
     private final float[] sSurf = new float[5];
     private final float[] sOther = new float[2], sOtherVol = new float[2];
     private double phM, phG, phC, phP, phS;
@@ -92,6 +95,11 @@ public final class Synth {
         musicLevel = level;
     }
 
+    /** Steady rain noise with single drops, 0 = dry. */
+    public void setRain(float level) {
+        rainLevel = level;
+    }
+
     /** Turns the music down (pause menu) without stopping it. */
     public void setDuck(float d) {
         duck = d;
@@ -144,6 +152,7 @@ public final class Synth {
             sSkid += (skidAmount - sSkid) * 0.002f;
             sSurfSpeed += (surfaceSpeed - sSurfSpeed) * 0.002f;
             sMusic += (musicTarget - sMusic) * 0.0004f;
+            sRain += (rainLevel - sRain) * 0.0003f;
             for (int k = 0; k < 5; k++) sSurf[k] += ((surfCat(surf) == k ? 1f : 0f) - sSurf[k]) * 0.0015f;
             for (int k = 0; k < 2; k++) {
                 sOther[k] += (otherSpeed[k] * otherPitch[k] - sOther[k]) * 0.001f;
@@ -156,6 +165,7 @@ public final class Synth {
                 drive += others(dt);
                 drive += tires();
                 if (sSkid > 0.002f) drive += skid(dt);
+                if (sRain > 0.002f) drive += rain(dt);
             }
             float sfx = 0;
             if (fx) {
@@ -295,6 +305,27 @@ public final class Synth {
         float hi = nz - sLow - 0.25f * sBand;
         sBand += ff * hi;
         return (sin(phS) * 0.06f + sBand * 0.025f) * sSkid;
+    }
+
+    /** Rain: band limited hiss plus random drops plinking on leaves and plastic. */
+    private float rain(float dt) {
+        float nz = rand();
+        rainLp += (nz - rainLp) * 0.35f;
+        rainHp += (rainLp - rainHp) * 0.02f;
+        float hiss = (rainLp - rainHp) * 0.14f;
+        if (rand() > 0.9965f) {
+            drop = 0.5f + 0.5f * Math.abs(rand());
+            dropF = 1800f + 2600f * Math.abs(rand());
+            dropPh = 0;
+        }
+        float plink = 0;
+        if (drop > 0.002f) {
+            dropPh += dropF * dt;
+            dropF *= 0.9996f;
+            plink = sin(dropPh) * drop * 0.05f;
+            drop *= 0.9975f;
+        }
+        return (hiss + plink) * sRain;
     }
 
     private float reverb(float in) {
@@ -557,6 +588,53 @@ public final class Synth {
                 if (t > 0.5f) return end(v);
                 float f = 1100f - 500f * t + rand() * 40f;
                 return (tone(v, f, dt) * 0.12f + bp(v, 0, rand(), 1400f, 0.4f) * 0.08f) * M.sin(M.PI * t / 0.5f);
+            }
+            case Sfx.SHIELD: {
+                // shimmering rising chord
+                if (t > 0.7f) return end(v);
+                float f = 520f + 380f * Math.min(1f, t / 0.25f);
+                vPhase2[v] += f * 1.25f * dt;
+                vPhase3[v] += f * 1.5f * dt;
+                float trem = 0.75f + 0.25f * M.sin(t * 70f);
+                return (tone(v, f, dt) + sin(vPhase2[v]) * 0.7f + sin(vPhase3[v]) * 0.5f) * 0.09f * trem * env(t, 0.7f);
+            }
+            case Sfx.MAGNET: {
+                // warbling electric hum
+                if (t > 0.9f) return end(v);
+                float f = 140f + 30f * M.sin(t * 22f);
+                float w = tone(v, f, dt);
+                float buzz = w > 0 ? 1f : -1f;
+                return bp(v, 0, buzz, 900f + 400f * M.sin(t * 9f), 0.4f) * 0.16f * M.sin(M.PI * t / 0.9f);
+            }
+            case Sfx.SPRING: {
+                // boing: a falling then wobbling tone
+                if (t > 0.6f) return end(v);
+                float f = 180f + 260f * M.exp(-t * 6f) + 40f * M.sin(t * 60f) * M.exp(-t * 4f);
+                return tone(v, f, dt) * 0.3f * env(t, 0.6f) + bp(v, 0, rand(), 600f, 0.5f) * 0.2f * M.exp(-t * 50f);
+            }
+            case Sfx.JAMMER: {
+                // radio static with a sweeping whistle
+                if (t > 1.0f) return end(v);
+                float nz = rand();
+                float stat = bp(v, 0, nz, 2400f, 0.9f) * (M.sin(t * 40f) > 0 ? 0.35f : 0.15f);
+                float wh = tone(v, 1200f + 900f * M.sin(t * 13f), dt) * 0.08f;
+                return (stat + wh) * M.sin(M.PI * t / 1.0f);
+            }
+            case Sfx.COIN: {
+                if (t > 0.45f) return end(v);
+                float f = t < 0.07f ? 1976f : 2637f;
+                return bell(v, f, t < 0.07f ? t : t - 0.07f, 7f, dt) * 0.22f;
+            }
+            case Sfx.DEFLECT: {
+                if (t > 0.35f) return end(v);
+                return (bell(v, 1400f, t, 10f, dt) * 0.25f + bp(v, 0, rand(), 3000f, 0.6f) * 0.2f * M.exp(-t * 30f));
+            }
+            case Sfx.THUNDER: {
+                if (t > 2.6f) return end(v);
+                vPhase2[v] += dt * 2.2f;
+                float mod = 0.55f + 0.45f * sin(vPhase2[v] * 1.3) * sin(vPhase2[v] * 0.7 + 0.5);
+                float k = 0.04f + 0.1f * M.exp(-t * 3f);
+                return lp(v, rand(), k) * 1.6f * mod * Math.min(1f, t / 0.08f) * M.exp(-t * 1.3f);
             }
             default:
                 return end(v);

@@ -265,4 +265,14 @@ public final class MainActivity extends Activity implements Platform, Storage, S
     public void putInt(String key, int value) {
         prefs.edit().putInt(key, value).apply();
     }
+
+    @Override
+    public String getString(String key, String def) {
+        return prefs.getString(key, def);
+    }
+
+    @Override
+    public void putString(String key, String value) {
+        prefs.edit().putString(key, value).apply();
+    }
 }

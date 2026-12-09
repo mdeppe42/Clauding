@@ -1,14 +1,18 @@
 package de.rccars.flitzer.core;
 
-/** Main menu: choose track, car, color and options, then start. */
+/** Main menu: mode, track (with variant and weather), car and color, then start. */
 final class MenuScreen {
     private static final int TRACK_PREV = 1, TRACK_NEXT = 2, CAR_PREV = 3, CAR_NEXT = 4;
-    private static final int DIFF = 10, LAPS = 11, SOUND = 12, STEER = 13, MUSIC = 14, START = 20, COLOR = 100;
-    private static final float THUMB_W = 400, THUMB_H = 262;
+    private static final int MODE = 10, VARIANT = 11, WEATHER = 12, DIFF = 13, LAPS = 14, CUP_NEW = 15;
+    private static final int START = 20, OPTIONS = 21, GARAGE = 22, CHALLENGES = 23, EDITOR = 24;
+    private static final int COLOR = 100;
+    private static final float THUMB_W = 400, THUMB_H = 250;
 
     final Ui ui = new Ui();
     private final Game game;
     private float t;
+    /** Time left to confirm "start a new championship". */
+    private float confirmT;
 
     MenuScreen(Game game) {
         this.game = game;
@@ -16,6 +20,7 @@ final class MenuScreen {
 
     void update(float dt) {
         t += dt;
+        confirmT = Math.max(0, confirmT - dt);
     }
 
     void render(Gfx g) {
@@ -23,18 +28,89 @@ final class MenuScreen {
         ui.beginFrame();
         Settings st = game.settings;
         float vw = game.vw, cx = vw / 2f;
-        background(g, vw);
+        Ui.menuBackground(g, vw, t);
 
-        Ui.text(g, "RC FLITZER", cx, 86, 70, Gfx.ALIGN_CENTER, 0xFFFFD740);
-        Ui.text(g, "Funkauto-Rennen in Haus und Garten", cx, 118, 22, Gfx.ALIGN_CENTER, 0xFFE3F2FD);
+        Ui.text(g, "RC FLITZER", cx, 74, 60, Gfx.ALIGN_CENTER, 0xFFFFD740);
+        coins(g, vw);
 
-        float top = 138, bottom = 548;
-        // ---- track card
-        float l = cx - 450, r = cx - 10, ccx = (l + r) / 2;
+        boolean cup = st.mode == Settings.MODE_CUP;
+        float top = 96, bottom = 512;
+        trackCard(g, st, cx - 450, top, cx - 10, bottom, cup);
+        carCard(g, st, cx + 10, top, cx + 450, bottom);
+
+        // ---- race setup
+        float oy = 526, oh = 48, gap = 10;
+        int on = 0xFF37474F, off = 0xFF90A4AE;
+        if (cup) {
+            float pw = 250;
+            float ox = cx - (pw * 3 + gap * 2) / 2;
+            Ui.pill(g, ui, MODE, ox, oy, ox + pw, oy + oh, Settings.MODES[st.mode], 0xFF6A1B9A, 0xFFFFFFFF, 19);
+            ox += pw + gap;
+            boolean running = st.cupRace > 0;
+            int d = running ? st.cupDifficulty : st.difficulty;
+            Ui.pill(g, ui, DIFF, ox, oy, ox + pw, oy + oh, "Gegner: " + Settings.DIFFICULTY[d], running ? off : on, 0xFFFFFFFF, 19);
+            ox += pw + gap;
+            String nl = confirmT > 0 ? "Wirklich neu?" : "Neu beginnen";
+            Ui.pill(g, ui, CUP_NEW, ox, oy, ox + pw, oy + oh, nl, st.cupRace > 0 ? (confirmT > 0 ? 0xFFC62828 : on) : off,
+                    0xFFFFFFFF, 19);
+        } else {
+            boolean trial = st.mode == Settings.MODE_TRIAL;
+            float pw = 172;
+            float ox = cx - (pw * 5 + gap * 4) / 2;
+            Ui.pill(g, ui, MODE, ox, oy, ox + pw, oy + oh, Settings.MODES[st.mode], trial ? 0xFF00838F : on, 0xFFFFFFFF, 19);
+            ox += pw + gap;
+            Ui.pill(g, ui, VARIANT, ox, oy, ox + pw, oy + oh, Settings.VARIANTS[st.variant], on, 0xFFFFFFFF, 19);
+            ox += pw + gap;
+            Ui.pill(g, ui, WEATHER, ox, oy, ox + pw, oy + oh, Settings.WEATHER[st.weather], on, 0xFFFFFFFF, 19);
+            ox += pw + gap;
+            Ui.pill(g, ui, DIFF, ox, oy, ox + pw, oy + oh, trial ? "Ohne Gegner" : "Gegner: " + Settings.DIFFICULTY[st.difficulty],
+                    trial ? off : on, 0xFFFFFFFF, 19);
+            ox += pw + gap;
+            Ui.pill(g, ui, LAPS, ox, oy, ox + pw, oy + oh, "Runden: " + st.laps(), on, 0xFFFFFFFF, 19);
+        }
+
+        // ---- bottom row
+        float by = 611, bh = 56, sw = 150, sg = 14;
+        float pulse = 1f + 0.025f * M.sin(t * 4f);
+        float bw = 140 * pulse;
+        Ui.pill(g, ui, START, cx - bw, 596, cx + bw, 672, "START", 0xFF43A047, 0xFFFFFFFF, 38);
+        float lx = cx - 150 - sg;
+        Ui.pill(g, ui, GARAGE, lx - sw, by, lx, by + bh, "Garage", 0xFFEF6C00, 0xFFFFFFFF, 21);
+        Ui.pill(g, ui, OPTIONS, lx - sw * 2 - sg, by, lx - sw - sg, by + bh, "Optionen", 0xFF455A64, 0xFFFFFFFF, 21);
+        float rx = cx + 150 + sg;
+        int done = Challenges.doneCount(st);
+        Ui.pill(g, ui, CHALLENGES, rx, by, rx + sw, by + bh, "Erfolge " + done + "/" + Challenges.COUNT, 0xFF1565C0,
+                0xFFFFFFFF, 19);
+        Ui.pill(g, ui, EDITOR, rx + sw + sg, by, rx + sw * 2 + sg, by + bh, "Editor", 0xFF00897B, 0xFFFFFFFF, 21);
+        Ui.plainText(g, hint(st), cx, 702, 16, Gfx.ALIGN_CENTER, 0xFF90A4AE, false);
+    }
+
+    private String hint(Settings st) {
+        if (st.mode == Settings.MODE_TRIAL) return "Zeitfahren: allein gegen die Uhr und gegen deinen Geist (deine beste Runde)";
+        if (st.mode == Settings.MODE_CUP)
+            return "Meisterschaft: 6 Rennen nacheinander – mindestens Platz 3 schaltet das nächste frei";
+        return "Rennen gegen drei Gegner – Extras aus den Kisten mit dem Knopf links auslösen";
+    }
+
+    private void coins(Gfx g, float vw) {
+        GarageScreen.coins(g, vw, game.settings.coins);
+    }
+
+    // ------------------------------------------------------------------ cards
+
+    private void trackCard(Gfx g, Settings st, float l, float top, float r, float bottom, boolean cup) {
+        float ccx = (l + r) / 2;
         Ui.panel(g, l, top, r, bottom, 0xE6F5F7FA);
-        TrackDef td = game.defs[st.track];
-        Ui.plainText(g, "STRECKE " + (st.track + 1) + "/" + game.defs.length, ccx - 70, top + 32, 21, Gfx.ALIGN_CENTER, 0xFF546E7A, true);
-        // difficulty: six bars and the level's name
+        int ti = cup ? Math.max(0, st.cupRace) : st.track;
+        if (!game.hasTrack(ti)) ti = 0;
+        TrackDef td = game.defs[ti];
+        int variant = cup ? 0 : st.variant;
+        int weather = cup ? Game.CUP_WEATHER[ti % Game.CUP_WEATHER.length] : st.weather;
+        String head;
+        if (cup) head = "RENNEN " + (ti + 1) + " VON " + TrackDefs.count();
+        else if (game.isCustom(ti)) head = "EIGENE STRECKE " + (ti - TrackDefs.count() + 1);
+        else head = "STRECKE " + (ti + 1) + "/" + TrackDefs.count();
+        Ui.plainText(g, head, ccx + 8, top + 32, 21, Gfx.ALIGN_RIGHT, cup ? 0xFF6A1B9A : 0xFF546E7A, true);
         int lc = TrackDef.levelColor(td.level);
         for (int k = 0; k < 6; k++) {
             float bx = ccx + 22 + k * 11, bh = 6 + k * 2.4f;
@@ -42,39 +118,114 @@ final class MenuScreen {
             g.fillRoundRect(bx, top + 30 - bh, bx + 7, top + 30, 2);
         }
         Ui.plainText(g, TrackDef.levelName(td.level), ccx + 92, top + 32, 19, Gfx.ALIGN_LEFT, lc, true);
-        GImage th = game.thumb(st.track);
+
+        // picture: mirrored for the mirrored variants, tinted for the weather
+        GImage th = game.thumb(ti);
         float aspect = th != null ? th.height() / (float) th.width() : 0.65f;
         float tw = Math.min(THUMB_W, THUMB_H / aspect), thh = tw * aspect;
         float tx = ccx - tw / 2, ty = top + 46 + (THUMB_H - thh) / 2;
         g.setColor(0x33000000);
         g.fillRoundRect(tx - 4, ty - 4, tx + tw + 4, ty + thh + 4, 10);
         if (th != null) {
+            g.save();
+            if ((variant & Variants.MIRROR) != 0) {
+                g.translate(tx * 2 + tw, 0);
+                g.scale(-1, 1);
+            }
             g.image(th, 0, 0, th.width(), th.height(), tx, ty, tw, thh);
+            g.restore();
+            if (weather == Settings.RAIN) {
+                g.setColor(0x553C5A78);
+                g.fillRect(tx, ty, tx + tw, ty + thh);
+                g.setColor(0x66FFFFFF);
+                for (int i = 0; i < 26; i++) {
+                    float rx = tx + ((i * 73 + t * 90) % tw), ry = ty + ((i * 41 + t * 260) % (thh - 14));
+                    g.fillRect(rx, ry, rx + 1.5f, ry + 12);
+                }
+            } else if (weather == Settings.EVENING) {
+                g.setColor(0x50FF7043);
+                g.fillRect(tx, ty, tx + tw, ty + thh);
+                g.setColor(0x40301040);
+                g.fillRect(tx, ty + thh * 0.5f, tx + tw, ty + thh);
+            }
+            if (variant != 0 || weather != Settings.SUN) {
+                String b = variant != 0 ? Settings.VARIANTS[variant] : "";
+                if (weather != Settings.SUN) b += (b.length() > 0 ? " · " : "") + Settings.WEATHER[weather];
+                float bw = b.length() * 9.6f + 24;
+                g.setColor(0xCC263238);
+                g.fillRoundRect(tx + 8, ty + 8, tx + 8 + bw, ty + 36, 14);
+                Ui.plainText(g, b, tx + 8 + bw / 2, ty + 28, 17, Gfx.ALIGN_CENTER, 0xFFFFFFFF, true);
+            }
         } else {
             g.setColor(0xFF37474F);
             g.fillRect(tx, ty, tx + tw, ty + thh);
             float a = 0.4f + 0.3f * M.sin(t * 5f);
             Ui.plainText(g, "Bild wird gemalt ...", ccx, ty + thh / 2 + 7, 20, Gfx.ALIGN_CENTER, M.alpha(0xFFFFFFFF, a), false);
         }
-        Ui.arrowButton(g, ui, TRACK_PREV, l + 30, top + 46 + THUMB_H / 2, 30, false);
-        Ui.arrowButton(g, ui, TRACK_NEXT, r - 30, top + 46 + THUMB_H / 2, 30, true);
-        TrackDef d = game.defs[st.track];
-        Ui.plainText(g, d.name, ccx, top + 350, 32, Gfx.ALIGN_CENTER, 0xFF263238, true);
-        Ui.plainText(g, d.subtitle, ccx, top + 376, 19, Gfx.ALIGN_CENTER, 0xFF607D8B, false);
-        int best = st.bestLap(st.track);
-        int wins = st.wins(st.track);
-        String rec = "Rundenrekord: " + (best > 0 ? M.time(best) : "--") + "    Siege: " + wins;
-        Ui.plainText(g, rec, ccx, top + 400, 18, Gfx.ALIGN_CENTER, 0xFF1565C0, true);
+        if (!cup) {
+            Ui.arrowButton(g, ui, TRACK_PREV, l + 30, top + 46 + THUMB_H / 2, 30, false);
+            Ui.arrowButton(g, ui, TRACK_NEXT, r - 30, top + 46 + THUMB_H / 2, 30, true);
+        }
+        Ui.plainText(g, td.name, ccx, top + 334, 30, Gfx.ALIGN_CENTER, 0xFF263238, true);
+        if (cup) {
+            cupProgress(g, st, ccx, top + 368);
+            int me = st.cupPoints[3];
+            int rank = 1;
+            for (int i = 0; i < 3; i++) if (st.cupPoints[i] > me) rank++;
+            String s = st.cupRace < 0 ? "Neue Meisterschaft – Gegner: " + Settings.DIFFICULTY[st.difficulty]
+                    : "Du: " + me + " Punkte  ·  Platz " + rank + " in der Wertung";
+            int best = st.stat("cup_best_" + (st.cupRace < 0 ? st.difficulty : st.cupDifficulty));
+            if (st.cupRace < 0 && best > 0) s += "  ·  Bestes: Platz " + best;
+            Ui.plainText(g, s, ccx, top + 398, 18, Gfx.ALIGN_CENTER, 0xFF6A1B9A, true);
+        } else {
+            String sub = game.isCustom(ti) ? "Selbst gebaut im Streckeneditor" : td.subtitle;
+            Ui.plainText(g, sub, ccx, top + 360, 18, Gfx.ALIGN_CENTER, 0xFF607D8B, false);
+            int best = st.bestLap(ti, variant);
+            String rec = "Rundenrekord: " + (best > 0 ? M.time(best) : "--");
+            if (st.mode == Settings.MODE_TRIAL) rec += st.ghost(ti, variant) != null ? "   ·   Geist bereit" : "   ·   noch kein Geist";
+            else rec += "    Siege: " + st.wins(ti);
+            Ui.plainText(g, rec, ccx, top + 390, 18, Gfx.ALIGN_CENTER, 0xFF1565C0, true);
+        }
+    }
 
-        // ---- car card
-        l = cx + 10;
-        r = cx + 450;
-        ccx = (l + r) / 2;
+    /** Six dots: races done, the current one and the ones still locked. */
+    private void cupProgress(Gfx g, Settings st, float cx, float y) {
+        int n = TrackDefs.count();
+        int cur = Math.max(0, st.cupRace);
+        float sx = cx - (n - 1) * 17f;
+        for (int i = 0; i < n; i++) {
+            float x = sx + i * 34;
+            if (i < cur) {
+                g.setColor(0xFF43A047);
+                g.fillCircle(x, y - 6, 10);
+                g.setColor(0xFFFFFFFF);
+                g.setStrokeWidth(2.4f);
+                g.line(x - 4.5f, y - 6, x - 1, y - 2.5f);
+                g.line(x - 1, y - 2.5f, x + 5, y - 10);
+            } else if (i == cur) {
+                float p = 1f + 0.12f * M.sin(t * 5f);
+                g.setColor(0xFF6A1B9A);
+                g.fillCircle(x, y - 6, 11 * p);
+                Ui.plainText(g, String.valueOf(i + 1), x, y - 0.5f, 15, Gfx.ALIGN_CENTER, 0xFFFFFFFF, true);
+            } else {
+                g.setColor(0x33546E7A);
+                g.fillCircle(x, y - 6, 10);
+                // small padlock
+                g.setColor(0xFF78909C);
+                g.setStrokeWidth(1.6f);
+                g.strokeCircle(x, y - 8, 3);
+                g.fillRoundRect(x - 4.5f, y - 7, x + 4.5f, y - 1, 1.5f);
+            }
+        }
+    }
+
+    private void carCard(Gfx g, Settings st, float l, float top, float r, float bottom) {
+        float ccx = (l + r) / 2;
         Ui.panel(g, l, top, r, bottom, 0xE6F5F7FA);
         Ui.plainText(g, "AUTO", ccx, top + 32, 21, Gfx.ALIGN_CENTER, 0xFF546E7A, true);
-        CarSpec cs = CarSpec.ALL[st.car];
+        CarSpec cs = st.tunedCar(st.car);
         int color = CarSpec.COLORS[st.color];
-        float carY = top + 140;
+        float carY = top + 130;
         g.setColor(0x16000000);
         g.fillOval(ccx, carY + 22, 150, 46);
         g.save();
@@ -89,98 +240,60 @@ final class MenuScreen {
         g.restore();
         Ui.arrowButton(g, ui, CAR_PREV, l + 40, carY, 30, false);
         Ui.arrowButton(g, ui, CAR_NEXT, r - 40, carY, 30, true);
-        Ui.plainText(g, cs.name, ccx, top + 250, 32, Gfx.ALIGN_CENTER, 0xFF263238, true);
-        Ui.plainText(g, cs.description, ccx, top + 276, 19, Gfx.ALIGN_CENTER, 0xFF607D8B, false);
-        statBar(g, "Tempo", cs.statSpeed(), ccx, top + 304);
-        statBar(g, "Beschl.", cs.statAccel(), ccx, top + 328);
-        statBar(g, "Grip", cs.statGrip(), ccx, top + 352);
+        Ui.plainText(g, cs.name, ccx, top + 234, 30, Gfx.ALIGN_CENTER, 0xFF263238, true);
+        Ui.plainText(g, cs.description, ccx, top + 258, 18, Gfx.ALIGN_CENTER, 0xFF607D8B, false);
+        statBar(g, "Tempo", cs.statSpeed(), ccx, top + 284);
+        statBar(g, "Beschl.", cs.statAccel(), ccx, top + 306);
+        statBar(g, "Grip", cs.statGrip(), ccx, top + 328);
+        // tuning levels
+        int[] lv = {cs.tires, cs.motor, cs.battery};
+        float x = ccx - 190;
+        for (int k = 0; k < 3; k++) {
+            Ui.plainText(g, Settings.UP_NAMES[k], x, top + 360, 16, Gfx.ALIGN_LEFT, 0xFF455A64, true);
+            float dx = x + 76;
+            for (int j = 0; j < Settings.UP_MAX; j++) {
+                g.setColor(j < lv[k] ? 0xFFEF6C00 : 0x33546E7A);
+                g.fillCircle(dx + j * 13, top + 354, 5);
+            }
+            x += 136;
+        }
         int nc = CarSpec.COLORS.length;
         float sx = ccx - (nc - 1) * 22f;
         for (int i = 0; i < nc; i++) {
-            float x = sx + i * 44f, y = top + 384;
-            ui.add(COLOR + i, x - 18, y - 18, x + 18, y + 18);
+            float cxi = sx + i * 44f, y = top + 390;
+            ui.add(COLOR + i, cxi - 18, y - 18, cxi + 18, y + 18);
             if (i == st.color) {
                 g.setColor(0xFF263238);
-                g.fillCircle(x, y, 19);
+                g.fillCircle(cxi, y, 18);
                 g.setColor(0xFFFFFFFF);
-                g.fillCircle(x, y, 16.5f);
+                g.fillCircle(cxi, y, 15.5f);
             }
             g.setColor(CarSpec.COLORS[i]);
-            g.fillCircle(x, y, 14);
+            g.fillCircle(cxi, y, 13);
         }
-
-        // ---- options
-        float pw = 178, gap = 10, oy = 564, oh = 50;
-        float ox = cx - (pw * 5 + gap * 4) / 2;
-        int optColor = 0xFF37474F;
-        Ui.pill(g, ui, DIFF, ox, oy, ox + pw, oy + oh, "Gegner: " + Settings.DIFFICULTY[st.difficulty], optColor, 0xFFFFFFFF, 19);
-        ox += pw + gap;
-        Ui.pill(g, ui, LAPS, ox, oy, ox + pw, oy + oh, "Runden: " + st.laps(), optColor, 0xFFFFFFFF, 19);
-        ox += pw + gap;
-        Ui.pill(g, ui, SOUND, ox, oy, ox + pw, oy + oh, "Ton: " + (st.sound ? "An" : "Aus"), optColor, 0xFFFFFFFF, 19);
-        ox += pw + gap;
-        Ui.pill(g, ui, MUSIC, ox, oy, ox + pw, oy + oh, "Musik: " + (st.music ? "An" : "Aus"), optColor, 0xFFFFFFFF, 19);
-        ox += pw + gap;
-        Ui.pill(g, ui, STEER, ox, oy, ox + pw, oy + oh, "Lenken: " + (st.tilt ? "Neigen" : "Tasten"), optColor, 0xFFFFFFFF, 19);
-
-        float pulse = 1f + 0.025f * M.sin(t * 4f);
-        float bw = 170 * pulse;
-        Ui.pill(g, ui, START, cx - bw, 630, cx + bw, 702, "START", 0xFF43A047, 0xFFFFFFFF, 38);
     }
 
     private void statBar(Gfx g, String label, float v, float ccx, float y) {
         v = M.clamp(v, 0.08f, 1f);
-        Ui.plainText(g, label, ccx - 120, y + 5, 17, Gfx.ALIGN_RIGHT, 0xFF455A64, true);
+        Ui.plainText(g, label, ccx - 120, y + 5, 16, Gfx.ALIGN_RIGHT, 0xFF455A64, true);
         float l = ccx - 105, r = ccx + 175;
         g.setColor(0x22000000);
-        g.fillRoundRect(l, y - 7, r, y + 7, 7);
+        g.fillRoundRect(l, y - 6, r, y + 6, 6);
         g.setColor(M.mix(0xFFFFA000, 0xFF43A047, v));
-        g.fillRoundRect(l, y - 7, l + (r - l) * v, y + 7, 7);
+        g.fillRoundRect(l, y - 6, l + (r - l) * v, y + 6, 6);
     }
 
-    private void background(Gfx g, float vw) {
-        g.setColor(0xFF15306B);
-        g.fillRect(0, 0, vw, Game.VH);
-        for (int i = 0; i < 8; i++) {
-            g.setColor(M.withAlpha(0xFF0A1A40, 20 + i * 14));
-            g.fillRect(0, Game.VH * (0.55f + i * 0.06f), vw, Game.VH);
-        }
-        // diagonal speed stripes
-        g.setColor(0x10FFFFFF);
-        float off = (t * 60f) % 160f;
-        for (float x = -Game.VH + off; x < vw + 160; x += 160) {
-            Q[0] = x;
-            Q[1] = Game.VH;
-            Q[2] = x + 60;
-            Q[3] = Game.VH;
-            Q[4] = x + 60 + Game.VH * 0.7f;
-            Q[5] = 0;
-            Q[6] = x + Game.VH * 0.7f;
-            Q[7] = 0;
-            g.fillPoly(Q, 4);
-        }
-        // checkered band at the top
-        float sq = 14;
-        for (int row = 0; row < 2; row++) {
-            for (float x = 0; x < vw; x += sq) {
-                int k = (int) (x / sq) + row;
-                g.setColor((k & 1) == 0 ? 0xFFFFFFFF : 0xFF111111);
-                g.fillRect(x, row * sq, x + sq, row * sq + sq);
-            }
-        }
-    }
-
-    private static final float[] Q = new float[8];
+    // ------------------------------------------------------------------ input
 
     void click(int id) {
         Settings st = game.settings;
-        int nt = game.defs.length;
+        boolean cup = st.mode == Settings.MODE_CUP;
         switch (id) {
             case TRACK_PREV:
-                st.track = (st.track + nt - 1) % nt;
+                if (!cup) st.track = game.stepTrack(st.track, -1);
                 break;
             case TRACK_NEXT:
-                st.track = (st.track + 1) % nt;
+                if (!cup) st.track = game.stepTrack(st.track, 1);
                 break;
             case CAR_PREV:
                 st.car = (st.car + CarSpec.ALL.length - 1) % CarSpec.ALL.length;
@@ -188,24 +301,59 @@ final class MenuScreen {
             case CAR_NEXT:
                 st.car = (st.car + 1) % CarSpec.ALL.length;
                 break;
+            case MODE:
+                st.mode = (st.mode + 1) % Settings.MODES.length;
+                confirmT = 0;
+                break;
+            case VARIANT:
+                st.variant = (st.variant + 1) % Settings.VARIANTS.length;
+                break;
+            case WEATHER:
+                st.weather = (st.weather + 1) % Settings.WEATHER.length;
+                break;
             case DIFF:
+                if (st.mode == Settings.MODE_TRIAL || (cup && st.cupRace > 0)) {
+                    game.sfx(Sfx.BUMP, 0.5f);
+                    return;
+                }
                 st.difficulty = (st.difficulty + 1) % 3;
+                if (cup) st.cupDifficulty = st.difficulty;
                 break;
             case LAPS:
                 st.lapOption = (st.lapOption + 1) % Settings.LAP_OPTIONS.length;
                 break;
-            case SOUND:
-                game.setSound(!st.sound);
-                break;
-            case MUSIC:
-                game.setMusic(!st.music);
-                break;
-            case STEER:
-                st.tilt = !st.tilt;
+            case CUP_NEW:
+                if (st.cupRace <= 0) {
+                    game.sfx(Sfx.BUMP, 0.5f);
+                    return;
+                }
+                if (confirmT <= 0) {
+                    confirmT = 3f;
+                } else {
+                    confirmT = 0;
+                    st.cupRace = -1;
+                    java.util.Arrays.fill(st.cupPoints, 0);
+                    st.saveCup();
+                }
                 break;
             case START:
                 game.startRace();
                 return;
+            case OPTIONS:
+                game.show(Game.OPTIONS);
+                break;
+            case GARAGE:
+                game.garage.open();
+                game.show(Game.GARAGE);
+                break;
+            case CHALLENGES:
+                game.challenges.open();
+                game.show(Game.CHALLENGES);
+                break;
+            case EDITOR:
+                game.editor.open();
+                game.show(Game.EDITOR);
+                break;
             default:
                 if (id >= COLOR && id < COLOR + CarSpec.COLORS.length) st.color = id - COLOR;
                 break;

@@ -33,6 +33,13 @@ public final class Sfx {
     public static final int ZAP = 29;
     public static final int OIL = 30;
     public static final int SLIP = 31;
+    public static final int SHIELD = 32;
+    public static final int MAGNET = 33;
+    public static final int SPRING = 34;
+    public static final int JAMMER = 35;
+    public static final int COIN = 36;
+    public static final int DEFLECT = 37;
+    public static final int THUNDER = 38;
 
     private Sfx() {
     }

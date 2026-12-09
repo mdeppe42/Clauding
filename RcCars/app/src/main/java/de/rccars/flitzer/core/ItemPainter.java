@@ -247,6 +247,80 @@ public final class ItemPainter {
         }
     }
 
+    /** Glassy bubble around a shielded car. */
+    public static void shieldBubble(Gfx g, Car c, float time) {
+        float cx = c.x, cy = Proj.vy(c.y, c.z + 14);
+        float r = c.spec.length * 0.72f;
+        float blink = c.shield < 1.5f && ((int) (time * 8)) % 2 == 0 ? 0.4f : 1f;
+        g.radialGradient(cx - r * 0.3f, cy - r * 0.35f, r * 1.2f, M.alpha(0x6684FFFF, blink), M.alpha(0x2200BCD4, blink));
+        g.fillOval(cx, cy, r, r * 0.82f);
+        g.setStrokeWidth(2f);
+        g.setColor(M.alpha(0xAAE0F7FA, blink));
+        float a0 = time * 2.4f;
+        int n = 12;
+        for (int i = 0; i <= n; i++) {
+            float a = a0 + M.PI * 0.8f * i / n;
+            P[i * 2] = cx + M.cos(a) * r;
+            P[i * 2 + 1] = cy + M.sin(a) * r * 0.82f;
+        }
+        g.strokePoly(P, n + 1, false);
+        g.setColor(M.alpha(0xCCFFFFFF, blink));
+        g.fillOval(cx - r * 0.42f, cy - r * 0.45f, r * 0.16f, r * 0.08f);
+    }
+
+    /** Wavy field lines between a magnet car and the car it pulls towards. */
+    public static void magnetBeam(Gfx g, Car c, Car t, float time) {
+        float x0 = c.x + M.cos(c.a) * c.spec.length * 0.4f, y0 = Proj.vy(c.y + M.sin(c.a) * c.spec.length * 0.4f, c.z + 14);
+        float x1 = t.x, y1 = Proj.vy(t.y, t.z + 14);
+        float dx = x1 - x0, dy = y1 - y0, l = Math.max(1f, M.len(dx, dy));
+        float nx = -dy / l, ny = dx / l;
+        int n = Math.min(46, Math.max(6, (int) (l / 18)));
+        for (int w = 0; w < 2; w++) {
+            for (int i = 0; i <= n; i++) {
+                float u = i / (float) n;
+                float off = M.sin(u * 14f - time * 18f + w * M.PI) * 7f * M.sin(u * M.PI);
+                P[i * 2] = x0 + dx * u + nx * off;
+                P[i * 2 + 1] = y0 + dy * u + ny * off;
+            }
+            g.setStrokeWidth(w == 0 ? 3f : 1.6f);
+            g.setColor(w == 0 ? 0x88EF5350 : 0xCCFFCDD2);
+            g.strokePoly(P, n + 1, false);
+        }
+        // horseshoe glow on the car
+        g.radialGradient(x0, y0, 22, 0x66FF5252, 0x00FF5252);
+        g.fillCircle(x0, y0, 22);
+    }
+
+    /** Expanding ring of a jammer pulse and static sparks on jammed cars. */
+    public static void jamRing(Gfx g, float x, float y, float t) {
+        float u = 1f - t / 0.6f;
+        float r = 40 + Items.JAMMER_R * u;
+        g.setStrokeWidth(6f * (1f - u) + 1f);
+        g.setColor(M.alpha(0xFFCE93D8, 0.7f * (1f - u)));
+        int n = 40;
+        for (int i = 0; i <= n; i++) {
+            float a = M.TAU * i / n;
+            P[i * 2] = x + M.cos(a) * r;
+            P[i * 2 + 1] = y * Proj.K + M.sin(a) * r * Proj.K;
+        }
+        g.strokePoly(P, n + 1, false);
+    }
+
+    public static void jammedSparks(Gfx g, Car c, float time) {
+        int s = (int) (time * 16f) * 97 + c.number * 541;
+        float cx = c.x, cy = Proj.vy(c.y, c.z + 30);
+        g.setStrokeWidth(1.6f);
+        g.setColor(0xDDE1BEE7);
+        for (int k = 0; k < 3; k++) {
+            float a = hash(s + k * 11) * M.TAU;
+            float r = 6 + hash(s + k * 5) * 10;
+            g.line(cx + M.cos(a) * r, cy + M.sin(a) * r * 0.6f, cx + M.cos(a + 0.6f) * (r + 6), cy + M.sin(a + 0.6f) * (r + 6) * 0.6f);
+        }
+        // little question marks of confusion
+        float bob = M.sin(time * 9f + c.number) * 3f;
+        Ui.plainText(g, "?", cx + 14, cy - 10 + bob, 16, Gfx.ALIGN_CENTER, 0xFFE1BEE7, true);
+    }
+
     private static float hash(int n) {
         n = (n << 13) ^ n;
         int v = (n * (n * n * 15731 + 789221) + 1376312589) & 0x7fffffff;
@@ -353,6 +427,90 @@ public final class ItemPainter {
                 g.strokeCircle(x + s * 0.1f, y + s * 0.45f, s * 0.45f);
                 g.setColor(0x7726A69A);
                 g.strokeCircle(x + s * 0.1f, y + s * 0.45f, s * 0.3f);
+                break;
+            }
+            case Items.SHIELD: {
+                // blue-green crest with a shine
+                P[0] = x;
+                P[1] = y - s * 0.95f;
+                P[2] = x + s * 0.8f;
+                P[3] = y - s * 0.6f;
+                P[4] = x + s * 0.7f;
+                P[5] = y + s * 0.2f;
+                P[6] = x;
+                P[7] = y + s * 0.95f;
+                P[8] = x - s * 0.7f;
+                P[9] = y + s * 0.2f;
+                P[10] = x - s * 0.8f;
+                P[11] = y - s * 0.6f;
+                g.linearGradient(x - s, y - s, 0xFF84FFFF, x + s, y + s, 0xFF00838F);
+                g.fillPoly(P, 6);
+                g.setColor(0xCCFFFFFF);
+                g.setStrokeWidth(s * 0.1f);
+                g.strokePoly(P, 6, true);
+                g.setColor(0x88FFFFFF);
+                g.fillOval(x - s * 0.3f, y - s * 0.4f, s * 0.18f, s * 0.32f);
+                break;
+            }
+            case Items.MAGNET: {
+                // red horseshoe with silver tips
+                g.setStrokeWidth(s * 0.42f);
+                g.setColor(0xFFE53935);
+                float r = s * 0.5f;
+                int n = 10;
+                for (int i = 0; i <= n; i++) {
+                    float a = M.PI * i / n;
+                    P[i * 2] = x + M.cos(a) * r;
+                    P[i * 2 + 1] = y + s * 0.05f + M.sin(a) * r;
+                }
+                g.strokePoly(P, n + 1, false);
+                g.setColor(0xFFE53935);
+                g.fillRect(x - r - s * 0.21f, y - s * 0.55f, x - r + s * 0.21f, y + s * 0.1f);
+                g.fillRect(x + r - s * 0.21f, y - s * 0.55f, x + r + s * 0.21f, y + s * 0.1f);
+                g.setColor(0xFFECEFF1);
+                g.fillRect(x - r - s * 0.21f, y - s * 0.85f, x - r + s * 0.21f, y - s * 0.5f);
+                g.fillRect(x + r - s * 0.21f, y - s * 0.85f, x + r + s * 0.21f, y - s * 0.5f);
+                break;
+            }
+            case Items.SPRING: {
+                // coil spring on a plate
+                g.setColor(0xFF6D4C41);
+                g.fillRoundRect(x - s * 0.7f, y + s * 0.62f, x + s * 0.7f, y + s * 0.88f, s * 0.08f);
+                g.setStrokeWidth(s * 0.14f);
+                g.setColor(0xFFB0BEC5);
+                int n = 9;
+                for (int i = 0; i <= n; i++) {
+                    P[i * 2] = x + (i % 2 == 0 ? -s * 0.45f : s * 0.45f);
+                    P[i * 2 + 1] = y + s * 0.55f - s * 1.25f * i / n;
+                }
+                g.strokePoly(P, n + 1, false);
+                g.setColor(0xFF7CB342);
+                g.fillRoundRect(x - s * 0.6f, y - s * 0.92f, x + s * 0.6f, y - s * 0.66f, s * 0.08f);
+                break;
+            }
+            case Items.JAMMER: {
+                // radio box with antenna and waves
+                g.setColor(0xFF37474F);
+                g.fillRoundRect(x - s * 0.55f, y - s * 0.15f, x + s * 0.55f, y + s * 0.8f, s * 0.12f);
+                g.setColor(0xFFFFEB3B);
+                g.fillCircle(x - s * 0.22f, y + s * 0.32f, s * 0.14f);
+                g.setColor(0xFF90A4AE);
+                g.fillRect(x + s * 0.05f, y + s * 0.18f, x + s * 0.4f, y + s * 0.26f);
+                g.fillRect(x + s * 0.05f, y + s * 0.38f, x + s * 0.4f, y + s * 0.46f);
+                g.setStrokeWidth(s * 0.09f);
+                g.setColor(0xFFCFD8DC);
+                g.line(x + s * 0.3f, y - s * 0.15f, x + s * 0.3f, y - s * 0.7f);
+                g.setColor(0xFFCE93D8);
+                for (int k = 1; k <= 2; k++) {
+                    float r = s * 0.2f * k;
+                    int n = 6;
+                    for (int i = 0; i <= n; i++) {
+                        float a = -M.PI * 0.85f + M.PI * 0.7f * i / n;
+                        P[i * 2] = x + s * 0.3f + M.cos(a) * r;
+                        P[i * 2 + 1] = y - s * 0.7f + M.sin(a) * r;
+                    }
+                    g.strokePoly(P, n + 1, false);
+                }
                 break;
             }
             default: {

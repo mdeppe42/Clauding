@@ -9,6 +9,8 @@ import java.util.Random;
 public final class AiDriver {
     public float skill;
     public float corner;
+    /** Stays on the main track (steering assist of the player). */
+    public boolean noShortcuts;
     private final float bias;
     private float lane;
     private float stuck, reverse, reverseSteer, forward, forwardSteer;
@@ -45,7 +47,7 @@ public final class AiDriver {
                 int ahead = t.wrap(t.branches[b].from - c.idx);
                 if (ahead < RN && ahead > 0 && !decided[b]) {
                     decided[b] = true;
-                    take[b] = rnd.nextFloat() < t.branches[b].aiChance;
+                    take[b] = !noShortcuts && rnd.nextFloat() < t.branches[b].aiChance;
                 } else if (ahead >= RN + 8) {
                     decided[b] = false;
                 }
@@ -190,7 +192,7 @@ public final class AiDriver {
 
         // speed for the sharpest corner within braking distance
         float decel = c.spec.brake * 0.7f;
-        float grip = t.def.roadGrip;
+        float grip = t.def.roadGrip * race.gripFactor;
         float omega = c.spec.turn * 0.72f * corner * (0.7f + 0.3f * grip);
         float brakeDist = v * v / (2f * decel) + 90f;
         int span = M.clamp(Math.round(brakeDist / Track.SPACING), 8, RN);

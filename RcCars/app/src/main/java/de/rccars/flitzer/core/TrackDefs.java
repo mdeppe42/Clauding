@@ -43,7 +43,7 @@ public final class TrackDefs {
     // ------------------------------------------------------------------ helpers
 
     /** Clearance of props behind the walls. */
-    private static final float PROP_GAP = 34f;
+    static final float PROP_GAP = 34f;
 
     /**
      * Centerline control points of a loop wound around a chain of circles (cx, cy, signed radius;
@@ -151,7 +151,7 @@ public final class TrackDefs {
      * Fills a rectangle densely with props behind the walls: kinds are picked at random, radius
      * between rmin and rmax; keepOut holds ellipses (cx, cy, rx, ry) to leave free.
      */
-    private static void fill(TrackDef d, Path p, Random r, int count, float x0, float y0, float x1, float y1,
+    static void fill(TrackDef d, Path p, Random r, int count, float x0, float y0, float x1, float y1,
                              int[] kinds, float rmin, float rmax, float... keepOut) {
         int placed = 0, tries = 0;
         while (placed < count && tries < count * 40) {
@@ -173,13 +173,13 @@ public final class TrackDefs {
     }
 
     /** Places a circle prop if the spot is clear of roads and other props. */
-    private static void prop(TrackDef d, Path p, int kind, float x, float y, float rad) {
+    static void prop(TrackDef d, Path p, int kind, float x, float y, float rad) {
         if (roadGap(d, p, x, y) < d.wallMargin + PROP_GAP - 6 + rad || !free(d, x, y, rad, 2)) return;
         d.circle(kind, x, y, rad);
     }
 
     /** Places a box prop if its corners are clear of roads. */
-    private static void boxProp(TrackDef d, Path p, int kind, float x, float y, float hw, float hh, int color) {
+    static void boxProp(TrackDef d, Path p, int kind, float x, float y, float hw, float hh, int color) {
         float need = d.wallMargin + PROP_GAP - 10;
         if (roadGap(d, p, x - hw, y - hh) < need || roadGap(d, p, x + hw, y - hh) < need
                 || roadGap(d, p, x - hw, y + hh) < need || roadGap(d, p, x + hw, y + hh) < need

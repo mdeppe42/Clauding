@@ -9,14 +9,20 @@ import android.view.View;
 import de.rccars.flitzer.core.Game;
 
 /**
- * Hardware accelerated view that runs the game loop: every vsync it updates the game,
- * draws it and schedules the next frame. Touches are forwarded to the game (all on the UI thread).
+ * Hardware accelerated view that runs the game loop: every vsync (or every second one in the
+ * battery saver) it updates the game, draws it and schedules the next frame. Touches are forwarded to the game (all on the UI thread).
  */
 final class GameView extends View {
     private final Game game;
     private final AndroidGfx gfx = new AndroidGfx();
     private long last;
     private boolean running;
+    private final Runnable next = new Runnable() {
+        @Override
+        public void run() {
+            if (running) invalidate();
+        }
+    };
 
     GameView(Context context, Game game) {
         super(context);
@@ -44,7 +50,15 @@ final class GameView extends View {
         if (running) game.update(dt);
         gfx.setCanvas(canvas);
         game.render(gfx, getWidth(), getHeight());
-        if (running) postInvalidateOnAnimation();
+        if (!running) return;
+        // battery saver: wait out the rest of the frame interval instead of drawing every vsync
+        int interval = game.frameIntervalMs();
+        if (interval <= 0) {
+            postInvalidateOnAnimation();
+        } else {
+            long spent = (System.nanoTime() - now) / 1000000L;
+            postOnAnimationDelayed(next, Math.max(0, interval - spent - 4));
+        }
     }
 
     @SuppressLint("ClickableViewAccessibility")

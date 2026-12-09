@@ -1,14 +1,17 @@
 package de.rccars.flitzer.desktop;
 
+import de.rccars.flitzer.core.Editor;
 import de.rccars.flitzer.core.GImage;
 import de.rccars.flitzer.core.Gfx;
 import de.rccars.flitzer.core.M;
 import de.rccars.flitzer.core.Obstacle;
 import de.rccars.flitzer.core.Path;
+import de.rccars.flitzer.core.Settings;
 import de.rccars.flitzer.core.Track;
 import de.rccars.flitzer.core.TrackDef;
 import de.rccars.flitzer.core.TrackDefs;
 import de.rccars.flitzer.core.TrackTiles;
+import de.rccars.flitzer.core.Variants;
 
 import javax.imageio.ImageIO;
 import java.io.File;
@@ -28,19 +31,42 @@ public final class TrackCheck {
         DesktopPlatform platform = new DesktopPlatform(new File(out, "check.properties"));
         for (int k = 0; k < TrackDefs.count(); k++) {
             if (only >= 0 && k != only) continue;
-            TrackDef d = TrackDefs.get(k);
-            long t0 = System.nanoTime();
-            Track t = new Track(d);
-            long t1 = System.nanoTime();
-            System.out.println("== " + d.name + ": n=" + t.n + " length=" + Math.round(t.length) + " barriers="
-                    + t.barriers.size() + " obstacles=" + t.obstacles.size() + " build " + (t1 - t0) / 1000000 + " ms");
-            ok &= check(t, d);
-            plan(t, new File(out, "plan" + k + ".png"));
-            if (!planOnly) {
-                long t2 = System.nanoTime();
-                GImage img = TrackTiles.overview(platform, t, args.length > 3 ? Integer.parseInt(args[3]) : 1100);
-                System.out.println("   overview " + (System.nanoTime() - t2) / 1000000 + " ms");
-                ImageIO.write(((J2DImage) img).image(), "png", new File(out, "track" + k + ".png"));
+            for (int v = 0; v < 4; v++) {
+                TrackDef d = Variants.make(TrackDefs.get(k), v);
+                long t0 = System.nanoTime();
+                Track t = new Track(d);
+                long t1 = System.nanoTime();
+                System.out.println("== " + d.name + " [" + Settings.VARIANTS[v] + "]: n=" + t.n + " length="
+                        + Math.round(t.length) + " barriers=" + t.barriers.size() + " obstacles=" + t.obstacles.size()
+                        + " build " + (t1 - t0) / 1000000 + " ms");
+                ok &= check(t, d);
+                plan(t, new File(out, v == 0 ? "plan" + k + ".png" : "plan" + k + "_" + v + ".png"));
+                if (!planOnly && v == 0) {
+                    long t2 = System.nanoTime();
+                    GImage img = TrackTiles.overview(platform, t, args.length > 3 ? Integer.parseInt(args[3]) : 1100);
+                    System.out.println("   overview " + (System.nanoTime() - t2) / 1000000 + " ms");
+                    ImageIO.write(((J2DImage) img).image(), "png", new File(out, "track" + k + ".png"));
+                }
+            }
+        }
+        // the editor's starting layout, built with every theme, must pass the same checks
+        if (only < 0) {
+            for (int th = 0; th < Editor.THEME_NAMES.length; th++) {
+                Editor e = Editor.starter(th);
+                String why = e.validate();
+                if (why != null) {
+                    System.out.println("== editor starter " + th + ": FAIL " + why);
+                    ok = false;
+                    continue;
+                }
+                for (int v = 0; v < 4; v++) {
+                    TrackDef d = Variants.make(e.build(th % Editor.SLOTS), v);
+                    Track t = new Track(d);
+                    System.out.println("== editor starter, theme " + Editor.THEME_NAMES[th] + " [" + Settings.VARIANTS[v]
+                            + "]: n=" + t.n + " obstacles=" + t.obstacles.size());
+                    ok &= check(t, d);
+                    if (v == 0) plan(t, new File(out, "plan_editor" + th + ".png"));
+                }
             }
         }
         System.out.println(ok ? "ALL TRACK CHECKS PASSED" : "TRACK CHECKS FAILED");

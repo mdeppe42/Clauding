@@ -24,6 +24,10 @@ public final class WorldRenderer {
     private int[] liveIdx;
     private float time;
     private float camVX, camVY;
+    /** 0 low, 1 medium, 2 high: ambient animation, sunlight and vignette are left out at low quality. */
+    public int quality = 2;
+    private final boolean evening, rain;
+    private final float[] rainPts = new float[4 * 160];
 
     // per car slope for drawing
     private final float[] lastPitch, lastRoll;
@@ -46,6 +50,8 @@ public final class WorldRenderer {
         for (int i = 0; i < sc.n; i++) if (sc.live[i]) liveIdx[nl++] = i;
         lastPitch = new float[race.cars.length];
         lastRoll = new float[race.cars.length];
+        evening = race.weather == Settings.EVENING && !th.night;
+        rain = race.weather == Settings.RAIN;
     }
 
     private void add(int type, int idx, float key) {
@@ -87,8 +93,9 @@ public final class WorldRenderer {
         g.scale(1, Proj.K);
         race.skids.draw(g, l, t / Proj.K, r, b / Proj.K + 40, 3.4f);
         g.restore();
-        ambient.under(g, l, t, r, b, time);
+        if (quality > 0) ambient.under(g, l, t, r, b, time);
         decals(g, l, t, r, b);
+        if (rain) puddles(g, l, t, r, b);
 
         float ml = l - 120, mr = r + 120, mt = t - 160, mb = b + 160;
         // shadows of moving things
@@ -223,10 +230,11 @@ public final class WorldRenderer {
             }
         }
 
+        drawGhost(g);
         race.particles.draw(g, l, t, r, b);
         effects(g, l, t, r, b);
-        ambient.over(g, l, t, r, b, time, race.cars);
-        if (th.night) nightLights(g, l, t, r, b);
+        if (quality > 0) ambient.over(g, l, t, r, b, time, race.cars);
+        if (th.night && quality > 0) nightLights(g, l, t, r, b);
         g.restore();
         atmosphere(g, sw, sh);
     }
@@ -365,8 +373,13 @@ public final class WorldRenderer {
         Items it = race.items;
         for (int i = 0; i < race.cars.length; i++) {
             Car c = race.cars[i];
-            if (c.shock > 0 && carVisible(c)) ItemPainter.shockArcs(g, c, time);
+            if (!carVisible(c)) continue;
+            if (c.shock > 0) ItemPainter.shockArcs(g, c, time);
+            if (c.shield > 0) ItemPainter.shieldBubble(g, c, time);
+            if (c.magnetTarget != null && c.magnetPull > 0) ItemPainter.magnetBeam(g, c, c.magnetTarget, time);
+            if (c.jammed > 0) ItemPainter.jammedSparks(g, c, time);
         }
+        if (it.jamT > 0) ItemPainter.jamRing(g, it.jamX, it.jamY, it.jamT);
         for (int i = 0; i < Items.MAXE; i++) {
             if (it.eT[i] <= 0) continue;
             ItemPainter.explosion(g, it.eX[i], it.eY[i], it.eZ[i], it.eT[i] / 0.45f);
@@ -375,6 +388,89 @@ public final class WorldRenderer {
             if (it.lT[i] <= 0) continue;
             ItemPainter.bolt(g, it.lX[i], it.lY[i], it.lZ[i], it.lSeed[i], it.lT[i] / 0.5f, time);
         }
+    }
+
+    // ------------------------------------------------------------------ ghost & weather
+
+    /** The best lap as a see-through car. */
+    private void drawGhost(Gfx g) {
+        if (!race.ghostVisible || race.player == null) return;
+        Ghost.Sample s = race.ghostNow;
+        Car p = race.player;
+        float d = M.len(s.x - p.x, s.y - p.y);
+        float a = 0.42f * M.clamp((d - 20f) / 60f, 0.25f, 1f);
+        g.setAlpha(a);
+        synchronized (TrackTiles.LOCK) {
+            CarRenderer.draw(g, p.spec.style, p.spec.length, p.spec.width, 0xFFB3E5FC, s.x, s.y, s.z, s.a, 0, 0, 0, time * 20f,
+                    false);
+        }
+        g.setAlpha(1f);
+    }
+
+    private void puddles(Gfx g, float l, float t, float r, float b) {
+        for (int i = 0; i < race.pdX.length; i++) {
+            float x = race.pdX[i], y = race.pdY[i], rx = race.pdRx[i], ry = race.pdRy[i];
+            if (x + rx < l || x - rx > r || (y + rx) * Proj.K < t || (y - rx) * Proj.K > b) continue;
+            g.save();
+            g.translate(x, y * Proj.K);
+            g.scale(1, Proj.K);
+            g.rotate(race.pdA[i]);
+            g.radialGradient(-rx * 0.2f, -ry * 0.3f, rx * 1.1f, 0x7090A4B8, 0x50384858);
+            g.fillOval(0, 0, rx, ry);
+            g.setColor(0x40DDEEFF);
+            g.fillOval(-rx * 0.25f, -ry * 0.35f, rx * 0.45f, ry * 0.18f);
+            // rain rings
+            g.setStrokeWidth(1.2f);
+            for (int k = 0; k < 3; k++) {
+                float ph = (time * 0.9f + k * 0.37f + i * 0.13f) % 1f;
+                int cyc = (int) (time * 0.9f + k * 0.37f + i * 0.13f);
+                float jx = (Noise.hash(cyc * 7 + k, i) - 0.5f) * rx * 1.1f;
+                float jy = (Noise.hash(i, cyc * 5 + k) - 0.5f) * ry * 1.1f;
+                g.setColor(M.withAlpha(0xFFE3F2FD, (int) ((1f - ph) * 140)));
+                g.strokeCircle(jx, jy, 2f + ph * 10f);
+            }
+            g.restore();
+        }
+        // drops hitting the road around the camera
+        if (quality == 0) return;
+        g.setStrokeWidth(1f);
+        float cell = 110f;
+        int c0 = (int) (l / cell) - 1, c1 = (int) (r / cell) + 1;
+        int r0 = (int) (t / Proj.K / cell) - 1, r1 = (int) (b / Proj.K / cell) + 1;
+        for (int cr = r0; cr <= r1; cr++) {
+            for (int cc = c0; cc <= c1; cc++) {
+                float ph = (time * 1.6f + Noise.hash(cc, cr)) % 1f;
+                int cyc = (int) (time * 1.6f + Noise.hash(cc, cr));
+                float x = (cc + Noise.hash(cc + cyc * 13, cr)) * cell, y = (cr + Noise.hash(cc, cr + cyc * 17)) * cell;
+                g.setColor(M.withAlpha(0xFFE8F0F8, (int) ((1f - ph) * 90)));
+                g.save();
+                g.translate(x, y * Proj.K);
+                g.scale(1, Proj.K);
+                g.strokeCircle(0, 0, 1.5f + ph * 7f);
+                g.restore();
+            }
+        }
+    }
+
+    /** Falling rain in screen space. */
+    private void rainStreaks(Gfx g, float sw, float sh) {
+        int n = quality == 0 ? 50 : (quality == 1 ? 100 : 160);
+        float len = sh * 0.035f;
+        float[] p = rainPts;
+        for (int i = 0; i < n; i++) {
+            float hx = Noise.hash(i, 3), hy = Noise.hash(7, i), hs = Noise.hash(i, i + 11);
+            float speed = sh * (1.3f + hs * 0.8f);
+            float y = ((hy * (sh + 80) + time * speed) % (sh + 80)) - 40;
+            float x = ((hx * (sw + 100) - time * speed * 0.18f) % (sw + 100) + sw + 100) % (sw + 100) - 50;
+            float l = len * (0.7f + hs * 0.6f);
+            p[i * 4] = x;
+            p[i * 4 + 1] = y;
+            p[i * 4 + 2] = x - l * 0.18f;
+            p[i * 4 + 3] = y + l;
+        }
+        g.setStrokeWidth(Math.max(1f, sh / 600f));
+        g.setColor(0x70D8E4EE);
+        g.lines(p, n);
     }
 
     // ------------------------------------------------------------------ atmosphere
@@ -395,12 +491,13 @@ public final class WorldRenderer {
     }
 
     private void atmosphere(Gfx g, float sw, float sh) {
+        float s = sh / race.viewH;
+        float cx = camVX, cy = camVY;
+        boolean dark = th.night || evening;
         if (th.night) {
             // moonlit darkness with warm pools around lanterns and pumpkins
             g.setColor(0x50060A1C);
             g.fillRect(0, 0, sw, sh);
-            float s = sh / race.viewH;
-            float cx = camVX, cy = camVY;
             for (int i = 0; i < race.statics.size(); i++) {
                 Obstacle o = race.statics.get(i);
                 if (o.kind != Obstacle.LANTERN) continue;
@@ -420,30 +517,60 @@ public final class WorldRenderer {
                 g.radialGradient(sx, sy, rad, 0x40FF9800, 0x00FF9800);
                 g.fillCircle(sx, sy, rad);
             }
-            // headlights of the cars
+        }
+        if (evening) {
+            // dusk: warm low sun at the top, blue-violet shade below
+            g.linearGradient(0, 0, 0x46FF8A3D, 0, sh, 0x68221440);
+            g.fillRect(0, 0, sw, sh);
+            g.setColor(0x34000814);
+            g.fillRect(0, 0, sw, sh);
+        }
+        if (dark) {
+            // headlights and tail lights of the cars
+            float hl = evening ? 1.6f : 1f;
             for (int i = 0; i < race.cars.length; i++) {
                 Car c = race.cars[i];
                 if (!carVisible(c)) continue;
-                float hx = c.x + M.cos(c.a) * 60, hy = c.y + M.sin(c.a) * 60;
+                float ca = M.cos(c.a), sa = M.sin(c.a);
+                float hx = c.x + ca * 62, hy = c.y + sa * 62;
                 float sx = (hx - cx) * s + sw / 2, sy = (Proj.vy(hy, c.z) - cy) * s + sh / 2;
-                float rad = 55 * s;
-                g.radialGradient(sx, sy, rad, 0x30FFF8E1, 0x00FFF8E1);
+                if (sx < -200 || sx > sw + 200 || sy < -200 || sy > sh + 200) continue;
+                float rad = 58 * s * hl;
+                g.radialGradient(sx, sy, rad, M.alpha(0xFFFFF8E1, 0.19f * hl), 0x00FFF8E1);
                 g.fillCircle(sx, sy, rad);
+                float tx = c.x - ca * c.spec.length * 0.5f, ty = c.y - sa * c.spec.length * 0.5f;
+                float qx = (tx - cx) * s + sw / 2, qy = (Proj.vy(ty, c.z + 10) - cy) * s + sh / 2;
+                float tr = 14 * s * (c.inBrake > 0 ? 1.6f : 1f);
+                g.radialGradient(qx, qy, tr, c.inBrake > 0 ? 0x99FF1744 : 0x55FF1744, 0x00FF1744);
+                g.fillCircle(qx, qy, tr);
             }
+            if (race.ghostVisible) {
+                Ghost.Sample gs = race.ghostNow;
+                float sx = (gs.x - cx) * s + sw / 2, sy = (Proj.vy(gs.y, gs.z + 12) - cy) * s + sh / 2;
+                g.radialGradient(sx, sy, 40 * s, 0x3080D8FF, 0x0080D8FF);
+                g.fillCircle(sx, sy, 40 * s);
+            }
+        }
+        if (rain) {
+            g.setColor(0x2E2A3848);
+            g.fillRect(0, 0, sw, sh);
+            rainStreaks(g, sw, sh);
         }
         if (race.items.flash > 0) {
             g.setColor(M.alpha(0xFFE3F2FD, 0.45f * race.items.flash));
             g.fillRect(0, 0, sw, sh);
         }
-        if (!th.night) {
+        if (!dark && !rain && quality > 0) {
             // warm sunlight from the upper left, slightly cooler shade towards the lower right
             g.linearGradient(0, 0, 0x1EFFE9C4, sw, sh, 0x140A1A33);
             g.fillRect(0, 0, sw, sh);
         }
         // vignette
-        float rad = Math.max(sw, sh) * 0.75f;
-        g.radialGradient(sw / 2, sh / 2, rad, 0x00000000, th.night ? 0x80000000 : 0x40000000);
-        g.fillRect(0, 0, sw, sh);
+        if (quality > 0) {
+            float rad = Math.max(sw, sh) * 0.75f;
+            g.radialGradient(sw / 2, sh / 2, rad, 0x00000000, dark ? 0x80000000 : 0x40000000);
+            g.fillRect(0, 0, sw, sh);
+        }
         g.setColor(0xFF000000);
     }
 }

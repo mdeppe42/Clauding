@@ -12,9 +12,19 @@ public final class Particles {
     private final float[] life = new float[MAX], maxLife = new float[MAX], size = new float[MAX], grow = new float[MAX];
     private final int[] color = new int[MAX], flags = new int[MAX];
     private int next;
+    /** Share of the requested particles that are actually made (graphics quality / battery saver). */
+    public static float density = 1f;
+    private float skipAcc;
 
     public void spawn(float px, float py, float pz, float pvx, float pvy, float pvz, float lifeS, float sz, float growPerS,
                       int col, int fl) {
+        if (density < 1f) {
+            skipAcc += 1f - density;
+            if (skipAcc >= 1f) {
+                skipAcc -= 1f;
+                return;
+            }
+        }
         int i = next;
         next = (next + 1) % MAX;
         x[i] = px;
