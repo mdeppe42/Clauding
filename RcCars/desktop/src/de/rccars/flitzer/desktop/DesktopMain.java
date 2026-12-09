@@ -155,7 +155,7 @@ public final class DesktopMain {
             try {
                 synchronized (game) {
                     game.update(dt);
-                    game.render(new J2DGfx(g2), canvas.getWidth(), canvas.getHeight());
+                    game.render(new J2DGfx(g2, canvas.getWidth(), canvas.getHeight()), canvas.getWidth(), canvas.getHeight());
                 }
             } finally {
                 g2.dispose();

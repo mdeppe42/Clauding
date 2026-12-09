@@ -4,7 +4,7 @@ import java.util.ArrayList;
 
 /** Garage: spend the coins won in races on better tires, motor and battery for each car. */
 final class GarageScreen {
-    private static final int BACK = 1, CAR_PREV = 2, CAR_NEXT = 3, BUY = 10, DONE = 20;
+    private static final int BACK = 1, CAR_PREV = 2, CAR_NEXT = 3, BUY = 10, DONE = 20, DESIGN = 21;
     private static final String[] HELP = {"Mehr Grip, bessere Lenkung", "Höheres Spitzentempo",
             "Beschleunigung und Turbo"};
 
@@ -47,17 +47,17 @@ final class GarageScreen {
         CarSpec base = CarSpec.ALL[st.car];
         CarSpec cs = st.tunedCar(st.car);
         float carY = 250;
-        g.setColor(0x16000000);
-        g.fillOval(ccx, carY + 26, 160, 50);
-        g.save();
-        g.translate(ccx, carY + 16);
-        g.scale(3.6f, 3.6f);
         float ang = t * 0.5f;
+        Ui.turntable(g, ccx, carY + 34, 150, ang, t);
+        CarSprites sp = CarSprites.get(game.platform, cs.style, cs.length, cs.width, CarSpec.COLORS[st.color],
+                game.designs[st.car], 0, 48, 3.2f * game.scale, 2, false, false);
+        g.save();
+        g.translate(ccx, carY + 28);
+        g.scale(3.2f, 3.2f);
         synchronized (TrackTiles.LOCK) {
-            G3.shadowRot(g, 4, 5, ang, cs.length * 0.62f, cs.width * 0.75f, 0.45f);
-            CarRenderer.draw(g, cs.style, cs.length, cs.width, CarSpec.COLORS[st.color], 0, 0, 0, ang, 0, 0,
-                    0.3f * M.sin(t * 1.7f), t * 6f, false);
+            G3.shadowRot(g, 3, 4, ang, cs.length * 0.62f, cs.width * 0.75f, 0.42f);
         }
+        sp.drawStill(g, ang, 0.3f * M.sin(t * 1.7f), t * 6f, t, false);
         g.restore();
         Ui.arrowButton(g, ui, CAR_PREV, l + 40, carY, 30, false);
         Ui.arrowButton(g, ui, CAR_NEXT, r - 40, carY, 30, true);
@@ -77,7 +77,8 @@ final class GarageScreen {
         int[] lv = {cs.tires, cs.motor, cs.battery};
         for (int k = 0; k < 3; k++) part(g, st, k, lv[k], l + 18, 156 + k * 142, r - 18);
 
-        Ui.pill(g, ui, DONE, cx - 130, 626, cx + 130, 690, "Fertig", 0xFF43A047, 0xFFFFFFFF, 30);
+        Ui.pill(g, ui, DESIGN, cx - 290, 626, cx - 20, 690, "Gestalten", 0xFF8E24AA, 0xFFFFFFFF, 28);
+        Ui.pill(g, ui, DONE, cx + 20, 626, cx + 290, 690, "Fertig", 0xFF43A047, 0xFFFFFFFF, 30);
         if (bannerT > 0 && banner != null) {
             float a = Math.min(1, bannerT * 2);
             g.setColor(M.alpha(0xEE1B5E20, a));
@@ -154,6 +155,12 @@ final class GarageScreen {
                 st.save();
                 game.show(Game.MENU);
                 break;
+            case DESIGN:
+                st.save();
+                game.design.open();
+                game.show(Game.DESIGN);
+                game.sfx(Sfx.CLICK, 0.8f);
+                return;
             case CAR_PREV:
                 st.car = (st.car + CarSpec.ALL.length - 1) % CarSpec.ALL.length;
                 break;

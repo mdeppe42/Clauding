@@ -309,6 +309,15 @@ public final class PropPainter {
     }
 
     private static void tree(Gfx g, float x, float y, float r, float h, int leaf, int v) {
+        // every tree a little different: leaf color, crown size and shape (from its position)
+        int seed = Math.round(x * 3.1f) * 73 + Math.round(y * 1.7f) * 151;
+        float h1 = hash01(seed), h2 = hash01(seed + 1), h3 = hash01(seed + 2), h4 = hash01(seed + 3);
+        if (h1 < 0.33f) leaf = M.mix(leaf, 0xFF93AC3A, 0.24f);
+        else if (h1 > 0.7f) leaf = M.mix(leaf, 0xFF22543C, 0.26f);
+        if (h4 > 0.94f) leaf = M.mix(leaf, 0xFFC8782A, 0.42f); // turning early
+        float crown = 1.5f * (0.88f + 0.26f * h2);
+        int clumps = 16 + (int) (h3 * 9);
+        float flat = 0.85f + 0.3f * h3;
         // trunk with bark lines and a root flare
         G3.frustum(g, x, y, 0, r * 0.78f, r * 0.55f, h * 0.5f, 0xFF6B4B32, 0);
         g.setColor(0x40000000);
@@ -317,7 +326,7 @@ public final class PropPainter {
             float bx = x + k * r * 0.28f;
             g.line(bx, G3.vy(y + r * 0.6f, 4), bx + k * 0.6f, G3.vy(y + r * 0.6f, h * 0.42f));
         }
-        canopy(g, x, y, h * 0.76f, r * 1.5f, leaf, v, 20, 1f);
+        canopy(g, x, y, h * (0.72f + 0.1f * h2), r * crown, leaf, v + (seed & 15) * 3, clumps, flat);
     }
 
     private static final float[] CL = new float[40 * 6];
@@ -364,8 +373,15 @@ public final class PropPainter {
             int o = CORD[k] * 6;
             float px = CL[o], py = CL[o + 1], pz = CL[o + 2], rad = CL[o + 3], sh = CL[o + 4], hv = CL[o + 5];
             int base = M.mix(leaf, hv < 0.5f ? 0xFF8BAA3C : 0xFF2E6B3A, 0.18f * Math.abs(hv - 0.5f) * 2f);
-            int col = Proj.lit(base, sh * 0.95f);
+            // a clear split between the sunny and the shaded side of the crown
+            float contrast = 0.52f + (sh - 0.52f) * 1.25f;
+            int col = Proj.lit(base, contrast * (0.86f + 0.1f * Proj.shadowStrength));
             G3.sphere(g, px, py, pz, rad, col);
+            if (sh > 0.85f) {
+                // sunlit rim
+                g.setColor(M.alpha(Proj.lit(base, 1.45f), 0.35f * (sh - 0.85f) / 0.22f));
+                g.fillCircle(px + Proj.LX * rad * 0.3f, G3.vy(py, pz) - rad * 0.25f, rad * 0.55f);
+            }
             // leaf speckles: light towards the sun, dark on the far side
             float cy = G3.vy(py, pz);
             for (int q = 0; q < 6; q++) {
@@ -425,22 +441,52 @@ public final class PropPainter {
         branch(g, x2, y, z + dz, w * 0.62f, a + 0.5f, len * 0.7f, depth - 1);
     }
 
+    /** Positions of the cars this frame (x, y pairs): plants nearby bend away from them. */
+    static float[] pushers = new float[0];
+    static int pusherCount;
+
+    /** Sets where the cars are, before the animated plants are drawn. */
+    static void setPushers(Car[] cars) {
+        if (pushers.length < cars.length * 2) pushers = new float[cars.length * 2];
+        int n = 0;
+        for (int i = 0; i < cars.length; i++) {
+            if (cars[i].z > 30) continue;
+            pushers[n * 2] = cars[i].x;
+            pushers[n * 2 + 1] = cars[i].y;
+            n++;
+        }
+        pusherCount = n;
+    }
+
     private static void reeds(Gfx g, float x, float y, float r, float h, int v, float time) {
         // a gust running through the stalks
         float gust = M.sin(time * 1.7f + x * 0.013f + y * 0.007f) + 0.4f * M.sin(time * 3.9f + v);
+        // pushed aside by cars driving close by
+        float pushX = 0, pushY = 0, reach = r + 46f;
+        for (int k = 0; k < pusherCount; k++) {
+            float dx = x - pushers[k * 2], dy = y - pushers[k * 2 + 1];
+            float d2 = dx * dx + dy * dy;
+            if (d2 > reach * reach || d2 < 1e-3f) continue;
+            float d = M.sqrt(d2), f = (1f - d / reach) * 26f;
+            pushX += dx / d * f;
+            pushY += dy / d * f;
+        }
         g.setStrokeWidth(2f);
         for (int i = 0; i < 14; i++) {
             float a = i * 2.39996f;
             float d = r * M.sqrt((i + 0.5f) / 14f);
             float px = x + M.cos(a) * d, py = y + M.sin(a) * d * 0.8f;
             float hh = h * (0.65f + 0.35f * ((i * 7 + v) % 5) / 4f);
-            float bend = ((i * 13) % 7 - 3) * 2.5f + gust * (2.5f + (i % 4)) * (hh / h);
+            float k = hh / h;
+            float bend = ((i * 13) % 7 - 3) * 2.5f + gust * (2.5f + (i % 4)) * k + pushX * k;
+            float by = pushY * k;
+            float top = hh * (1f - Math.min(0.45f, (Math.abs(pushX) + Math.abs(pushY)) * 0.012f));
             g.setColor(i % 3 == 0 ? 0xFF7C9A3C : (i % 3 == 1 ? 0xFF5E7E2C : 0xFF8FA84A));
-            g.line(px, G3.vy(py, 0), px + bend, G3.vy(py, hh));
+            g.line(px, G3.vy(py, 0), px + bend, G3.vy(py + by, top));
             if (i % 3 == 0) {
                 g.setColor(0xFF5D4030);
                 g.setStrokeWidth(4.5f);
-                g.line(px + bend * 0.92f, G3.vy(py, hh * 0.78f), px + bend * 0.97f, G3.vy(py, hh * 0.92f));
+                g.line(px + bend * 0.92f, G3.vy(py + by * 0.92f, top * 0.78f), px + bend * 0.97f, G3.vy(py + by * 0.97f, top * 0.92f));
                 g.setStrokeWidth(2f);
             }
         }

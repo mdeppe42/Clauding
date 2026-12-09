@@ -1,9 +1,9 @@
 package de.rccars.flitzer.core;
 
-/** Settings: sound, music, steering, steering assist, graphics quality and battery saver. */
+/** Settings: sound, music, steering, steering assist, graphics quality, miniature look and battery saver. */
 final class OptionsScreen {
-    private static final int BACK = 1, SOUND = 10, MUSIC = 11, STEER = 12, ASSIST = 13, QUALITY = 14, BATTERY = 15, DONE = 20;
-    private static final int ROWS = 6;
+    private static final int BACK = 1, SOUND = 10, MUSIC = 11, STEER = 12, ASSIST = 13, QUALITY = 14, BATTERY = 15, TILT = 16, DONE = 20;
+    private static final int ROWS = 7;
 
     final Ui ui = new Ui();
     private final Game game;
@@ -27,41 +27,45 @@ final class OptionsScreen {
         Ui.text(g, "OPTIONEN", cx, 74, 48, Gfx.ALIGN_CENTER, 0xFFFFD740);
         float l = cx - 400, r = cx + 400;
         Ui.panel(g, l, 100, r, 604, 0xE6F5F7FA);
-        float y = 118;
+        float y = 112, step = 70;
         row(g, SOUND, l + 20, y, r - 20, "Geräusche", "Motoren, Treffer, Tiere", st.sound ? "An" : "Aus", st.sound);
-        y += 78;
+        y += step;
         row(g, MUSIC, l + 20, y, r - 20, "Musik", "Eigene Melodie je Strecke", st.music ? "An" : "Aus", st.music);
-        y += 78;
+        y += step;
         String[] steerHelp = {"Links/Rechts-Tasten unten", "Daumen-Joystick: stufenlos lenken", "Handy neigen zum Lenken"};
         row(g, STEER, l + 20, y, r - 20, "Lenkung", steerHelp[st.steer], Settings.STEER[st.steer], true);
-        y += 78;
+        y += step;
         String[] assistHelp = {"Du lenkst und bremst allein", "Sanft zur Ideallinie, bremst vor engen Kurven",
                 "Hält das Auto auf Kurs – ideal für Kinder"};
         row(g, ASSIST, l + 20, y, r - 20, "Lenkhilfe", assistHelp[st.assist], Settings.ASSIST[st.assist], st.assist > 0);
-        y += 78;
+        y += step;
         String[] qHelp = {"Weniger Effekte, schnellere Grafik", "Ausgewogen", "Alle Effekte, schärfste Bilder"};
         row(g, QUALITY, l + 20, y, r - 20, "Grafik", qHelp[st.quality], Settings.QUALITY[st.quality], true);
-        y += 78;
+        y += step;
+        String tiltHelp = st.quality == 2 && !st.battery ? "Unschärfe oben und unten wie bei einem Modellfoto"
+                : "Nur mit Grafik „Hoch“ (ab Android 12, sonst ohne Unschärfe)";
+        row(g, TILT, l + 20, y, r - 20, "Miniatur-Look", tiltHelp, st.tiltShift ? "An" : "Aus", st.tiltShift);
+        y += step;
         row(g, BATTERY, l + 20, y, r - 20, "Akkusparmodus", "30 Bilder pro Sekunde, weniger Effekte", st.battery ? "An" : "Aus",
                 st.battery);
         Ui.pill(g, ui, DONE, cx - 130, 626, cx + 130, 690, "Fertig", 0xFF43A047, 0xFFFFFFFF, 30);
     }
 
     private void row(Gfx g, int id, float l, float y, float r, String label, String help, String value, boolean on) {
-        float b = y + 66;
+        float b = y + 62;
         ui.add(id, l, y, r, b);
         boolean down = ui.pressed() == id;
-        boolean foc = id - SOUND == focus;
+        boolean foc = id == ORDER[focus];
         g.setColor(down ? 0x30000000 : (foc ? 0x1E1565C0 : 0x12000000));
         g.fillRoundRect(l, y, r, b, 18);
-        Ui.plainText(g, label, l + 24, y + 30, 23, Gfx.ALIGN_LEFT, 0xFF263238, true);
-        Ui.plainText(g, help, l + 24, y + 54, 16, Gfx.ALIGN_LEFT, 0xFF607D8B, false);
+        Ui.plainText(g, label, l + 24, y + 28, 23, Gfx.ALIGN_LEFT, 0xFF263238, true);
+        Ui.plainText(g, help, l + 24, y + 51, 16, Gfx.ALIGN_LEFT, 0xFF607D8B, false);
         float pw = 190, pl = r - 14 - pw;
         int color = on ? 0xFF1565C0 : 0xFF90A4AE;
         g.setColor(down ? M.darker(color, 0.15f) : color);
-        g.fillRoundRect(pl, y + 12, r - 14, b - 12, 21);
+        g.fillRoundRect(pl, y + 11, r - 14, b - 11, 20);
         g.setColor(0xFFFFFFFF);
-        g.text(value, (pl + r - 14) / 2, y + 41, 21, Gfx.ALIGN_CENTER, true);
+        g.text(value, (pl + r - 14) / 2, y + 39, 21, Gfx.ALIGN_CENTER, true);
     }
 
     void click(int id) {
@@ -92,12 +96,23 @@ final class OptionsScreen {
                 st.battery = !st.battery;
                 game.applyQuality();
                 break;
+            case TILT:
+                st.tiltShift = !st.tiltShift;
+                break;
             default:
                 break;
         }
-        if (id >= SOUND && id <= BATTERY) focus = id - SOUND;
+        if (id >= SOUND && id <= TILT) focus = focusOf(id);
         st.save();
         game.sfx(Sfx.CLICK, 0.8f);
+    }
+
+    /** Row ids from top to bottom. */
+    private static final int[] ORDER = {SOUND, MUSIC, STEER, ASSIST, QUALITY, TILT, BATTERY};
+
+    private static int focusOf(int id) {
+        for (int i = 0; i < ORDER.length; i++) if (ORDER[i] == id) return i;
+        return 0;
     }
 
     void key(int code) {
@@ -110,7 +125,7 @@ final class OptionsScreen {
                 break;
             case Game.KEY_ENTER:
             case Game.KEY_RIGHT:
-                click(SOUND + focus);
+                click(ORDER[focus]);
                 break;
             default:
                 break;

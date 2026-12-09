@@ -34,10 +34,126 @@ public final class GroundPainter {
         humps = new Track.Ramp[nh];
         nh = 0;
         for (int i = 0; i < t.ramps.length; i++) if (t.ramps[i].type == TrackDef.RAMP_HUMP) humps[nh++] = t.ramps[i];
+        findReflections();
     }
 
     private final TrackDef.Decor[] fields;
     private final Track.Ramp[] humps;
+    /** Weather of the race; rain makes the roads dark and glossy. */
+    public int weather;
+
+    // things mirrored in the water: x, y, crown height, crown radius, trunk radius, top, color
+    private float[] rfX = new float[0], rfY, rfZ, rfR, rfT, rfTop;
+    private int[] rfC;
+    private int rfN;
+
+    /** Trees and tall things standing close enough to water to be mirrored in it. */
+    private void findReflections() {
+        int n = 0;
+        int cap = 32;
+        rfX = new float[cap];
+        rfY = new float[cap];
+        rfZ = new float[cap];
+        rfR = new float[cap];
+        rfT = new float[cap];
+        rfTop = new float[cap];
+        rfC = new int[cap];
+        boolean water = false;
+        for (int i = 0; i < t.zones.size(); i++) {
+            int ty = t.zones.get(i).type;
+            if (ty == Track.WATER || ty == Track.DEEP) water = true;
+        }
+        if (!water) return;
+        for (int i = 0; i < t.obstacles.size() && n < cap; i++) {
+            Obstacle o = t.obstacles.get(i);
+            if (o.dynamic()) continue;
+            float z, cr, tr, top;
+            int col;
+            switch (o.kind) {
+                case Obstacle.TREE:
+                    z = o.height * 0.76f;
+                    cr = o.r * 1.5f;
+                    tr = o.r * 0.6f;
+                    col = o.color != 0 ? o.color : 0xFF3D7027;
+                    break;
+                case Obstacle.WILLOW:
+                    z = o.height * 0.75f;
+                    cr = o.r * 1.9f;
+                    tr = o.r * 0.55f;
+                    col = 0xFF6E9A3A;
+                    break;
+                case Obstacle.LIGHTHOUSE:
+                case Obstacle.OBELISK:
+                case Obstacle.PILLAR:
+                    z = o.height * 0.5f;
+                    cr = 0;
+                    tr = o.r * 0.9f;
+                    col = 0xFFE0E0E0;
+                    break;
+                default:
+                    continue;
+            }
+            top = z + cr * 1.3f + 4;
+            if (cr == 0) top = o.height;
+            // only if water lies below it on the screen, within reach of the mirror image
+            boolean near = false;
+            for (float d = 6; d < top * Proj.H / Proj.K + 10 && !near; d += 8) {
+                int zt = zoneTypeAt(o.x, o.y + d);
+                if (zt == Track.WATER || zt == Track.DEEP) near = true;
+            }
+            if (!near) continue;
+            rfX[n] = o.x;
+            rfY[n] = o.y;
+            rfZ[n] = z;
+            rfR[n] = cr;
+            rfT[n] = tr;
+            rfTop[n] = top;
+            rfC[n] = col;
+            n++;
+        }
+        rfN = n;
+    }
+
+    private int zoneTypeAt(float x, float y) {
+        zoneAt(x, y);
+        return zoneType;
+    }
+
+    /** Mirror images of trees and towers in still water, broken up by small waves. */
+    private int reflect(int c, float x, float y, float strength) {
+        float vy = y * Proj.K;
+        for (int i = 0; i < rfN; i++) {
+            float rz = (vy - rfY[i] * Proj.K) / Proj.H;
+            if (rz <= 0 || rz > rfTop[i]) continue;
+            float wob = M.sin(y * 0.6f + x * 0.04f) * 2.4f + M.sin(y * 1.7f) * 1.1f;
+            float dx = x - rfX[i] + wob;
+            if (rfR[i] > 0) {
+                float ex = dx / (rfR[i] * 1.5f), ez = (rz - rfZ[i]) / (rfR[i] * 1.2f);
+                float edge = 1f + (Noise.fbm(x * 0.2f + i * 13, rz * 0.2f) - 0.5f) * 0.5f;
+                if (ex * ex + ez * ez < edge) {
+                    float fade = 1f - 0.35f * rz / rfTop[i];
+                    return mix(c, mul(rfC[i], 0.5f), strength * 0.5f * fade);
+                }
+            }
+            if (Math.abs(dx) < rfT[i] && rz < (rfR[i] > 0 ? rfZ[i] : rfTop[i])) {
+                return mix(c, rfR[i] > 0 ? 0xFF3A2C20 : mul(rfC[i], 0.8f), strength * 0.4f);
+            }
+        }
+        return c;
+    }
+
+    /** Color of the sky mirrored in water and on wet roads. */
+    private int skyColor() {
+        if (th.night) return 0xFF243048;
+        switch (weather) {
+            case Settings.RAIN:
+                return 0xFF8A96A2;
+            case Settings.EVENING:
+                return 0xFFF0A070;
+            default:
+                return 0xFFCFE6F5;
+        }
+    }
 
     /** Visual height of the earth humps: the driving profile, softened at the sides. */
     private float humpHeight(Track.Ramp r, float x, float y) {
@@ -210,9 +326,11 @@ public final class GroundPainter {
             float a = th.edgeSoft <= 2f ? (dd < 0 ? 1 : 0) : smooth(th.edgeSoft, -th.edgeSoft, dd);
             if (a > 0) {
                 int rc = roadColor(x, y, d, n1, n2, gr);
+                if (weather == Settings.RAIN) rc = wet(rc, x, y, d);
                 base = mix(base, rc, a);
             }
         }
+        if (weather == Settings.RAIN && d >= th.edgeSoft) base = mul(base, 0.9f);
         if (fields.length > 0) base = field(base, x, y, n1, n2, gr);
         if (humps.length > 0) {
             float hl = humpLight(x, y);
@@ -225,6 +343,17 @@ public final class GroundPainter {
             base = zone(base, zoneType, z, x, y, n1, n2, gr);
         }
         return base;
+    }
+
+    /** Rain: the road is darker and mirrors the grey sky in glossy patches, most in the wheel tracks. */
+    private int wet(int c, float x, float y, float d) {
+        c = mul(c, 0.72f);
+        float patch = Noise.fbm(x * 0.05f + 300, y * 0.05f + 120);
+        float tracks = (float) Math.exp(-sq((d + hw * 0.45f) / 9f)) + (float) Math.exp(-sq((d + hw * 0.85f) / 7f)) * 0.6f;
+        float gloss = M.clamp(smooth(0.42f, 0.7f, patch) * 0.6f + tracks * 0.25f, 0f, 0.7f);
+        // streaks of the mirrored sky along the view direction
+        float streak = 0.75f + 0.25f * M.sin(x * 0.45f + Noise.fbm(x * 0.1f, y * 0.02f) * 8f);
+        return mix(c, skyColor(), gloss * 0.42f * streak);
     }
 
     private int ground(float x, float y, float n1, float n2, float gr) {
@@ -369,6 +498,16 @@ public final class GroundPainter {
                 float wave = Noise.fbm(x * 0.9f + 3, y * 0.9f + 17);
                 c = mix(c, th.night ? 0xFF7E98A0 : 0xFFE4F2F6, smooth(0.6f, 0.78f, wave) * 0.22f);
                 c = mix(c, mul(th.shallow, 1.25f), smooth(0.55f, 0.75f, n2) * 0.12f);
+                // caustics: a bright web of focused light on the bed
+                float cn = Math.abs(Noise.fbm(x * 0.28f + 51, y * 0.34f + 7) - 0.5f) + Math.abs(Noise.fbm(x * 0.41f + 3, y * 0.37f + 90) - 0.5f) * 0.7f;
+                float web = smooth(0.08f, 0.0f, cn) * (1f - 0.6f * depth);
+                if (!th.night) c = mix(c, 0xFFF4FFF0, web * 0.35f);
+                // foam along the shore
+                float fn = Noise.fbm(x * 0.9f + 11, y * 0.9f + 33);
+                float foam = smooth(7f, 1f, z) * smooth(0.48f, 0.62f, fn);
+                c = mix(c, 0xFFF6FAFA, foam * 0.55f);
+                c = mix(c, skyColor(), 0.1f + 0.12f * depth);
+                if (rfN > 0) c = reflect(c, x, y, 0.5f + 0.5f * depth);
                 return c;
             }
             case Track.DEEP: {
@@ -382,8 +521,14 @@ public final class GroundPainter {
                 c = mul(c, 0.94f + 0.12f * n1);
                 float ripple = Noise.fbm(x * 0.45f + 71, y * 1.4f + 3);
                 c = mix(c, th.night ? 0xFF5E7A80 : 0xFFCFE9F2, smooth(0.6f, 0.72f, ripple) * 0.3f);
+                c = mix(c, skyColor(), 0.08f + 0.14f * depth);
+                if (rfN > 0) c = reflect(c, x, y, 1f);
                 if (z < 3f) c = mix(c, mul(th.shore, 0.6f), 0.6f * smooth(3f, 0, z) + 0.2f);
-                else if (z < 9f) c = mix(c, 0xFFFFFFFF, 0.1f);
+                else if (z < 12f) {
+                    // foam along the shore
+                    float fn = Noise.fbm(x * 0.8f + 11, y * 0.8f + 33);
+                    c = mix(c, 0xFFF6FAFA, 0.08f + smooth(12f, 4f, z) * smooth(0.45f, 0.6f, fn) * 0.6f);
+                }
                 return c;
             }
             case Track.MUD: {

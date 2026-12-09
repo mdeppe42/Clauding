@@ -30,6 +30,8 @@ public final class Settings {
     public int assist;
     public int quality = 2;
     public boolean battery;
+    /** Miniature look: the top and bottom of the picture are blurred (quality "Hoch" only). */
+    public boolean tiltShift;
     public int mode;
     public int variant;
     public int weather;
@@ -56,6 +58,7 @@ public final class Settings {
         assist = storage.getInt("assist", 0);
         quality = storage.getInt("quality", 2);
         battery = storage.getInt("battery", 0) != 0;
+        tiltShift = storage.getInt("tiltshift", 0) != 0;
         mode = storage.getInt("mode", 0);
         variant = storage.getInt("variant", 0);
         weather = storage.getInt("weather", 0);
@@ -98,6 +101,7 @@ public final class Settings {
         storage.putInt("steer", steer);
         storage.putInt("assist", assist);
         storage.putInt("quality", quality);
+        storage.putInt("tiltshift", tiltShift ? 1 : 0);
         storage.putInt("battery", battery ? 1 : 0);
         storage.putInt("mode", mode);
         storage.putInt("variant", variant);

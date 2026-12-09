@@ -59,7 +59,7 @@ public final class Screens {
         int w = args.length > 1 ? Integer.parseInt(args[1]) : 2400;
         int h = args.length > 2 ? Integer.parseInt(args[2]) : 1080;
         Screens s = new Screens(w, h, dir);
-        s.run(args.length > 3 && args[3].equals("tracks"));
+        s.run(args.length > 3 && (args[3].equals("tracks") || args[3].equals("all")));
     }
 
     private void waitLoading() throws InterruptedException {
@@ -94,8 +94,15 @@ public final class Screens {
     }
 
     /** From the results to the menu. */
+    /** Skips the award ceremony if it is showing (a tap anywhere). */
+    private void skipPodium() {
+        tap(game.virtualWidth() / 2, 330);
+        seconds(0.6f);
+    }
+
     private void resultsToMenu() {
         seconds(4f);
+        skipPodium();
         tap(game.virtualWidth() / 2 + 265, 623);
         frames(2);
     }
@@ -159,7 +166,9 @@ public final class Screens {
         finishRace();
         seconds(1.0f);
         shot("05_finish.png");
-        seconds(3.5f);
+        seconds(4.8f);
+        shot("05b_podium.png");
+        skipPodium();
         shot("06_results.png");
         tap(cx, 623); // replay
         seconds(4f);
@@ -177,7 +186,37 @@ public final class Screens {
         tap(cx + 348, 220); // buy tires
         frames(10);
         shot("10_garage.png");
-        tap(cx, 658);
+        // design your car
+        tap(cx - 155, 658);
+        frames(3);
+        tap(cx + 476, 234); // flames
+        tap(cx - 110 + 48 + 3 * 56, 436); // orange accent
+        frames(3);
+        shot("10b_design_paint.png");
+        tap(cx + 250, 138); // tab "Malen"
+        frames(2);
+        tap(cx - 86 + 24 * 22 + 44 + 44, 196 + 12 + 4 * 38); // brush
+        float s = game.scale();
+        for (int k = 0; k < 2; k++) {
+            float y0 = 196 + 22 * (3 + k * 5) + 11;
+            game.touchDown(1, (cx - 80) * s, y0 * s);
+            for (int x = 0; x < 24; x++) game.touchMove(1, (cx - 86 + x * 22 + 11) * s, (y0 + (x % 4) * 6) * s);
+            game.touchUp(1, (cx - 86 + 23 * 22) * s, y0 * s);
+        }
+        frames(3);
+        shot("10c_design_draw.png");
+        tap(cx + 477, 138); // tab "Teile"
+        frames(1);
+        tap(cx + 200, 205); // tires
+        tap(cx + 200, 205);
+        tap(cx + 200, 321); // spoiler
+        tap(cx + 200, 495); // underglow
+        tap(cx + 200, 437); // helmet
+        frames(3);
+        shot("10d_design_parts.png");
+        tap(52, 52); // back to the garage
+        frames(2);
+        tap(cx + 155, 658);
         tap(cx + 239, 639);
         frames(2);
         shot("11_challenges.png");
@@ -210,13 +249,23 @@ public final class Screens {
         resultsToMenu();
         st.steer = Settings.STEER_KEYS;
         st.assist = 0;
-        st.track = 5;
+        st.track = 1;
         st.weather = Settings.EVENING;
         startAndLoad();
         seconds(12f);
         shot("15_evening.png");
         finishRace();
         resultsToMenu();
+        // night track with the miniature look
+        st.track = 5;
+        st.weather = Settings.SUN;
+        st.tiltShift = true;
+        startAndLoad();
+        seconds(12f);
+        shot("15c_night_tiltshift.png");
+        finishRace();
+        resultsToMenu();
+        st.tiltShift = false;
         // low graphics quality with the battery saver
         st.quality = 0;
         st.battery = true;
@@ -269,6 +318,7 @@ public final class Screens {
         startAndLoad();
         finishRace();
         seconds(4f);
+        skipPodium();
         shot("18b_cup_results.png");
         if (game.settings().cupRace > 0) {
             tap(cx - 265, 623); // next race

@@ -6,7 +6,7 @@ package de.rccars.flitzer.core;
  * particles and the atmosphere (night, fog, light pools, vignette).
  */
 public final class WorldRenderer {
-    private static final int T_CAR = 1, T_CRIT = 2, T_DYN = 3, T_PICK = 4, T_LIVE = 5, T_STAT = 6, T_ROOF = 7, T_PROJ = 8;
+    private static final int T_CAR = 1, T_CRIT = 2, T_DYN = 3, T_PICK = 4, T_LIVE = 5, T_STAT = 6, T_ROOF = 7, T_PROJ = 8, T_GANTRY = 9;
 
     private final Race race;
     private final Track track;
@@ -26,6 +26,10 @@ public final class WorldRenderer {
     private float camVX, camVY;
     /** 0 low, 1 medium, 2 high: ambient animation, sunlight and vignette are left out at low quality. */
     public int quality = 2;
+    /** Miniature look: blurred bands at the top and the bottom of the picture. */
+    public boolean tiltShift;
+    /** Pre-rendered car bodies (same order as the race's cars); null entries are drawn as vectors. */
+    public CarSprites[] sprites;
     private final boolean evening, rain;
     private final float[] rainPts = new float[4 * 160];
 
@@ -52,6 +56,7 @@ public final class WorldRenderer {
         lastRoll = new float[race.cars.length];
         evening = race.weather == Settings.EVENING && !th.night;
         rain = race.weather == Settings.RAIN;
+        ambient.weather = race.weather;
     }
 
     private void add(int type, int idx, float key) {
@@ -93,9 +98,11 @@ public final class WorldRenderer {
         g.scale(1, Proj.K);
         race.skids.draw(g, l, t / Proj.K, r, b / Proj.K + 40, 3.4f);
         g.restore();
+        race.wakes.draw(g, l, t, r, b);
         if (quality > 0) ambient.under(g, l, t, r, b, time);
         decals(g, l, t, r, b);
         if (rain) puddles(g, l, t, r, b);
+        if (rain && quality == 2) wetReflections(g);
 
         float ml = l - 120, mr = r + 120, mt = t - 160, mb = b + 160;
         // shadows of moving things
@@ -131,6 +138,7 @@ public final class WorldRenderer {
             if (!carVisible(c)) continue;
             CarRenderer.shadow(g, c, groundAt(c, c.x, c.y));
         }
+        underglow(g);
 
         // collect depth sorted items
         count = 0;
@@ -196,7 +204,9 @@ public final class WorldRenderer {
         }
         for (int k = 0; k < nMarked; k++) add(T_STAT, markList[k], scenery.key[markList[k]]);
         addRoofs(ml, mr, mt, mb, dt);
+        if (gantryVisible(ml, mr, mt, mb)) add(T_GANTRY, 0, Proj.depth(gantryFrontY(), 0));
 
+        PropPainter.setPushers(race.cars);
         java.util.Arrays.sort(items, 0, count);
         for (int k = 0; k < count; k++) {
             long item = items[k];
@@ -225,6 +235,9 @@ public final class WorldRenderer {
                 case T_ROOF:
                     drawRoof(g, idx);
                     break;
+                case T_GANTRY:
+                    drawGantry(g);
+                    break;
                 default:
                     break;
             }
@@ -233,7 +246,11 @@ public final class WorldRenderer {
         drawGhost(g);
         race.particles.draw(g, l, t, r, b);
         effects(g, l, t, r, b);
-        if (quality > 0) ambient.over(g, l, t, r, b, time, race.cars);
+        if (quality > 0) {
+            ambient.over(g, l, t, r, b, time, race.cars);
+            ambient.quality = quality;
+            ambient.life(g, l, t, r, b, time, race.cars);
+        }
         if (th.night && quality > 0) nightLights(g, l, t, r, b);
         g.restore();
         atmosphere(g, sw, sh);
@@ -291,7 +308,9 @@ public final class WorldRenderer {
             extraP = lastPitch[i];
             extraR = lastRoll[i];
         }
-        CarRenderer.draw(g, c, extraP, extraR);
+        CarSprites sp = sprites != null && i < sprites.length ? sprites[i] : null;
+        if (sp != null) sp.draw(g, c, c.pitch + extraP, c.roll + extraR, time);
+        else CarRenderer.draw(g, c, extraP, extraR);
         if (c == race.player && race.player != null && race.cars.length > 1) {
             // small marker above the player's car
             float mx = c.x, my = Proj.vy(c.y, c.z + 42);
@@ -309,6 +328,102 @@ public final class WorldRenderer {
     }
 
     private static final float[] TRI = new float[6];
+
+    // ------------------------------------------------------------------ start gantry with lights
+
+    private static final float GANTRY_Z = 74f;
+    private final float[] gq = new float[8];
+
+    private boolean gantryVisible(float ml, float mr, float mt, float mb) {
+        float x = track.px[0], y = track.py[0] * Proj.K;
+        return x > ml - 150 && x < mr + 150 && y > mt - 150 && y < mb + 200;
+    }
+
+    private float gantryFrontY() {
+        float ny = track.tx[0], w = track.hw + 18;
+        return track.py[0] + Math.abs(ny * w);
+    }
+
+    /**
+     * A bridge over the start line with three lamps: they light up red one by one during the countdown,
+     * turn green at the start and go dark a few seconds later.
+     */
+    private void drawGantry(Gfx g) {
+        float x0 = track.px[0], y0 = track.py[0], tx = track.tx[0], ty = track.ty[0];
+        float nx = -ty, ny = tx, w = track.hw + 18;
+        float ax = x0 + nx * w, ay = y0 + ny * w, bx = x0 - nx * w, by = y0 - ny * w;
+        // posts, the one further back first
+        boolean aBack = ay < by;
+        post(g, aBack ? ax : bx, aBack ? ay : by);
+        float z0 = GANTRY_Z, z1 = GANTRY_Z + 13, th = 4f;
+        // top of the beam
+        gq[0] = ax - tx * th;
+        gq[1] = Proj.vy(ay - ty * th, z1);
+        gq[2] = bx - tx * th;
+        gq[3] = Proj.vy(by - ty * th, z1);
+        gq[4] = bx + tx * th;
+        gq[5] = Proj.vy(by + ty * th, z1);
+        gq[6] = ax + tx * th;
+        gq[7] = Proj.vy(ay + ty * th, z1);
+        g.setColor(0xFF90A4AE);
+        g.fillPoly(gq, 4);
+        // the face turned to the camera, checkered
+        float sgn = ty >= 0 ? 1f : -1f;
+        int cells = 14;
+        for (int k = 0; k < cells; k++) {
+            float u0 = k / (float) cells, u1 = (k + 1) / (float) cells;
+            for (int row = 0; row < 2; row++) {
+                float za = z0 + row * (z1 - z0) / 2, zb = za + (z1 - z0) / 2;
+                float px0 = M.lerp(ax, bx, u0) + tx * th * sgn, py0 = M.lerp(ay, by, u0) + ty * th * sgn;
+                float px1 = M.lerp(ax, bx, u1) + tx * th * sgn, py1 = M.lerp(ay, by, u1) + ty * th * sgn;
+                gq[0] = px0;
+                gq[1] = Proj.vy(py0, zb);
+                gq[2] = px1;
+                gq[3] = Proj.vy(py1, zb);
+                gq[4] = px1;
+                gq[5] = Proj.vy(py1, za);
+                gq[6] = px0;
+                gq[7] = Proj.vy(py0, za);
+                g.setColor(((k + row) & 1) == 0 ? 0xFFF5F5F5 : 0xFF263238);
+                g.fillStrokePoly(gq, 4);
+            }
+        }
+        // lamps hanging below the middle of the beam
+        int lit = 0;
+        boolean go = false, on = true;
+        if (race.state == Race.COUNTDOWN) {
+            lit = race.countdown > 3.2f ? 0 : M.clamp(3 - (int) Math.ceil(race.countdown) + 1, 0, 3);
+        } else if (race.stateTime < 3f && race.state == Race.RUNNING) {
+            go = true;
+        } else {
+            on = false;
+        }
+        for (int k = 0; k < 3; k++) {
+            float u = 0.5f + (k - 1) * 0.11f;
+            float lx = M.lerp(ax, bx, u) + tx * th * sgn, ly = M.lerp(ay, by, u) + ty * th * sgn;
+            float sx = lx, sy = Proj.vy(ly, z0 - 7);
+            g.setColor(0xFF1C1C1C);
+            g.fillRoundRect(sx - 8, sy - 9, sx + 8, sy + 9, 4);
+            int col = go ? 0xFF76FF03 : (on && k < lit ? 0xFFFF1744 : 0xFF3A2020);
+            g.setColor(col);
+            g.fillCircle(sx, sy, 5.5f);
+            if (go || (on && k < lit)) {
+                if (quality == 2) g.setBlend(Gfx.BLEND_LIGHT);
+                g.radialGradient(sx, sy, 22, M.alpha(col, 0.75f), M.alpha(col, 0f));
+                g.fillCircle(sx, sy, 22);
+                g.setBlend(Gfx.BLEND_NORMAL);
+                g.setColor(0xAAFFFFFF);
+                g.fillCircle(sx - 1.5f, sy - 1.5f, 1.8f);
+            }
+        }
+        post(g, aBack ? bx : ax, aBack ? by : ay);
+        g.setColor(0xFF000000);
+    }
+
+    private void post(Gfx g, float x, float y) {
+        G3.cylinder(g, x, y, 0, 3.2f, GANTRY_Z + 13, 0xFF78909C);
+        G3.box(g, x, y, 0, 6, 6, 4, 0xFF546E7A);
+    }
 
     // ------------------------------------------------------------------ tunnels
 
@@ -407,6 +522,24 @@ public final class WorldRenderer {
         g.setAlpha(1f);
     }
 
+    /** Rain: the cars are mirrored faintly in the wet road. */
+    private void wetReflections(Gfx g) {
+        for (int i = 0; i < race.cars.length; i++) {
+            Car c = race.cars[i];
+            if (!carVisible(c) || c.level != 0 || (c.surface != Track.ROAD && !c.puddle)) continue;
+            CarSprites sp = sprites != null && i < sprites.length ? sprites[i] : null;
+            if (sp == null) continue;
+            float gl = Proj.vy(c.y, c.ground);
+            g.save();
+            g.translate(0, 2 * gl);
+            g.scale(1, -1);
+            g.setAlpha(c.puddle ? 0.3f : 0.17f);
+            sp.draw(g, c, -c.pitch, -c.roll, time);
+            g.setAlpha(1f);
+            g.restore();
+        }
+    }
+
     private void puddles(Gfx g, float l, float t, float r, float b) {
         for (int i = 0; i < race.pdX.length; i++) {
             float x = race.pdX[i], y = race.pdY[i], rx = race.pdRx[i], ry = race.pdRy[i];
@@ -490,65 +623,342 @@ public final class WorldRenderer {
         }
     }
 
+    // ------------------------------------------------------------------ light map (quality "high")
+
+    private final float[] cone = new float[8];
+
+    private float scrX(float x, float s, float cx, float sw) {
+        return (x - cx) * s + sw / 2;
+    }
+
+    private float scrY(float y, float z, float s, float cy, float sh) {
+        return (Proj.vy(y, z) - cy) * s + sh / 2;
+    }
+
+    /** Puts the light cone of a car's headlights (screen coordinates) into {@link #cone}; false if off screen. */
+    private boolean headCone(Car c, float reach, float s, float cx, float cy, float sw, float sh) {
+        float ca = M.cos(c.a), sa = M.sin(c.a);
+        float fl = c.spec.length * 0.48f, hw = c.spec.width * 0.36f, spread = reach * 0.5f;
+        float fx = c.x + ca * fl, fy = c.y + sa * fl;
+        float z = c.ground;
+        float ex = fx + ca * reach, ey = fy + sa * reach;
+        cone[0] = scrX(fx - sa * hw, s, cx, sw);
+        cone[1] = scrY(fy + ca * hw, z, s, cy, sh);
+        cone[2] = scrX(ex - sa * spread, s, cx, sw);
+        cone[3] = scrY(ey + ca * spread, z, s, cy, sh);
+        cone[4] = scrX(ex + sa * spread, s, cx, sw);
+        cone[5] = scrY(ey - ca * spread, z, s, cy, sh);
+        cone[6] = scrX(fx + sa * hw, s, cx, sw);
+        cone[7] = scrY(fy - ca * hw, z, s, cy, sh);
+        float m = reach * s;
+        return !(cone[0] < -m || cone[0] > sw + m || cone[1] < -m || cone[1] > sh + m);
+    }
+
+    /**
+     * Evening and night: a darkness layer with light cut out of it where lamps, headlights, flames and
+     * explosions shine (the ground in the cones shows its real colors), then colored glows on top.
+     */
+    private void lightMap(Gfx g, float sw, float sh, float s, float cx, float cy) {
+        float flash = race.items.flash;
+        g.beginLayer();
+        g.setColor(th.night ? 0xA8040A1E : 0x70060A22);
+        g.fillRect(0, 0, sw, sh);
+        g.setBlend(Gfx.BLEND_ERASE);
+        if (flash > 0) {
+            g.setColor(M.alpha(0xFFFFFFFF, Math.min(1f, flash * 1.6f)));
+            g.fillRect(0, 0, sw, sh);
+        }
+        for (int i = 0; i < race.statics.size(); i++) {
+            Obstacle o = race.statics.get(i);
+            if (o.kind != Obstacle.LANTERN) continue;
+            float px = scrX(o.x, s, cx, sw), gy = scrY(o.y, 0, s, cy, sh), hy = scrY(o.y, o.height, s, cy, sh);
+            if (px < -300 || px > sw + 300 || gy < -300 || hy > sh + 300) continue;
+            float flick = 0.88f + 0.12f * M.sin(time * 11 + i) * M.sin(time * 6.3f + i * 2);
+            g.save();
+            g.translate(px, gy);
+            g.scale(1f, Proj.K);
+            g.radialGradient(0, 0, 150 * s, M.alpha(0xFFFFFFFF, 0.92f * flick), 0x00FFFFFF);
+            g.fillCircle(0, 0, 150 * s);
+            g.restore();
+            g.radialGradient(px, hy, 46 * s, M.alpha(0xFFFFFFFF, 0.9f * flick), 0x00FFFFFF);
+            g.fillCircle(px, hy, 46 * s);
+        }
+        for (int i = 0; i < race.dynamics.size(); i++) {
+            Obstacle o = race.dynamics.get(i);
+            if (o.kind != Obstacle.PUMPKIN) continue;
+            float px = scrX(o.x, s, cx, sw), py = scrY(o.y, o.r, s, cy, sh);
+            if (px < -200 || px > sw + 200 || py < -200 || py > sh + 200) continue;
+            g.radialGradient(px, py, 70 * s, 0xB0FFFFFF, 0x00FFFFFF);
+            g.fillCircle(px, py, 70 * s);
+        }
+        for (int i = 0; i < race.cars.length; i++) {
+            Car c = race.cars[i];
+            if (!carVisible(c)) continue;
+            float reach = evening ? 260f : 230f;
+            float px = scrX(c.x, s, cx, sw), py = scrY(c.y, c.z + 8, s, cy, sh);
+            if (px < -400 || px > sw + 400 || py < -400 || py > sh + 400) continue;
+            // the car itself stays visible in the dark
+            g.radialGradient(px, py, c.spec.length * 0.95f * s, 0x8CFFFFFF, 0x00FFFFFF);
+            g.fillCircle(px, py, c.spec.length * 0.95f * s);
+            if (headCone(c, reach, s, cx, cy, sw, sh)) {
+                float ox = (cone[0] + cone[6]) / 2, oy = (cone[1] + cone[7]) / 2;
+                g.radialGradient(ox, oy, reach * s, 0xF2FFFFFF, 0x00FFFFFF);
+                g.fillPoly(cone, 4);
+            }
+            if (c.design != null && c.design.glow > 0) {
+                g.save();
+                g.translate(px, scrY(c.y, c.ground, s, cy, sh));
+                g.scale(1f, Proj.K);
+                g.rotate(c.a);
+                g.radialGradient(0, 0, c.spec.length * 0.8f * s, 0xA0FFFFFF, 0x00FFFFFF);
+                g.fillOval(0, 0, c.spec.length * 0.8f * s, c.spec.width * 0.9f * s);
+                g.restore();
+            }
+            if (c.turbo > 0) {
+                float ca = M.cos(c.a), sa = M.sin(c.a), bl = c.spec.length * 0.55f;
+                float tx = scrX(c.x - ca * bl, s, cx, sw), ty = scrY(c.y - sa * bl, c.z + 8, s, cy, sh);
+                g.radialGradient(tx, ty, 80 * s, 0xC0FFFFFF, 0x00FFFFFF);
+                g.fillCircle(tx, ty, 80 * s);
+            }
+        }
+        Items it = race.items;
+        for (int i = 0; i < Items.MAXE; i++) {
+            if (it.eT[i] <= 0) continue;
+            float f = M.clamp(it.eT[i] / 0.45f, 0f, 1f);
+            float px = scrX(it.eX[i], s, cx, sw), py = scrY(it.eY[i], it.eZ[i], s, cy, sh);
+            g.radialGradient(px, py, 190 * s, M.alpha(0xFFFFFFFF, f), 0x00FFFFFF);
+            g.fillCircle(px, py, 190 * s);
+        }
+        for (int i = 0; i < Items.MAXL; i++) {
+            if (it.lT[i] <= 0) continue;
+            float f = M.clamp(it.lT[i] / 0.5f, 0f, 1f);
+            float px = scrX(it.lX[i], s, cx, sw), py = scrY(it.lY[i], it.lZ[i], s, cy, sh);
+            g.radialGradient(px, py, 220 * s, M.alpha(0xFFFFFFFF, f), 0x00FFFFFF);
+            g.fillCircle(px, py, 220 * s);
+        }
+        g.setBlend(Gfx.BLEND_NORMAL);
+        g.endLayer();
+
+        // colored light on top
+        g.setBlend(Gfx.BLEND_LIGHT);
+        for (int i = 0; i < race.statics.size(); i++) {
+            Obstacle o = race.statics.get(i);
+            if (o.kind != Obstacle.LANTERN) continue;
+            float px = scrX(o.x, s, cx, sw), gy = scrY(o.y, 0, s, cy, sh), hy = scrY(o.y, o.height, s, cy, sh);
+            if (px < -300 || px > sw + 300 || gy < -300 || hy > sh + 300) continue;
+            float flick = 0.85f + 0.15f * M.sin(time * 11 + i) * M.sin(time * 6.3f + i * 2);
+            g.save();
+            g.translate(px, gy);
+            g.scale(1f, Proj.K);
+            g.radialGradient(0, 0, 120 * s, M.alpha(0xFFFFB74D, 0.32f * flick), 0x00FFB74D);
+            g.fillCircle(0, 0, 120 * s);
+            g.restore();
+            g.radialGradient(px, hy, 34 * s, M.alpha(0xFFFFE0A0, 0.85f * flick), 0x00FFC870);
+            g.fillCircle(px, hy, 34 * s);
+        }
+        for (int i = 0; i < race.dynamics.size(); i++) {
+            Obstacle o = race.dynamics.get(i);
+            if (o.kind != Obstacle.PUMPKIN) continue;
+            float px = scrX(o.x, s, cx, sw), py = scrY(o.y, o.r, s, cy, sh);
+            if (px < -200 || px > sw + 200 || py < -200 || py > sh + 200) continue;
+            float flick = 0.8f + 0.2f * M.sin(time * 9 + i * 3);
+            g.radialGradient(px, py, 56 * s, M.alpha(0xFFFF9800, 0.5f * flick), 0x00FF9800);
+            g.fillCircle(px, py, 56 * s);
+        }
+        for (int i = 0; i < race.cars.length; i++) {
+            Car c = race.cars[i];
+            if (!carVisible(c)) continue;
+            float reach = evening ? 260f : 230f;
+            int lc = Design.LIGHT_COLORS[c.design != null ? c.design.lights : 0];
+            if (headCone(c, reach, s, cx, cy, sw, sh)) {
+                float ox = (cone[0] + cone[6]) / 2, oy = (cone[1] + cone[7]) / 2;
+                g.radialGradient(ox, oy, reach * s, M.alpha(lc, 0.2f), M.alpha(lc, 0f));
+                g.fillPoly(cone, 4);
+                // the bulbs
+                g.radialGradient(cone[0], cone[1], 11 * s, M.alpha(lc, 0.95f), M.alpha(lc, 0f));
+                g.fillCircle(cone[0], cone[1], 11 * s);
+                g.radialGradient(cone[6], cone[7], 11 * s, M.alpha(lc, 0.95f), M.alpha(lc, 0f));
+                g.fillCircle(cone[6], cone[7], 11 * s);
+            }
+            if (c.design != null && c.design.glow > 0) underglowLight(g, c, s, cx, cy, sw, sh);
+        }
+        tailLights(g, sw, sh, s, cx, cy, true);
+        if (rain) wetLightReflections(g, sw, sh, s, cx, cy);
+        for (int i = 0; i < Items.MAXE; i++) {
+            if (it.eT[i] <= 0) continue;
+            float f = M.clamp(it.eT[i] / 0.45f, 0f, 1f);
+            float px = scrX(it.eX[i], s, cx, sw), py = scrY(it.eY[i], it.eZ[i], s, cy, sh);
+            g.radialGradient(px, py, 150 * s, M.alpha(0xFFFF8F00, 0.7f * f), 0x00FF6D00);
+            g.fillCircle(px, py, 150 * s);
+        }
+        if (race.ghostVisible) {
+            Ghost.Sample gs = race.ghostNow;
+            float px = scrX(gs.x, s, cx, sw), py = scrY(gs.y, gs.z + 12, s, cy, sh);
+            g.radialGradient(px, py, 44 * s, 0x5080D8FF, 0x0080D8FF);
+            g.fillCircle(px, py, 44 * s);
+        }
+        g.setBlend(Gfx.BLEND_NORMAL);
+    }
+
+    /** Lamps and headlights mirrored as long streaks in the wet road. */
+    private void wetLightReflections(Gfx g, float sw, float sh, float s, float cx, float cy) {
+        for (int i = 0; i < race.statics.size(); i++) {
+            Obstacle o = race.statics.get(i);
+            if (o.kind != Obstacle.LANTERN) continue;
+            float px = scrX(o.x, s, cx, sw), gy = scrY(o.y, 0, s, cy, sh), hy = scrY(o.y, o.height, s, cy, sh);
+            if (px < -100 || px > sw + 100 || gy < -300 || gy > sh + 300) continue;
+            float ry = (gy - hy) * 0.9f;
+            g.save();
+            g.translate(px, gy + ry * 0.7f);
+            g.scale(0.22f, 1f);
+            g.radialGradient(0, 0, ry, 0x60FFC870, 0x00FFC870);
+            g.fillCircle(0, 0, ry);
+            g.restore();
+        }
+        for (int i = 0; i < race.cars.length; i++) {
+            Car c = race.cars[i];
+            if (!carVisible(c) || c.level != 0) continue;
+            float ca = M.cos(c.a), sa = M.sin(c.a);
+            float fx = c.x + ca * c.spec.length * 0.5f, fy = c.y + sa * c.spec.length * 0.5f;
+            float px = scrX(fx, s, cx, sw), py = scrY(fy, c.ground, s, cy, sh);
+            if (px < -100 || px > sw + 100 || py < -100 || py > sh + 100) continue;
+            float ry = 30 * s;
+            g.save();
+            g.translate(px, py + ry * 0.6f);
+            g.scale(0.3f, 1f);
+            g.radialGradient(0, 0, ry, 0x50FFF8E1, 0x00FFF8E1);
+            g.fillCircle(0, 0, ry);
+            g.restore();
+        }
+    }
+
+    private void underglowLight(Gfx g, Car c, float s, float cx, float cy, float sw, float sh) {
+        int col = Design.GLOW_COLORS[c.design.glow];
+        float px = scrX(c.x, s, cx, sw), py = scrY(c.y, c.ground, s, cy, sh);
+        g.save();
+        g.translate(px, py);
+        g.scale(1f, Proj.K);
+        g.rotate(c.a);
+        float rx = c.spec.length * 0.85f * s;
+        g.radialGradient(0, 0, rx, M.alpha(col, 0.75f), M.alpha(col, 0f));
+        g.fillOval(0, 0, rx, c.spec.width * 1.0f * s);
+        g.restore();
+    }
+
+    /** Red tail lights; brighter while braking. In daylight only the brake lights show. */
+    private void tailLights(Gfx g, float sw, float sh, float s, float cx, float cy, boolean dark) {
+        for (int i = 0; i < race.cars.length; i++) {
+            Car c = race.cars[i];
+            if (!carVisible(c)) continue;
+            boolean brake = c.inBrake > 0 && !c.finished;
+            if (!dark && !brake) continue;
+            float ca = M.cos(c.a), sa = M.sin(c.a);
+            float bl = c.spec.length * 0.5f, hw = c.spec.width * 0.3f;
+            float r = (brake ? 15f : 9f) * s;
+            int col = brake ? 0xE6FF1744 : 0x99FF1744;
+            for (int k = -1; k <= 1; k += 2) {
+                float x = c.x - ca * bl - sa * hw * k, y = c.y - sa * bl + ca * hw * k;
+                float px = scrX(x, s, cx, sw), py = scrY(y, c.z + 9, s, cy, sh);
+                if (px < -50 || px > sw + 50 || py < -50 || py > sh + 50) continue;
+                g.radialGradient(px, py, r, col, 0x00FF1744);
+                g.fillCircle(px, py, r);
+            }
+        }
+    }
+
+    private void brakeLights(Gfx g, float sw, float sh, float s, float cx, float cy) {
+        if (quality == 2) g.setBlend(Gfx.BLEND_LIGHT);
+        tailLights(g, sw, sh, s, cx, cy, false);
+        g.setBlend(Gfx.BLEND_NORMAL);
+    }
+
+    /** Colored light from the underbody tubes, on the ground below the car (drawn before the car). */
+    private void underglow(Gfx g) {
+        for (int i = 0; i < race.cars.length; i++) {
+            Car c = race.cars[i];
+            if (c.design == null || c.design.glow <= 0 || !carVisible(c)) continue;
+            int col = Design.GLOW_COLORS[c.design.glow];
+            float pulse = 0.85f + 0.15f * M.sin(time * 5f + i);
+            g.save();
+            g.translate(c.x, Proj.vy(c.y, c.ground));
+            g.scale(1f, Proj.K);
+            g.rotate(c.a);
+            float rx = c.spec.length * 0.7f, ry = c.spec.width * 0.85f;
+            if (quality == 2) g.setBlend(Gfx.BLEND_LIGHT);
+            g.radialGradient(0, 0, rx, M.alpha(col, (quality == 2 ? 0.8f : 0.5f) * pulse), M.alpha(col, 0f));
+            g.fillOval(0, 0, rx, ry);
+            g.setBlend(Gfx.BLEND_NORMAL);
+            g.restore();
+        }
+    }
+
     private void atmosphere(Gfx g, float sw, float sh) {
         float s = sh / race.viewH;
         float cx = camVX, cy = camVY;
         boolean dark = th.night || evening;
-        if (th.night) {
-            // moonlit darkness with warm pools around lanterns and pumpkins
-            g.setColor(0x50060A1C);
-            g.fillRect(0, 0, sw, sh);
-            for (int i = 0; i < race.statics.size(); i++) {
-                Obstacle o = race.statics.get(i);
-                if (o.kind != Obstacle.LANTERN) continue;
-                float sx = (o.x - cx) * s + sw / 2, sy = (Proj.vy(o.y, o.height) - cy) * s + sh / 2;
-                if (sx < -300 || sx > sw + 300 || sy < -300 || sy > sh + 300) continue;
-                float flick = 0.85f + 0.15f * M.sin(time * 11 + i) * M.sin(time * 6.3f + i * 2);
-                float rad = 120 * s;
-                g.radialGradient(sx, sy + 20 * s, rad, M.alpha(0xFFFFC870, 0.32f * flick), 0x00FFC870);
-                g.fillCircle(sx, sy + 20 * s, rad);
+        if (dark && quality == 2) {
+            if (evening) {
+                g.linearGradient(0, 0, 0x40FF8A3D, 0, sh, 0x5C221440);
+                g.fillRect(0, 0, sw, sh);
             }
-            for (int i = 0; i < race.dynamics.size(); i++) {
-                Obstacle o = race.dynamics.get(i);
-                if (o.kind != Obstacle.PUMPKIN) continue;
-                float sx = (o.x - cx) * s + sw / 2, sy = (Proj.vy(o.y, o.r) - cy) * s + sh / 2;
-                if (sx < -200 || sx > sw + 200 || sy < -200 || sy > sh + 200) continue;
-                float rad = 60 * s;
-                g.radialGradient(sx, sy, rad, 0x40FF9800, 0x00FF9800);
-                g.fillCircle(sx, sy, rad);
+            lightMap(g, sw, sh, s, cx, cy);
+        } else {
+            if (th.night) {
+                // moonlit darkness with warm pools around lanterns and pumpkins
+                g.setColor(0x50060A1C);
+                g.fillRect(0, 0, sw, sh);
+                for (int i = 0; i < race.statics.size(); i++) {
+                    Obstacle o = race.statics.get(i);
+                    if (o.kind != Obstacle.LANTERN) continue;
+                    float sx = (o.x - cx) * s + sw / 2, sy = (Proj.vy(o.y, o.height) - cy) * s + sh / 2;
+                    if (sx < -300 || sx > sw + 300 || sy < -300 || sy > sh + 300) continue;
+                    float flick = 0.85f + 0.15f * M.sin(time * 11 + i) * M.sin(time * 6.3f + i * 2);
+                    float rad = 120 * s;
+                    g.radialGradient(sx, sy + 20 * s, rad, M.alpha(0xFFFFC870, 0.32f * flick), 0x00FFC870);
+                    g.fillCircle(sx, sy + 20 * s, rad);
+                }
+                for (int i = 0; i < race.dynamics.size(); i++) {
+                    Obstacle o = race.dynamics.get(i);
+                    if (o.kind != Obstacle.PUMPKIN) continue;
+                    float sx = (o.x - cx) * s + sw / 2, sy = (Proj.vy(o.y, o.r) - cy) * s + sh / 2;
+                    if (sx < -200 || sx > sw + 200 || sy < -200 || sy > sh + 200) continue;
+                    float rad = 60 * s;
+                    g.radialGradient(sx, sy, rad, 0x40FF9800, 0x00FF9800);
+                    g.fillCircle(sx, sy, rad);
+                }
             }
-        }
-        if (evening) {
-            // dusk: warm low sun at the top, blue-violet shade below
-            g.linearGradient(0, 0, 0x46FF8A3D, 0, sh, 0x68221440);
-            g.fillRect(0, 0, sw, sh);
-            g.setColor(0x34000814);
-            g.fillRect(0, 0, sw, sh);
-        }
-        if (dark) {
-            // headlights and tail lights of the cars
-            float hl = evening ? 1.6f : 1f;
-            for (int i = 0; i < race.cars.length; i++) {
-                Car c = race.cars[i];
-                if (!carVisible(c)) continue;
-                float ca = M.cos(c.a), sa = M.sin(c.a);
-                float hx = c.x + ca * 62, hy = c.y + sa * 62;
-                float sx = (hx - cx) * s + sw / 2, sy = (Proj.vy(hy, c.z) - cy) * s + sh / 2;
-                if (sx < -200 || sx > sw + 200 || sy < -200 || sy > sh + 200) continue;
-                float rad = 58 * s * hl;
-                g.radialGradient(sx, sy, rad, M.alpha(0xFFFFF8E1, 0.19f * hl), 0x00FFF8E1);
-                g.fillCircle(sx, sy, rad);
-                float tx = c.x - ca * c.spec.length * 0.5f, ty = c.y - sa * c.spec.length * 0.5f;
-                float qx = (tx - cx) * s + sw / 2, qy = (Proj.vy(ty, c.z + 10) - cy) * s + sh / 2;
-                float tr = 14 * s * (c.inBrake > 0 ? 1.6f : 1f);
-                g.radialGradient(qx, qy, tr, c.inBrake > 0 ? 0x99FF1744 : 0x55FF1744, 0x00FF1744);
-                g.fillCircle(qx, qy, tr);
+            if (evening) {
+                // dusk: warm low sun at the top, blue-violet shade below
+                g.linearGradient(0, 0, 0x46FF8A3D, 0, sh, 0x68221440);
+                g.fillRect(0, 0, sw, sh);
+                g.setColor(0x34000814);
+                g.fillRect(0, 0, sw, sh);
             }
-            if (race.ghostVisible) {
-                Ghost.Sample gs = race.ghostNow;
-                float sx = (gs.x - cx) * s + sw / 2, sy = (Proj.vy(gs.y, gs.z + 12) - cy) * s + sh / 2;
-                g.radialGradient(sx, sy, 40 * s, 0x3080D8FF, 0x0080D8FF);
-                g.fillCircle(sx, sy, 40 * s);
+            if (dark) {
+                // headlights and tail lights of the cars
+                float hl = evening ? 1.6f : 1f;
+                for (int i = 0; i < race.cars.length; i++) {
+                    Car c = race.cars[i];
+                    if (!carVisible(c)) continue;
+                    float ca = M.cos(c.a), sa = M.sin(c.a);
+                    float hx = c.x + ca * 62, hy = c.y + sa * 62;
+                    float sx = (hx - cx) * s + sw / 2, sy = (Proj.vy(hy, c.z) - cy) * s + sh / 2;
+                    if (sx < -200 || sx > sw + 200 || sy < -200 || sy > sh + 200) continue;
+                    float rad = 58 * s * hl;
+                    g.radialGradient(sx, sy, rad, M.alpha(0xFFFFF8E1, 0.19f * hl), 0x00FFF8E1);
+                    g.fillCircle(sx, sy, rad);
+                    float tx = c.x - ca * c.spec.length * 0.5f, ty = c.y - sa * c.spec.length * 0.5f;
+                    float qx = (tx - cx) * s + sw / 2, qy = (Proj.vy(ty, c.z + 10) - cy) * s + sh / 2;
+                    float tr = 14 * s * (c.inBrake > 0 ? 1.6f : 1f);
+                    g.radialGradient(qx, qy, tr, c.inBrake > 0 ? 0x99FF1744 : 0x55FF1744, 0x00FF1744);
+                    g.fillCircle(qx, qy, tr);
+                }
+                if (race.ghostVisible) {
+                    Ghost.Sample gs = race.ghostNow;
+                    float sx = (gs.x - cx) * s + sw / 2, sy = (Proj.vy(gs.y, gs.z + 12) - cy) * s + sh / 2;
+                    g.radialGradient(sx, sy, 40 * s, 0x3080D8FF, 0x0080D8FF);
+                    g.fillCircle(sx, sy, 40 * s);
+                }
             }
         }
         if (rain) {
@@ -560,6 +970,7 @@ public final class WorldRenderer {
             g.setColor(M.alpha(0xFFE3F2FD, 0.45f * race.items.flash));
             g.fillRect(0, 0, sw, sh);
         }
+        if (!dark && quality > 0) brakeLights(g, sw, sh, s, cx, cy);
         if (!dark && !rain && quality > 0) {
             // warm sunlight from the upper left, slightly cooler shade towards the lower right
             g.linearGradient(0, 0, 0x1EFFE9C4, sw, sh, 0x140A1A33);

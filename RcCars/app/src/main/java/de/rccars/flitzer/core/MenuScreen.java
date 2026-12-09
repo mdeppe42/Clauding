@@ -7,6 +7,8 @@ final class MenuScreen {
     private static final int START = 20, OPTIONS = 21, GARAGE = 22, CHALLENGES = 23, EDITOR = 24;
     private static final int COLOR = 100;
     private static final float THUMB_W = 400, THUMB_H = 250;
+    /** The menu picture is rendered this much sharper so the camera can fly close over the track. */
+    private static final float FLIGHT_ZOOM = 2f;
 
     final Ui ui = new Ui();
     private final Game game;
@@ -24,7 +26,7 @@ final class MenuScreen {
     }
 
     void render(Gfx g) {
-        game.ensureThumbs(Math.round(THUMB_W * M.clamp(game.scale, 1f, 2f)));
+        game.ensureThumbs(Math.round(THUMB_W * FLIGHT_ZOOM * M.clamp(game.scale, 1f, 2f)));
         ui.beginFrame();
         Settings st = game.settings;
         float vw = game.vw, cx = vw / 2f;
@@ -98,6 +100,46 @@ final class MenuScreen {
 
     // ------------------------------------------------------------------ cards
 
+    /**
+     * Camera flight over the track picture: it alternates between the whole track and a close view
+     * that follows the course around the lap, with a marker for the car.
+     */
+    private void flight(Gfx g, GImage th, int ti, float tx, float ty, float tw, float thh) {
+        float iw = th.width(), ih = th.height();
+        Track tr = game.hasTrack(ti) ? game.track(ti, 0) : null;
+        float period = 22f;
+        float ph = (t % period) / period;
+        float z = 1f + (FLIGHT_ZOOM - 0.25f - 1f) * (0.5f - 0.5f * M.cos(ph * M.TAU));
+        float sw = iw / z, sh = ih / z;
+        float cx = iw / 2, cy = ih / 2, mx = -1, my = -1;
+        if (tr != null) {
+            // the overview's view rectangle (see TrackTiles.overview)
+            float q = iw / (tr.worldW + 60);
+            int k = (int) (((t * 0.045f) % 1f) * tr.n) % tr.n;
+            float wx = tr.px[k], wy = tr.py[k];
+            mx = (wx + 30) * q;
+            my = (wy * Proj.K + 150) * q;
+            float w = (z - 1f) / (FLIGHT_ZOOM - 1.25f);
+            cx = M.lerp(cx, mx, M.clamp(w, 0f, 1f));
+            cy = M.lerp(cy, my, M.clamp(w, 0f, 1f));
+        }
+        float sx = M.clamp(cx - sw / 2, 0, iw - sw), sy = M.clamp(cy - sh / 2, 0, ih - sh);
+        g.image(th, sx, sy, sw, sh, tx, ty, tw, thh);
+        if (mx >= 0) {
+            float px = tx + (mx - sx) / sw * tw, py = ty + (my - sy) / sh * thh;
+            if (px > tx && px < tx + tw && py > ty && py < ty + thh) {
+                int col = CarSpec.COLORS[game.settings.color];
+                float pulse = 1f + 0.2f * M.sin(t * 6f);
+                g.setColor(0x66000000);
+                g.fillCircle(px + 1.5f, py + 2f, 7f * pulse);
+                g.setColor(0xFFFFFFFF);
+                g.fillCircle(px, py, 7f * pulse);
+                g.setColor(col);
+                g.fillCircle(px, py, 5f * pulse);
+            }
+        }
+    }
+
     private void trackCard(Gfx g, Settings st, float l, float top, float r, float bottom, boolean cup) {
         float ccx = (l + r) / 2;
         Ui.panel(g, l, top, r, bottom, 0xE6F5F7FA);
@@ -132,7 +174,7 @@ final class MenuScreen {
                 g.translate(tx * 2 + tw, 0);
                 g.scale(-1, 1);
             }
-            g.image(th, 0, 0, th.width(), th.height(), tx, ty, tw, thh);
+            flight(g, th, ti, tx, ty, tw, thh);
             g.restore();
             if (weather == Settings.RAIN) {
                 g.setColor(0x553C5A78);
@@ -226,17 +268,17 @@ final class MenuScreen {
         CarSpec cs = st.tunedCar(st.car);
         int color = CarSpec.COLORS[st.color];
         float carY = top + 130;
-        g.setColor(0x16000000);
-        g.fillOval(ccx, carY + 22, 150, 46);
-        g.save();
-        g.translate(ccx, carY + 14);
-        g.scale(3.2f, 3.2f);
         float ang = t * 0.6f;
+        Ui.turntable(g, ccx, carY + 14, 112, ang, t);
+        CarSprites sp = CarSprites.get(game.platform, cs.style, cs.length, cs.width, color, game.designs[st.car], 0, 48,
+                2.8f * game.scale, 2, false, false);
+        g.save();
+        g.translate(ccx, carY + 10);
+        g.scale(2.8f, 2.8f);
         synchronized (TrackTiles.LOCK) {
-            G3.shadowRot(g, 4, 5, ang, cs.length * 0.62f, cs.width * 0.75f, 0.45f);
-            CarRenderer.draw(g, cs.style, cs.length, cs.width, color, 0, 0, 0, ang, 0, 0, 0.35f * M.sin(t * 1.7f), t * 6f,
-                    false);
+            G3.shadowRot(g, 3, 4, ang, cs.length * 0.62f, cs.width * 0.75f, 0.42f);
         }
+        sp.drawStill(g, ang, 0.35f * M.sin(t * 1.7f), t * 6f, t, false);
         g.restore();
         Ui.arrowButton(g, ui, CAR_PREV, l + 40, carY, 30, false);
         Ui.arrowButton(g, ui, CAR_NEXT, r - 40, carY, 30, true);

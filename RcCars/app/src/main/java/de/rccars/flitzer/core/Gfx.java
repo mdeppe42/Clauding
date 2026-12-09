@@ -20,6 +20,9 @@ public interface Gfx {
 
     void scale(float sx, float sy);
 
+    /** Multiplies the current transform by the affine matrix x' = a x + c y + e, y' = b x + d y + f. */
+    void transform(float a, float b, float c, float d, float e, float f);
+
     void clipRect(float l, float t, float r, float b);
 
     /** Solid color for fills, strokes and text; also ends a gradient. */
@@ -70,4 +73,31 @@ public interface Gfx {
 
     /** Draws the source rectangle of img into the destination rectangle (filtered). */
     void image(GImage img, float sx, float sy, float sw, float sh, float dx, float dy, float dw, float dh);
+
+    /** Normal painting (source over). */
+    int BLEND_NORMAL = 0;
+    /** Lightens what is below like light falling on it (screen): glows, lamps, flames. */
+    int BLEND_LIGHT = 1;
+    /** Removes what is below in proportion to the drawn alpha: cuts light holes into a darkness layer. */
+    int BLEND_ERASE = 2;
+
+    /** Blend mode for everything drawn afterwards, until it is set back to {@link #BLEND_NORMAL}. */
+    void setBlend(int mode);
+
+    /** Starts a transparent offscreen layer as big as the target; drawing goes there until {@link #endLayer}. */
+    void beginLayer();
+
+    /** Composites the layer started by {@link #beginLayer} onto what was below it. */
+    void endLayer();
+
+    /**
+     * Miniature look: what is drawn until {@link #endTiltShift} is captured and then shown sharp in the
+     * middle and increasingly blurred towards the top and the bottom edge. Call with an unchanged
+     * transform; w and h are the size of the target. Returns false where the platform cannot blur (then
+     * nothing is captured and endTiltShift does nothing).
+     */
+    boolean beginTiltShift(float w, float h);
+
+    /** Shows the captured picture; band is the height of each blurred band, radius the strongest blur (pixels). */
+    void endTiltShift(float band, float radius);
 }

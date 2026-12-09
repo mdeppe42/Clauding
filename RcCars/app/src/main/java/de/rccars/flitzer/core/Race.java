@@ -44,6 +44,9 @@ public final class Race {
     float shake, shakeX, shakeY;
 
     public final SkidMarks skids;
+    /** Bow waves of cars driving through water. */
+    public final Wakes wakes = new Wakes();
+    private float[] wakeT;
     public final Particles particles = new Particles();
     private final float[] lastRear;
     private final boolean[] wasSkidding;
@@ -73,6 +76,8 @@ public final class Race {
         public long rosterSeed;
         /** Best lap to race against (see {@link Ghost}), or null. */
         public Ghost ghost;
+        /** Time trial: the ghost is shown and replaced by every faster lap. */
+        public boolean trial;
     }
 
     public final Options options;
@@ -170,7 +175,8 @@ public final class Race {
             float[] cs = track.critterSpawns.get(i);
             critters[i] = new Critter((int) cs[0], cs[1], cs[2], cs[3], cs[4], cs[5], seed * 7 + i);
         }
-        skids = new SkidMarks(Theme.of(track.def.theme).skidRoad, Theme.of(track.def.theme).skidOff);
+        skids = new SkidMarks(Theme.of(track.def.theme));
+        wakeT = new float[cars.length];
         Car focus = player != null ? player : cars[0];
         camX = focus.x;
         camY = focus.y;
@@ -181,7 +187,7 @@ public final class Race {
             assistAi.noShortcuts = true;
         }
         if (weather == Settings.RAIN) makePuddles(new Random(seed * 3 + 1));
-        ghost = opt.ghost;
+        ghost = opt.trial ? opt.ghost : null;
         replay = new Replay(this);
     }
 
@@ -315,6 +321,7 @@ public final class Race {
             replaying = replay.play(dt);
             camera(dt);
             particles.update(dt);
+            wakes.update(dt);
             return;
         }
         acc += dt;
@@ -328,6 +335,7 @@ public final class Race {
         frameEffects(dt);
         camera(dt);
         particles.update(dt);
+        wakes.update(dt);
         if (bannerTime > 0) bannerTime -= dt;
         replay.record(dt);
         updateGhost();
@@ -429,7 +437,7 @@ public final class Race {
         collisions();
 
         for (int i = 0; i < cars.length; i++) track(cars[i]);
-        if (player != null && state != COUNTDOWN && !player.finished) lapRec.track(timeMs() - player.lapStartMs, player);
+        if (options.trial && player != null && state != COUNTDOWN && !player.finished) lapRec.track(timeMs() - player.lapStartMs, player);
         items.update(dt);
         rank();
     }
@@ -838,13 +846,33 @@ public final class Race {
             c.hits++;
             event(Sfx.HIT, volumeFor(c, impact / 450f));
             float px = cx - nx * rad, py = cy - ny * rad;
-            for (int k = 0; k < 8; k++) {
+            int nSparks = 8 + (int) Math.min(16f, impact / 40f);
+            for (int k = 0; k < nSparks; k++) {
                 float a = rnd.nextFloat() * M.TAU;
-                float sp = 60 + rnd.nextFloat() * 180;
-                particles.spawn(px, py, c.z + 8, M.cos(a) * sp + nx * 80, M.sin(a) * sp + ny * 80, 60 + rnd.nextFloat() * 90,
-                        0.35f, 2.2f, -3f, k % 2 == 0 ? 0xFFFFD54F : 0xFFFF8F00, Particles.GRAVITY);
+                float sp = 80 + rnd.nextFloat() * 260;
+                particles.spawn(px, py, c.z + 8, M.cos(a) * sp + nx * 110, M.sin(a) * sp + ny * 110, 80 + rnd.nextFloat() * 140,
+                        0.3f + rnd.nextFloat() * 0.25f, 1.6f, -2f, k % 3 == 0 ? 0xFFFFFFFF : (k % 3 == 1 ? 0xFFFFD54F : 0xFFFF8F00),
+                        Particles.GRAVITY | Particles.GLOW | Particles.SPARK);
+            }
+            // chips of paint and dust
+            for (int k = 0; k < 3; k++) {
+                float a = rnd.nextFloat() * M.TAU;
+                particles.spawn(px, py, c.z + 6, M.cos(a) * 60 + nx * 40, M.sin(a) * 60 + ny * 40, 40, 0.6f, 4f, 14f,
+                        0x66CFC6B8, 0);
             }
             if (c == player) shake = Math.max(shake, Math.min(14f, impact / 30f));
+        }
+        // scraping along the wall: sparks and scratches on the ground at the foot of the wall
+        float tang = M.len(tvx, tvy);
+        if (tang > 220f && c.z < 6f) {
+            float px = cx - nx * rad, py = cy - ny * rad;
+            float tx = tvx / tang, ty = tvy / tang;
+            skids.add(px - tx * 6f, py - ty * 6f, px + tx * 6f, py + ty * 6f, SkidMarks.SCRATCH);
+            if (rnd.nextFloat() < 0.6f) {
+                particles.spawn(px, py, c.z + 5, -tx * 120 + nx * 60 + (rnd.nextFloat() - 0.5f) * 80,
+                        -ty * 120 + ny * 60 + (rnd.nextFloat() - 0.5f) * 80, 50 + rnd.nextFloat() * 60, 0.22f, 1.3f, -2f,
+                        rnd.nextBoolean() ? 0xFFFFE082 : 0xFFFFFFFF, Particles.GRAVITY | Particles.GLOW | Particles.SPARK);
+            }
         }
     }
 
@@ -1014,8 +1042,10 @@ public final class Race {
             if (c.hits == lapHitsStart) cleanLaps++;
             lapHitsStart = c.hits;
             lapRec.finish(lap);
-            if (lapRec.valid() && (sessionBest == null || lap < sessionBest.lapMs)) sessionBest = lapRec;
-            if (lapRec.valid() && (ghost == null || lap < ghost.lapMs)) ghost = lapRec;
+            if (options.trial) {
+                if (lapRec.valid() && (sessionBest == null || lap < sessionBest.lapMs)) sessionBest = lapRec;
+                if (lapRec.valid() && (ghost == null || lap < ghost.lapMs)) ghost = lapRec;
+            }
             lapRec = new Ghost();
         }
         if (c.laps >= laps) {
@@ -1079,11 +1109,24 @@ public final class Race {
                     || ((c.surface == Track.OIL || c.surface == Track.ICE) && sp > 110f));
             if (c.surface == Track.WATER || c.surface == Track.DEEP) skidding = false;
             boolean soft = c.surface == Track.MUD || c.surface == Track.SAND || c.surface == Track.GROUND;
-            boolean trail = ground && soft && sp > 60f && th.tracksOffroad;
+            boolean grassy = c.surface == Track.GROUND && th.grass;
+            boolean trail = ground && sp > 60f && ((soft && th.tracksOffroad) || grassy || c.surface == Track.MUD);
             if ((skidding || trail) && wasSkidding[i]) {
-                int kind = (c.surface == Track.ROAD || c.surface == Track.OIL || c.surface == Track.ICE) ? 0 : 1;
+                int kind;
+                if (c.surface == Track.ROAD || c.surface == Track.OIL || c.surface == Track.ICE) kind = SkidMarks.ROAD;
+                else if (c.surface == Track.MUD) kind = SkidMarks.RUT;
+                else if (grassy) kind = SkidMarks.GRASS;
+                else kind = SkidMarks.SOFT;
                 skids.add(lastRear[i * 4], lastRear[i * 4 + 1], lx, ly, kind);
                 skids.add(lastRear[i * 4 + 2], lastRear[i * 4 + 3], rrx, rry, kind);
+            }
+            // bow waves in water
+            if (!c.air && (c.surface == Track.WATER || c.surface == Track.DEEP) && sp > 50f) {
+                wakeT[i] -= dt;
+                if (wakeT[i] <= 0) {
+                    wakeT[i] = 0.07f;
+                    wakes.add(c.x + fx * c.spec.length * 0.3f, c.y + fy * c.spec.length * 0.3f, c.a, sp);
+                }
             }
             wasSkidding[i] = skidding || trail;
             lastRear[i * 4] = lx;
@@ -1091,6 +1134,19 @@ public final class Race {
             lastRear[i * 4 + 2] = rrx;
             lastRear[i * 4 + 3] = rry;
 
+            // mud on the body: picked up on soft ground, washed off in water and puddles
+            if (ground) {
+                int su = c.surface;
+                float k = sp / 300f;
+                if (su == Track.MUD) c.dirt += dt * k * 0.7f;
+                else if (su == Track.SAND) c.dirt += dt * k * 0.22f;
+                else if (su == Track.GROUND && th.tracksOffroad) c.dirt += dt * k * 0.1f;
+                else if (su == Track.WATER || su == Track.DEEP) c.dirt -= dt * (0.5f + k);
+                if (c.puddle) c.dirt -= dt * 0.6f;
+            }
+            if (weather == Settings.RAIN) c.dirt -= dt * 0.015f;
+            if (c.respawn > 0 && c.surface == Track.DEEP) c.dirt -= dt;
+            c.dirt = M.clamp(c.dirt, 0f, 1f);
             if (!ground) {
                 if (c.turbo > 0 && rnd.nextFloat() < dt * 40f) turboFlame(c, fx, fy);
                 continue;
@@ -1127,18 +1183,65 @@ public final class Race {
 
     private void turboFlame(Car c, float fx, float fy) {
         float ex = c.x - fx * c.spec.length * 0.55f, ey = c.y - fy * c.spec.length * 0.55f;
+        int[] fc = Design.FLAME_COLORS[c.design != null ? c.design.flame : 0];
         particles.spawn(ex, ey, c.z + 8, -fx * 120 + (rnd.nextFloat() - 0.5f) * 50, -fy * 120 + (rnd.nextFloat() - 0.5f) * 50,
-                10, 0.3f, 4f, -6f, rnd.nextBoolean() ? 0xFFFF9100 : 0xFFFFEA00, Particles.GLOW);
+                10, 0.3f, 4f, -6f, rnd.nextBoolean() ? fc[0] : fc[1], Particles.GLOW);
+        // the electric motor sparks under full power
+        if (rnd.nextFloat() < 0.35f) {
+            float side = rnd.nextBoolean() ? 1f : -1f;
+            float px = c.x - fx * c.spec.length * 0.32f - fy * side * c.spec.width * 0.3f;
+            float py = c.y - fy * c.spec.length * 0.32f + fx * side * c.spec.width * 0.3f;
+            particles.spawn(px, py, c.z + 6, (rnd.nextFloat() - 0.5f) * 160 - fy * side * 60, (rnd.nextFloat() - 0.5f) * 160 + fx * side * 60,
+                    90 + rnd.nextFloat() * 90, 0.18f, 1.4f, -4f, rnd.nextBoolean() ? 0xFFB3E5FC : 0xFFFFFFFF,
+                    Particles.GLOW | Particles.GRAVITY | Particles.SPARK);
+        }
     }
 
+    private float camAheadX, camAheadY, camZoom;
+
+    /**
+     * Follows the focus car: leads in the driving direction and looks ahead into the coming bend,
+     * zooms out with speed and in while the car is in the air.
+     */
     private void camera(float dt) {
         Car f = player != null ? player : order[0];
-        float lead = 0.33f;
+        float lead = 0.3f;
         float tx = f.x + M.clamp(f.vx * lead, -260, 260), ty = f.y + M.clamp(f.vy * lead, -200, 200) - f.z * 0.4f;
+        // look ahead along the road: the point some way down the track pulls the view into the curve
+        float ax = 0, ay = 0;
+        Path p = f.br >= 0 ? track.branches[f.br].path : track.main;
+        int idx = f.br >= 0 ? f.bj : f.idx;
+        float sp = f.speed();
+        if (p != null && idx >= 0 && idx < p.n) {
+            int ahead = Math.round((120f + sp * 0.35f) / p.spacing);
+            int j = p.closed ? p.idx(idx + ahead) : Math.min(p.n - 1, idx + ahead);
+            float lx = p.px[j] - f.x, ly = p.py[j] - f.y;
+            float l = M.len(lx, ly);
+            float maxA = 110f;
+            if (l > maxA) {
+                lx *= maxA / l;
+                ly *= maxA / l;
+            }
+            ax = lx * 0.55f;
+            ay = ly * 0.55f;
+        }
+        float ka = 1f - M.exp(-2f * dt);
+        camAheadX += (ax - camAheadX) * ka;
+        camAheadY += (ay - camAheadY) * ka;
+        tx += camAheadX;
+        ty += camAheadY;
+        if (state == COUNTDOWN) {
+            // before the start: show the start bridge with its lights as well
+            tx = M.lerp(tx, track.px[0], 0.4f);
+            ty = M.lerp(ty, track.py[0] - 40f, 0.4f);
+        }
         float k = 1f - M.exp(-4.5f * dt);
         camX += (tx - camX) * k;
         camY += (ty - camY) * k;
-        float vh = 430f + f.speed() * 0.12f;
+        // in the air: come closer for the jump
+        float zoomIn = f.air ? M.clamp((f.z - 8f) * 1.1f, 0f, 70f) : 0f;
+        camZoom += (zoomIn - camZoom) * (1f - M.exp(-(zoomIn > camZoom ? 3f : 1.8f) * dt));
+        float vh = 425f + Math.min(sp, 700f) * 0.17f - camZoom;
         viewH += (vh - viewH) * (1f - M.exp(-1.5f * dt));
         shake *= M.exp(-7f * dt);
         shakeX = (rnd.nextFloat() - 0.5f) * shake;

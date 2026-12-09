@@ -33,7 +33,7 @@ public final class J2DImage implements GImage {
     public Gfx graphics() {
         if (g2 != null) g2.dispose();
         g2 = image.createGraphics();
-        return new J2DGfx(g2);
+        return new J2DGfx(g2, image.getWidth(), image.getHeight());
     }
 
     @Override

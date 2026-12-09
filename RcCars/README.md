@@ -25,9 +25,17 @@ Wasser glitzert und kräuselt sich, Schilf wiegt sich im Wind, Fahnen wehen, War
 Wolkenschatten ziehen über die Strecke, nachts wabert Nebel; alle Elemente werfen Schatten, und auf
 dem Boden liegen Reifenspuren.
 
+Den eigenen Flitzer kann man in der **Lackiererei** selbst gestalten: neun Lackierungen (Streifen,
+Flammen, Punkte, Karo, Blitz, Tarnung …) in 16 Farben mit Startnummer, oder man **malt selbst** mit
+dem Pinsel auf ein Raster, das um das ganze Auto läuft. Dazu Reifen (Standard, Slicks, Stollen, breit),
+Felgen, Spoiler, Antenne mit Fähnchen, Helm für den Buggy-Fahrer, Unterbodenlicht, Turboflamme und
+Scheinwerferfarbe.
+
 Alles (Grafik, Musik, Sound, Strecken) wird im Code erzeugt: Boden, Wasser, Schatten, 3D-Autos und
-Requisiten werden beim Laden einer Strecke berechnet und als Bildkacheln vorbereitet. Es gibt keine
-Bilddateien außer dem App-Icon und keine Bibliotheken.
+Requisiten werden beim Laden einer Strecke berechnet und als Bildkacheln vorbereitet. Die Autos werden
+mit einem kleinen Software-Renderer (Z-Puffer, weiche Normalen, Glanzlicht, Umgebungsspiegelung) aus
+48 Blickwinkeln vorgerendert. Es gibt keine Bilddateien außer dem App-Icon und keine Bibliotheken.
+Alle Strecken, Autos und Grafiken sind eigene Entwürfe.
 
 ![Rennen](docs/race.jpg)
 
@@ -38,6 +46,12 @@ Bilddateien außer dem App-Icon und keine Bibliotheken.
 ![Regen und Abend](docs/weather.jpg)
 
 ![Garage, Editor, Zeitfahren mit Geist, Meisterschaft](docs/modes.jpg)
+
+![Lackiererei: Lackierung, selbst malen, Teile](docs/design.jpg)
+
+![Autos: Lackierungen, Teile, Gegner](docs/cars.jpg)
+
+![Licht: Abend mit Scheinwerfern, Nacht mit Miniatur-Look, Siegerehrung](docs/light.jpg)
 
 ![Strecken](docs/tracks.jpg)
 
@@ -71,7 +85,7 @@ Bilddateien außer dem App-Icon und keine Bibliotheken.
   *Brummi* (schwer, griffig, schiebt andere weg) – jeweils in 8 Farben
 * **3 computergesteuerte Gegner**, Schwierigkeit Leicht / Mittel / Schwer, 2, 3 oder 5 Runden; auf den
   leichten Strecken fahren die Gegner etwas gemütlicher, und die Begrenzungen bremsen beim Anstreifen weniger
-* **Spielmodi** (Knopf ganz links in der Menüzeile):
+* **Spielmodi** (Knopf ganz links in der Menüzeile; der Geist fährt nur im Zeitfahren mit):
   * **Rennen** – gegen drei Computergegner, Variante, Wetter, Gegnerstärke und Runden frei wählbar
   * **Zeitfahren** – allein, ohne Extras; die beste Runde fährt als durchsichtiger **Geist** mit, die
     Anzeige zeigt nach jeder Runde den Abstand zum Geist
@@ -95,7 +109,28 @@ Bilddateien außer dem App-Icon und keine Bibliotheken.
   passend zum Thema, Bodenwelle und Extrakisten automatisch an. Drei Speicherplätze; gespeicherte
   Strecken stehen im Menü hinter den sechs festen und lassen sich in allen Modi fahren.
 * **Optionen:** Ton, Musik, Lenkung (Tasten / Joystick / Neigen), Lenkhilfe, Grafikqualität
-  (Niedrig / Mittel / Hoch) und Akkusparmodus (30 Bilder pro Sekunde, weniger Effekte)
+  (Niedrig / Mittel / Hoch), **Miniatur-Look** (Tilt-Shift-Unschärfe oben und unten, nur bei Grafik
+  „Hoch“ und ab Android 12) und Akkusparmodus (30 Bilder pro Sekunde, weniger Effekte)
+* **Lackiererei** (Garage → Gestalten): Lackierung, Akzentfarbe, Startnummer, Zufallsdesign; selbst
+  malen mit Pinsel, Radierer und Füllen; Reifen, Felgen, Spoiler, Antenne, Helm, Unterbodenlicht,
+  Turboflamme, Scheinwerfer. Gespeichert pro Auto, die Gegner fahren eigene Lackierungen mit Aufklebern.
+* **Grafik:**
+  * vorgerenderte Autos mit weichem Licht und Glanz, wackelnder Antenne mit Fähnchen, Startnummern,
+    Fahrer mit Helm; Schlamm bleibt am Auto kleben und wird im Wasser wieder abgewaschen, im Regen
+    perlen Tropfen auf dem Lack
+  * Sonnenstand je nach Tageszeit (Mittag, Regen ohne harte Schatten, tiefe Abendsonne, Mondlicht),
+    Kontaktschatten an Mauern, Bäumen und Requisiten
+  * Abend und Nacht mit echter Lichtkarte: Scheinwerferkegel erhellen die Fahrbahn, Laternen werfen
+    Lichtpfützen, Explosionen und Blitze leuchten, Unterbodenlicht, Rück- und Bremslichter
+  * Regen: dunkle, glänzende Fahrbahn mit gespiegeltem Himmel, gespiegelte Autos und Lichter, Gischt
+  * bleibende Spuren: Furchen im Schlamm, platt gefahrenes Gras, Kratzer an Wänden, Bugwellen im Wasser
+  * Wasser mit Spiegelbildern der Bäume, Schaum am Ufer und Lichtnetzen auf dem Grund
+  * Schilf biegt sich vor den Autos zur Seite, Blätter fallen, Schmetterlinge, Libellen und nachts
+    Glühwürmchen; jeder Baum hat eigene Form und Farbe mit Licht- und Schattenseite
+  * dynamische Kamera (zoomt bei Tempo heraus, bei Sprüngen heran, schaut in Kurven voraus),
+    Startbrücke mit Ampel, Siegerehrung auf dem Podest mit Pokal und Konfetti
+  * Menü mit Kameraflug über die Strecke und Auto auf beleuchtetem Drehteller; Anzeige mit rundem
+    Tacho, animierten Platzwechseln und Minikarte in den Farben der Strecke
 * **Extras:** Wer durch eine Überraschungskiste fährt, bekommt per Glücksrad ein Extra, das mit dem
   Extra-Knopf ausgelöst wird (wer hinten liegt, bekommt eher die starken Extras):
   * **Rakete** – folgt der Strecke und sucht sich das nächste Auto vor dir, Explosion wirft es in die Luft
@@ -154,7 +189,8 @@ und zeichnet über eine kleine `Gfx`-Schnittstelle. Unter `desktop/` gibt es daf
                    # (Kurvenradien, Abstände, Hindernisse) und lässt 4 KI-Autos auf allen Strecken
                    # und Schwierigkeiten komplette Rennen fahren
 ./build.sh shots   # Screenshots nach build/shots (Standard 2400x1080): Menü, Rennen, alle Extras,
-                   # Wiederholung, Optionen, Garage, Erfolge, Editor, Regen, Abend, Geist, Meisterschaft
+                   # Siegerehrung, Wiederholung, Optionen, Garage, Lackiererei, Erfolge, Editor, Regen,
+                   # Abend, Nacht mit Miniatur-Look, Geist, Meisterschaft, alle Strecken
 ./build.sh icons   # App-Icons neu erzeugen
 ```
 
@@ -165,6 +201,8 @@ app/src/main/java/de/rccars/flitzer/
   MainActivity, GameView, AndroidGfx, AndroidImage, AndroidAudio   Android-Anbindung
   core/Game, MenuScreen, RaceScreen, Ui                            Bildschirme, Laden im Hintergrund
   core/OptionsScreen, GarageScreen, ChallengesScreen               Optionen, Tuning, Erfolge
+  core/Design, DesignScreen                                        Lackierungen, Malraster, Teile, Lackiererei
+  core/CarBaker, CarSprites                                        Software-Renderer für die Autos, Sprite-Sätze
   core/Editor, EditorScreen                                        Streckeneditor (Modell, Prüfung, Bildschirm)
   core/Settings, Challenges, Ghost, Replay, Variants               Speicherstand, Erfolge, Geist, Wiederholung, Varianten
   core/Race, Car, CarSpec, AiDriver, Critter                       Rennen, Fahrphysik (120 Hz), Sprünge, KI, Tiere
@@ -175,7 +213,7 @@ app/src/main/java/de/rccars/flitzer/
   core/WallPainter, Ambient                                        Streckenbegrenzungen, Animationen (Wasser, Lampen, Wolken, Nebel)
   core/Scenery, TrackTiles, WorldRenderer                          Tiefensortierung, Bildkacheln, Bildaufbau
   core/Items, ItemPainter                                          Extras (Rakete, Bombe, Blitz, Ölfleck, Turbo, Schild, Magnet, Feder, Störsender)
-  core/Particles, SkidMarks, Synth, Sfx, Music                     Effekte, Reifenspuren, Sound-Synthese, Musik-Sequenzer
+  core/Particles, SkidMarks, Wakes, Synth, Sfx, Music              Effekte, Spuren, Bugwellen, Sound-Synthese, Musik
 desktop/src/de/rccars/flitzer/desktop/                             Desktop-Fenster, Tests, Screenshots, Icons
 ```
 
@@ -185,3 +223,31 @@ daraus wird ein geschlossener Spline). Dazu kommen Brücken, Tunnel, Rampen, Abk
 Schlamm, Sand, Eis), Tiere, Hindernisse und Deko sowie die Schwierigkeit (`difficulty(stufe, kiTempo, weicheWände)`).
 `./build.sh test` meldet zu enge Kurven, zu nahe Streckenteile oder Hindernisse auf der Fahrbahn und legt
 Plan- und Vorschaubilder unter `build/preview` ab.
+
+## Grafikbeschleunigung (3D): Bewertung
+
+**Kurz: Die Grafikkarte wird bereits genutzt; ein Umbau auf OpenGL lohnt sich nicht. Gezielte
+GPU-Effekte schon, und die sind eingebaut.**
+
+* **Was schon auf der GPU läuft:** Das Spiel zeichnet in eine `View` mit Hardware-Beschleunigung.
+  Android setzt jeden Canvas-Befehl (Bildkacheln, Sprites, Verläufe, Pfade, Ebenen, Blend-Modi) intern
+  in OpenGL ES/Vulkan um. Die teuren Teile – Boden pro Pixel, Requisiten, 3D-Autos – werden einmal beim
+  Laden auf der CPU berechnet und dann nur noch als Bilder gezeichnet. Pro Bild bleiben ein paar Dutzend
+  Kacheln, die Sprites und einige hundert einfache Formen; das schafft die GPU auch auf günstigen
+  Handys mit 60 Bildern pro Sekunde.
+* **Kompletter Umbau auf OpenGL ES / Vulkan (echtes 3D):** würde Kamerafahrten aus beliebigen
+  Winkeln, echte Echtzeit-Schatten und Reflexionen erlauben, hieße aber: Renderer, alle Modelle,
+  Boden, Wasser, Requisiten und Effekte neu schreiben, Shader für alle Materialien, ein eigenes
+  Desktop-Testsystem und deutlich mehr Akku- und Wärmelast. Für die feste Schrägansicht eines
+  RC-Rennspiels gewinnt man wenig, was die vorberechneten Bilder nicht schon zeigen. **Nicht empfohlen.**
+* **Empfohlener Mittelweg (umgesetzt):**
+  * Autos werden mit eigenem Z-Puffer-Renderer aus 48 Winkeln **vorgerendert** (weiches Licht, Glanz,
+    Umgebungsspiegelung) und als Bild gezeichnet – sieht aus wie 3D, kostet wie 2D.
+  * **Ebenen und Blend-Modi** (Canvas `saveLayer`, `PorterDuff` SCREEN / DST_OUT) für die Lichtkarte
+    am Abend und in der Nacht: läuft komplett auf der GPU.
+  * **Miniatur-Look** mit echter GPU-Unschärfe über `RenderNode` + `RenderEffect` (ab Android 12,
+    per Reflection angesprochen, damit die App weiter ab Android 5 läuft). Ältere Geräte zeigen das
+    Bild einfach scharf.
+* **Möglicher nächster Schritt:** Ab Android 13 könnten `RuntimeShader` (AGSL) Wasser-Wellen,
+  Hitzeflimmern oder Regen auf der Linse als kleine GPU-Shader rechnen – mit dem heutigen Bild als
+  Rückfallebene für ältere Geräte.

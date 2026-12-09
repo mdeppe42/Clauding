@@ -171,6 +171,111 @@ public final class Ui {
         }
     }
 
+    /**
+     * A lit turntable for showing a car: a spotlight cone from above, a brushed metal disc with a
+     * rim and marks that turn with the car (angle a), and a soft pool of light on top.
+     */
+    public static void turntable(Gfx g, float cx, float cy, float rx, float a, float t) {
+        float ry = rx * 0.36f;
+        // light cone from above
+        Q[0] = cx - rx * 0.28f;
+        Q[1] = cy - rx * 2.6f;
+        Q[2] = cx + rx * 0.28f;
+        Q[3] = cy - rx * 2.6f;
+        Q[4] = cx + rx * 1.05f;
+        Q[5] = cy;
+        Q[6] = cx - rx * 1.05f;
+        Q[7] = cy;
+        g.linearGradient(0, cy - rx * 2.6f, 0x00FFF8E1, 0, cy, 0x26FFF8E1);
+        g.fillPoly(Q, 4);
+        // base
+        g.setColor(0x40000000);
+        g.fillOval(cx + 6, cy + 16, rx * 1.06f, ry * 1.1f);
+        g.setColor(0xFF263238);
+        g.fillOval(cx, cy + 10, rx, ry);
+        g.fillRect(cx - rx, cy, cx + rx, cy + 10);
+        g.linearGradient(cx - rx, 0, 0xFF607D8B, cx + rx, 0, 0xFFB0BEC5);
+        g.fillOval(cx, cy, rx, ry);
+        g.radialGradient(cx - rx * 0.15f, cy - ry * 0.25f, rx * 0.95f, 0xFFECEFF1, 0xFF78909C);
+        g.fillOval(cx, cy, rx * 0.93f, ry * 0.93f);
+        // turning marks
+        g.setStrokeWidth(2f);
+        for (int k = 0; k < 12; k++) {
+            float ang = a + k * M.TAU / 12;
+            float c = M.cos(ang), sn = M.sin(ang);
+            g.setColor(sn > 0 ? 0x55263238 : 0x33263238);
+            g.line(cx + c * rx * 0.8f, cy + sn * ry * 0.8f, cx + c * rx * 0.9f, cy + sn * ry * 0.9f);
+        }
+        // pool of light
+        g.save();
+        g.translate(cx, cy);
+        g.scale(1f, ry / rx);
+        float pulse = 0.85f + 0.15f * M.sin(t * 1.3f);
+        g.radialGradient(0, 0, rx * 0.8f, M.alpha(0xFFFFFFFF, 0.35f * pulse), 0x00FFFFFF);
+        g.fillCircle(0, 0, rx * 0.8f);
+        g.restore();
+        g.setColor(0xFF000000);
+    }
+
     private static final float[] Q = new float[8];
     private static final float[] TRI = new float[6];
+
+    /** A golden cup on a wooden foot, centered at x with the top of the cup near y; s scales it. */
+    static void trophy(Gfx g, float x, float y, float s, float time) {
+        g.save();
+        g.translate(x, y);
+        g.scale(s, s);
+        // glow behind it
+        g.radialGradient(0, 30, 110, 0x55FFD740, 0x00FFD740);
+        g.fillCircle(0, 30, 110);
+        // foot
+        g.linearGradient(0, 78, 0xFF5D4037, 0, 104, 0xFF3E2723);
+        g.fillRoundRect(-40, 78, 40, 104, 5);
+        g.setColor(0xFFFFD740);
+        g.fillRoundRect(-22, 86, 22, 96, 2);
+        // stem
+        g.linearGradient(-10, 0, 0xFFFFE082, 10, 0, 0xFFC79100);
+        g.fillRect(-7, 48, 7, 80);
+        g.fillOval(0, 50, 16, 6);
+        g.fillOval(0, 76, 22, 6);
+        // handles
+        g.setColor(0xFFE0A800);
+        g.setStrokeWidth(7f);
+        g.strokeCircle(-40, 16, 16);
+        g.strokeCircle(40, 16, 16);
+        // bowl
+        float[] p = TROPHY;
+        int n = 0;
+        for (int i = 0; i <= 12; i++) {
+            float u = i / 12f;
+            float a = M.PI * u;
+            p[n++] = -38 * M.cos(a);
+            p[n++] = 44 * M.sin(a) - 4;
+        }
+        p[n++] = 38;
+        p[n++] = -10;
+        p[n++] = -38;
+        p[n++] = -10;
+        g.linearGradient(-38, 0, 0xFFFFF59D, 38, 0, 0xFFB8860B);
+        g.fillPoly(p, n / 2);
+        g.setColor(0xFFFFE57F);
+        g.fillOval(0, -10, 38, 7);
+        g.setColor(0xFFB8860B);
+        g.fillOval(0, -9, 32, 4.5f);
+        // shine and a sparkle
+        g.setColor(0x88FFFFFF);
+        g.fillOval(-18, 12, 5, 16);
+        float sp = 0.5f + 0.5f * M.sin(time * 4f);
+        g.save();
+        g.translate(24, -2);
+        g.rotate(time * 1.5f);
+        g.setColor(M.alpha(0xFFFFFFFF, sp));
+        g.fillOval(0, 0, 11 * sp + 2, 1.6f);
+        g.fillOval(0, 0, 1.6f, 11 * sp + 2);
+        g.restore();
+        g.restore();
+        g.setColor(0xFF000000);
+    }
+
+    private static final float[] TROPHY = new float[60];
 }

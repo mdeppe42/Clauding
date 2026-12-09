@@ -27,7 +27,9 @@ import java.util.HashMap;
 
 /** Java2D implementation of {@link Gfx} for the desktop test harness. */
 public final class J2DGfx implements Gfx {
-    private final Graphics2D g;
+    private Graphics2D g;
+    private float alpha = 1f;
+    private int blend;
     private final ArrayDeque<AffineTransform> transforms = new ArrayDeque<AffineTransform>();
     private final ArrayDeque<Shape> clips = new ArrayDeque<Shape>();
     private final HashMap<Integer, Font> fonts = new HashMap<Integer, Font>();
@@ -37,14 +39,27 @@ public final class J2DGfx implements Gfx {
     private static final Font BASE = new Font(Font.SANS_SERIF, Font.PLAIN, 12);
     private static final Font BASE_BOLD = new Font(Font.SANS_SERIF, Font.BOLD, 12);
 
+    private int targetW, targetH;
+
     public J2DGfx(Graphics2D g) {
+        this(g, 0, 0);
+    }
+
+    /** w, h: size of the drawing target in pixels (for offscreen layers). */
+    public J2DGfx(Graphics2D g, int w, int h) {
+        targetW = w;
+        targetH = h;
         this.g = g;
+        hints(g);
+        setStrokeWidth(1f);
+    }
+
+    private static void hints(Graphics2D g) {
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
         g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
         g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
         g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
-        setStrokeWidth(1f);
     }
 
     public Graphics2D graphics() {
@@ -74,6 +89,11 @@ public final class J2DGfx implements Gfx {
     }
 
     @Override
+    public void transform(float a, float b, float c, float d, float e, float f) {
+        g.transform(new AffineTransform(a, b, c, d, e, f));
+    }
+
+    @Override
     public void scale(float sx, float sy) {
         g.scale(sx, sy);
     }
@@ -85,8 +105,16 @@ public final class J2DGfx implements Gfx {
 
     @Override
     public void setAlpha(float a) {
-        a = Math.max(0f, Math.min(1f, a));
-        g.setComposite(a >= 1f ? java.awt.AlphaComposite.SrcOver : java.awt.AlphaComposite.getInstance(java.awt.AlphaComposite.SRC_OVER, a));
+        alpha = Math.max(0f, Math.min(1f, a));
+        applyComposite();
+    }
+
+    private void applyComposite() {
+        java.awt.Composite c;
+        if (blend == BLEND_LIGHT) c = new ScreenComposite(alpha);
+        else if (blend == BLEND_ERASE) c = java.awt.AlphaComposite.getInstance(java.awt.AlphaComposite.DST_OUT, alpha);
+        else c = alpha >= 1f ? java.awt.AlphaComposite.SrcOver : java.awt.AlphaComposite.getInstance(java.awt.AlphaComposite.SRC_OVER, alpha);
+        g.setComposite(c);
     }
 
     @Override
@@ -241,5 +269,180 @@ public final class J2DGfx implements Gfx {
 
     public float strokeWidth() {
         return strokeWidth;
+    }
+
+    // ------------------------------------------------------------------ blending, layers, tilt-shift
+
+    @Override
+    public void setBlend(int mode) {
+        if (mode == blend) return;
+        blend = mode;
+        applyComposite();
+    }
+
+    private final ArrayDeque<Graphics2D> below = new ArrayDeque<Graphics2D>();
+    private final ArrayDeque<BufferedImage> layerImages = new ArrayDeque<BufferedImage>();
+
+    private Graphics2D redirect(BufferedImage img) {
+        Graphics2D lg = img.createGraphics();
+        hints(lg);
+        lg.setTransform(g.getTransform());
+        lg.setClip(g.getClip());
+        lg.setStroke(g.getStroke());
+        lg.setPaint(g.getPaint());
+        lg.setComposite(g.getComposite());
+        below.push(g);
+        layerImages.push(img);
+        g = lg;
+        return lg;
+    }
+
+    private BufferedImage restoreTarget() {
+        Graphics2D lg = g;
+        g = below.pop();
+        g.setStroke(lg.getStroke());
+        g.setPaint(lg.getPaint());
+        lg.dispose();
+        return layerImages.pop();
+    }
+
+    @Override
+    public void beginLayer() {
+        int w = targetW, h = targetH;
+        if (w <= 0 || h <= 0) {
+            java.awt.Rectangle r = g.getDeviceConfiguration().getBounds();
+            w = Math.min(4096, r.width);
+            h = Math.min(4096, r.height);
+        }
+        redirect(new BufferedImage(Math.max(1, w), Math.max(1, h), BufferedImage.TYPE_INT_ARGB));
+    }
+
+    @Override
+    public void endLayer() {
+        if (below.isEmpty()) return;
+        BufferedImage img = restoreTarget();
+        AffineTransform t = g.getTransform();
+        Shape clip = g.getClip();
+        java.awt.Composite c = g.getComposite();
+        g.setTransform(new AffineTransform());
+        g.setClip(null);
+        g.setComposite(java.awt.AlphaComposite.SrcOver);
+        g.drawImage(img, 0, 0, null);
+        g.setComposite(c);
+        g.setTransform(t);
+        g.setClip(clip);
+    }
+
+    private boolean tilt;
+
+    @Override
+    public boolean beginTiltShift(float w, float h) {
+        if (tilt) return false;
+        tilt = true;
+        redirect(new BufferedImage(Math.max(1, (int) Math.ceil(w)), Math.max(1, (int) Math.ceil(h)), BufferedImage.TYPE_INT_RGB));
+        return true;
+    }
+
+    @Override
+    public void endTiltShift(float band, float radius) {
+        if (!tilt) return;
+        tilt = false;
+        BufferedImage img = restoreTarget();
+        AffineTransform t = g.getTransform();
+        Shape clip = g.getClip();
+        java.awt.Composite c = g.getComposite();
+        g.setTransform(new AffineTransform());
+        g.setClip(null);
+        g.setComposite(java.awt.AlphaComposite.SrcOver);
+        g.drawImage(img, 0, 0, null);
+        int w = img.getWidth(), h = img.getHeight();
+        int bh = (int) Math.min(band, h * 0.5f);
+        if (bh > 2 && radius >= 0.5f) {
+            BufferedImage blur = blurred(img, radius);
+            int strips = 24;
+            for (int k = 0; k < strips; k++) {
+                int y0 = bh * k / strips, y1 = bh * (k + 1) / strips;
+                float f = 1f - (k + 0.5f) / strips;
+                float a = f * f * (3 - 2 * f);
+                g.setComposite(java.awt.AlphaComposite.getInstance(java.awt.AlphaComposite.SRC_OVER, a));
+                g.drawImage(blur, 0, y0, w, y1, 0, y0, w, y1, null);
+                g.drawImage(blur, 0, h - y1, w, h - y0, 0, h - y1, w, h - y0, null);
+            }
+        }
+        g.setComposite(c);
+        g.setTransform(t);
+        g.setClip(clip);
+    }
+
+    /** Cheap blur: shrink in halving steps, then scale back up with bilinear filtering. */
+    private static BufferedImage blurred(BufferedImage src, float radius) {
+        int w = src.getWidth(), h = src.getHeight();
+        float f = Math.max(1f, radius * 0.7f);
+        BufferedImage cur = src;
+        int cw = w, ch = h;
+        while (cw > w / f * 1.5f && cw > 8) {
+            int nw = Math.max(4, cw / 2), nh = Math.max(4, ch / 2);
+            BufferedImage n = new BufferedImage(nw, nh, BufferedImage.TYPE_INT_RGB);
+            Graphics2D g2 = n.createGraphics();
+            g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            g2.drawImage(cur, 0, 0, nw, nh, null);
+            g2.dispose();
+            cur = n;
+            cw = nw;
+            ch = nh;
+        }
+        BufferedImage out = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g2 = out.createGraphics();
+        g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+        g2.drawImage(cur, 0, 0, w, h, null);
+        g2.dispose();
+        return out;
+    }
+
+    /** Screen blending (1 - (1 - a)(1 - b)) with extra opacity, for lights and glows. */
+    private static final class ScreenComposite implements java.awt.Composite {
+        private final float alpha;
+
+        ScreenComposite(float alpha) {
+            this.alpha = alpha;
+        }
+
+        @Override
+        public java.awt.CompositeContext createContext(final java.awt.image.ColorModel srcCM, final java.awt.image.ColorModel dstCM,
+                                                       RenderingHints hints) {
+            return new java.awt.CompositeContext() {
+                @Override
+                public void dispose() {
+                }
+
+                @Override
+                public void compose(java.awt.image.Raster src, java.awt.image.Raster dstIn, java.awt.image.WritableRaster dstOut) {
+                    int w = Math.min(src.getWidth(), dstIn.getWidth()), h = Math.min(src.getHeight(), dstIn.getHeight());
+                    Object sp = null, dp = null;
+                    for (int y = 0; y < h; y++) {
+                        for (int x = 0; x < w; x++) {
+                            sp = src.getDataElements(src.getMinX() + x, src.getMinY() + y, sp);
+                            dp = dstIn.getDataElements(dstIn.getMinX() + x, dstIn.getMinY() + y, dp);
+                            int s = srcCM.getRGB(sp), d = dstCM.getRGB(dp);
+                            float a = ((s >>> 24) & 0xFF) / 255f * alpha;
+                            if (a <= 0f) {
+                                dstOut.setDataElements(dstOut.getMinX() + x, dstOut.getMinY() + y, dp);
+                                continue;
+                            }
+                            int out = 0;
+                            for (int sh = 0; sh <= 16; sh += 8) {
+                                int sc = (s >> sh) & 0xFF, dc = (d >> sh) & 0xFF;
+                                int scr = 255 - (255 - sc) * (255 - dc) / 255;
+                                out |= Math.min(255, Math.round(dc + (scr - dc) * a)) << sh;
+                            }
+                            int da = (d >>> 24) & 0xFF;
+                            int oa = Math.min(255, Math.round(da + (255 - da) * a));
+                            out |= oa << 24;
+                            dstOut.setDataElements(dstOut.getMinX() + x, dstOut.getMinY() + y, dstCM.getDataElements(out, null));
+                        }
+                    }
+                }
+            };
+        }
     }
 }

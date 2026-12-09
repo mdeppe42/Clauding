@@ -7,7 +7,10 @@ import java.util.ArrayList;
  * minimap, countdown, pause menu, results with coins, championship points and challenges, and the replay.
  */
 final class RaceScreen {
-    private static final int PAUSE = 1, RESUME = 2, RESTART = 3, MENU = 4, AGAIN = 5, REPLAY = 6, NEXT = 7, SKIP = 8;
+    private static final int PAUSE = 1, RESUME = 2, RESTART = 3, MENU = 4, AGAIN = 5, REPLAY = 6, NEXT = 7, SKIP = 8, PODIUM = 9;
+    /** Award ceremony before the result table (not in time trials). */
+    private boolean podium;
+    private float podiumT;
 
     final Ui ui = new Ui();
     private final Game game;
@@ -43,6 +46,13 @@ final class RaceScreen {
         paused = false;
         results = false;
         resultsT = 0;
+        podium = false;
+        podiumT = 0;
+        rowY = null;
+        rowInit = false;
+        shownPlace = 0;
+        placeFrom = 0;
+        placeT = 9f;
         finishDone = false;
         recordText = null;
         mini = null;
@@ -112,9 +122,16 @@ final class RaceScreen {
             if (!results && r.stateTime > 2.8f) {
                 results = true;
                 resultsT = 0;
+                podium = !trial() && r.cars.length >= 2;
+                podiumT = 0;
             }
         }
-        if (results) resultsT += dt;
+        if (podium) {
+            podiumT += dt;
+            if (podiumT > 6f) endPodium();
+        } else if (results) {
+            resultsT += dt;
+        }
         sound(r);
     }
 
@@ -359,9 +376,17 @@ final class RaceScreen {
 
     // ------------------------------------------------------------------ input
 
+    private void endPodium() {
+        podium = false;
+        resultsT = 0;
+    }
+
     void click(int id) {
         Race r = game.race;
         switch (id) {
+            case PODIUM:
+                if (podiumT > 0.5f) endPodium();
+                break;
             case PAUSE:
                 if (!results) paused = true;
                 break;
@@ -429,14 +454,18 @@ final class RaceScreen {
         float vw = game.vw, cx = vw / 2;
         float dt = lastRender < 0 ? 0 : M.clamp(game.time - lastRender, 0f, 0.1f);
         lastRender = game.time;
+        // miniature look: the world is captured and blurred at the top and the bottom (not the HUD)
+        boolean tilt = game.settings.tiltShift && game.effectiveQuality() == 2 && g.beginTiltShift(game.screenW(), game.screenH());
         synchronized (TrackTiles.LOCK) {
             game.world.draw(g, vw, Game.VH, paused ? 0 : dt);
         }
+        if (tilt) g.endTiltShift(game.screenH() * 0.3f, Math.max(2f, game.screenH() * 0.011f));
         if (r.replaying) {
             replayOverlay(g, r, vw, cx);
             return;
         }
 
+        hudDt = dt;
         if (!results) {
             hud(g, r, vw);
             if (!paused) drawControls(g);
@@ -462,7 +491,9 @@ final class RaceScreen {
             }
         }
         if (paused) pauseOverlay(g, vw, cx);
-        if (results) {
+        if (results && podium) {
+            podiumOverlay(g, r, vw, cx);
+        } else if (results) {
             if (cupFinalPage) cupFinalOverlay(g, vw, cx);
             else resultsOverlay(g, r, vw, cx);
         }
@@ -477,7 +508,7 @@ final class RaceScreen {
             // place & lap
             g.fillRoundRect(14, 14, 280, 116, 18);
             Ui.plainText(g, "PLATZ", 30, 40, 16, Gfx.ALIGN_LEFT, 0xFFB0BEC5, true);
-            Ui.text(g, String.valueOf(p.place), 28, 100, 58, Gfx.ALIGN_LEFT, p.place == 1 ? 0xFFFFD740 : 0xFFFFFFFF);
+            placeNumber(g, r, p);
             Ui.plainText(g, "/" + r.cars.length, 72, 100, 26, Gfx.ALIGN_LEFT, 0xFFCFD8DC, true);
             Ui.plainText(g, "RUNDE", 150, 40, 16, Gfx.ALIGN_LEFT, 0xFFB0BEC5, true);
             Ui.text(g, lap + "/" + r.laps, 148, 96, 42, Gfx.ALIGN_LEFT, 0xFFFFFFFF);
@@ -486,14 +517,21 @@ final class RaceScreen {
             float sy = 128;
             g.setColor(0x6E000000);
             g.fillRoundRect(14, sy, 230, sy + r.cars.length * 27 + 10, 14);
+            if (rowY == null || rowY.length != r.cars.length) rowY = new float[r.cars.length];
+            float k = 1f - M.exp(-9f * hudDt);
             for (int i = 0; i < r.order.length; i++) {
                 Car c = r.order[i];
-                float y = sy + 26 + i * 27;
+                int ci = indexInCars(r, c);
+                float target = i * 27;
+                if (!rowInit) rowY[ci] = target;
+                rowY[ci] += (target - rowY[ci]) * k;
+                float y = sy + 26 + rowY[ci];
                 g.setColor(c.color);
                 g.fillCircle(34, y - 6, 8);
                 int col = c == p ? 0xFFFFD740 : 0xFFFFFFFF;
                 Ui.plainText(g, (i + 1) + "  " + c.name, 50, y, 18, Gfx.ALIGN_LEFT, col, c == p);
             }
+            rowInit = true;
         } else {
             g.fillRoundRect(14, 14, 250, 116, 18);
             Ui.plainText(g, "ZEITFAHREN", 30, 40, 16, Gfx.ALIGN_LEFT, 0xFFB0BEC5, true);
@@ -520,12 +558,94 @@ final class RaceScreen {
         }
 
         // speed and active effects
-        int kmh = Math.round(p.speed() * 0.1f);
-        Ui.text(g, kmh + " km/h", cx, 700, 26, Gfx.ALIGN_CENTER, p.turbo > 0 ? 0xFFFFEB3B : 0xFFFFFFFF);
+        speedometer(g, p, cx, Game.VH - 18);
         String eff = p.shield > 0 ? "Schild" : (p.magnetPull > 0 ? "Magnet" : (p.jammed > 0 ? "Funkstörung" : null));
-        if (eff != null) Ui.plainText(g, eff, cx, 664, 18, Gfx.ALIGN_CENTER, 0xFFB2EBF2, true);
+        if (eff != null) Ui.plainText(g, eff, cx, Game.VH - 112, 18, Gfx.ALIGN_CENTER, 0xFFB2EBF2, true);
 
         minimap(g, r, vw);
+    }
+
+    private float[] rowY;
+    private boolean rowInit;
+    private float hudDt;
+    private int shownPlace;
+    private float placeT = 9f;
+    private int placeFrom;
+
+    /** The big place number; a change slides the new number in, green when gained, red when lost. */
+    private void placeNumber(Gfx g, Race r, Car p) {
+        if (shownPlace == 0) shownPlace = p.place;
+        if (p.place != shownPlace) {
+            placeFrom = shownPlace;
+            shownPlace = p.place;
+            placeT = 0;
+        }
+        placeT += hudDt;
+        float u = M.clamp(placeT / 0.35f, 0f, 1f);
+        int base = p.place == 1 ? 0xFFFFD740 : 0xFFFFFFFF;
+        if (u < 1f && placeFrom != 0) {
+            float e = u * u * (3 - 2 * u);
+            boolean gained = shownPlace < placeFrom;
+            float dir = gained ? 1f : -1f;
+            g.save();
+            g.clipRect(18, 44, 72, 112);
+            Ui.text(g, String.valueOf(placeFrom), 28, 100 - dir * e * 60f, 58, Gfx.ALIGN_LEFT, M.alpha(0xFFFFFFFF, 1f - e));
+            Ui.text(g, String.valueOf(shownPlace), 28, 100 + dir * (1f - e) * 60f, 58, Gfx.ALIGN_LEFT,
+                    gained ? 0xFF69F0AE : 0xFFFF5252);
+            g.restore();
+            return;
+        }
+        float flash = M.clamp(1f - (placeT - 0.35f) / 0.6f, 0f, 1f);
+        int col = placeFrom == 0 ? base : M.mix(base, shownPlace < placeFrom ? 0xFF69F0AE : 0xFFFF5252, flash);
+        float pop = 1f + 0.18f * flash;
+        Ui.text(g, String.valueOf(shownPlace), 28, 100, 58 * pop, Gfx.ALIGN_LEFT, col);
+    }
+
+    private final float[] arcPts = new float[2 * 40];
+
+    /** Round speedometer: a half dial with a colored scale, needle and the speed in km/h. */
+    private void speedometer(Gfx g, Car p, float cx, float cy) {
+        float rad = 62f;
+        float maxK = Math.max(40f, (float) Math.ceil(p.spec.maxSpeed * 0.1f * 1.35f / 10f) * 10f);
+        float kmh = p.speed() * 0.1f;
+        float f = M.clamp(kmh / maxK, 0f, 1f);
+        g.radialGradient(cx, cy, rad + 12, 0xB0000000, 0x60000000);
+        g.fillCircle(cx, cy, rad + 12);
+        float a0 = M.PI * 1.08f, a1 = M.PI * 1.92f;
+        // scale: dim track, then the lit part up to the speed
+        g.setStrokeWidth(7f);
+        g.setColor(0x40FFFFFF);
+        arc(g, cx, cy, rad - 4, a0, a1);
+        int col = p.turbo > 0 ? 0xFFFFEB3B : (f < 0.6f ? 0xFF69F0AE : (f < 0.85f ? 0xFFFFD740 : 0xFFFF5252));
+        g.setColor(col);
+        if (f > 0.01f) arc(g, cx, cy, rad - 4, a0, a0 + (a1 - a0) * f);
+        g.setStrokeWidth(2f);
+        g.setColor(0xB0FFFFFF);
+        for (int i = 0; i <= 8; i++) {
+            float a = a0 + (a1 - a0) * i / 8f;
+            float c = M.cos(a), sn = M.sin(a);
+            float r0 = i % 2 == 0 ? rad - 18 : rad - 14;
+            g.line(cx + c * r0, cy + sn * r0, cx + c * (rad - 10), cy + sn * (rad - 10));
+        }
+        // needle
+        float an = a0 + (a1 - a0) * f;
+        g.setStrokeWidth(3.5f);
+        g.setColor(0xFFFF7043);
+        g.line(cx, cy, cx + M.cos(an) * (rad - 12), cy + M.sin(an) * (rad - 12));
+        g.setColor(0xFF263238);
+        g.fillCircle(cx, cy, 6);
+        Ui.text(g, String.valueOf(Math.round(kmh)), cx, cy - 18, 26, Gfx.ALIGN_CENTER, p.turbo > 0 ? 0xFFFFEB3B : 0xFFFFFFFF);
+        Ui.plainText(g, "km/h", cx, cy - 2, 13, Gfx.ALIGN_CENTER, 0xFFB0BEC5, true);
+    }
+
+    private void arc(Gfx g, float cx, float cy, float r, float from, float to) {
+        int n = Math.max(2, Math.min(40, (int) (Math.abs(to - from) / 0.08f) + 2));
+        for (int i = 0; i < n; i++) {
+            float a = from + (to - from) * i / (n - 1);
+            arcPts[i * 2] = cx + M.cos(a) * r;
+            arcPts[i * 2 + 1] = cy + M.sin(a) * r;
+        }
+        g.strokePoly(arcPts, n, false);
     }
 
     private void minimap(Gfx g, Race r, float vw) {
@@ -555,19 +675,50 @@ final class RaceScreen {
                 miniBr[b] = a;
             }
         }
-        g.setColor(0x6E000000);
-        g.fillRoundRect(ml - 8, mt, ml + mw + 8, mt + mh + 16, 14);
+        // a little map in the colors of the track: ground, water and the road with its edge
+        Theme th = Theme.of(t.def.theme);
+        g.setColor(0x80000000);
+        g.fillRoundRect(ml - 10, mt - 2, ml + mw + 10, mt + mh + 18, 16);
+        g.setColor(M.withAlpha(M.darker(th.g1, th.night ? 0.1f : 0.25f), 0xC8));
+        g.fillRoundRect(ml - 6, mt + 2, ml + mw + 6, mt + mh + 14, 12);
         g.save();
         g.translate(ml, mt + 8);
         g.scale(ms, ms);
-        g.setColor(0x77FFFFFF);
+        for (int i = 0; i < t.zones.size(); i++) {
+            TrackDef.Zone z = t.zones.get(i);
+            int zc;
+            if (z.type == Track.WATER) zc = th.shallow;
+            else if (z.type == Track.DEEP) zc = th.deep;
+            else if (z.type == Track.MUD) zc = th.mud1;
+            else if (z.type == Track.SAND) zc = th.sand1;
+            else continue;
+            g.save();
+            g.translate(z.cx, z.cy);
+            g.rotate(z.angle);
+            g.setColor(M.withAlpha(zc, 0xD0));
+            g.fillOval(0, 0, z.rx, z.ry);
+            g.restore();
+        }
+        g.setColor(M.withAlpha(M.darker(th.rEdge, 0.35f), 0xE0));
+        g.setStrokeWidth(t.hw * 1.25f);
+        for (int b = 0; b < miniBr.length; b++) g.strokePoly(miniBr[b], miniBr[b].length / 2, false);
+        g.setStrokeWidth(t.hw * 1.75f);
+        g.strokePoly(mini, miniN, true);
+        int road = M.mix(th.r1, 0xFFFFFFFF, 0.25f);
+        g.setColor(M.withAlpha(road, 0xC0));
         g.setStrokeWidth(t.hw * 0.8f);
         for (int b = 0; b < miniBr.length; b++) g.strokePoly(miniBr[b], miniBr[b].length / 2, false);
-        g.setColor(0xAAFFFFFF);
+        g.setColor(road);
         g.setStrokeWidth(t.hw * 1.2f);
         g.strokePoly(mini, miniN, true);
+        // start line
+        float sx = t.px[0], sy = t.py[0], nx = -t.ty[0] * t.hw * 0.9f, ny = t.tx[0] * t.hw * 0.9f;
+        g.setStrokeWidth(28f);
+        g.setColor(0xFFFFFFFF);
+        g.line(sx - nx, sy - ny, sx + nx, sy + ny);
+        g.setStrokeWidth(14f);
         g.setColor(0xFF111111);
-        g.fillCircle(t.px[0], t.py[0], 50);
+        g.line(sx - nx, sy - ny, sx + nx, sy + ny);
         if (r.ghostVisible) {
             g.setColor(0xAAB3E5FC);
             g.fillCircle(r.ghostNow.x, r.ghostNow.y, 70);
@@ -748,6 +899,125 @@ final class RaceScreen {
         g.setColor(0xFFFFC107);
         g.fillRoundRect(40, Game.VH - 38, 40 + Math.max(12, w * r.replay.progress()), Game.VH - 26, 6);
         Ui.pill(g, ui, SKIP, vw - 330, Game.VH - 58, vw - 30, Game.VH - 8, "Beenden", 0xFF1E88E5, 0xFFFFFFFF, 24);
+    }
+
+    // ------------------------------------------------------------------ award ceremony
+
+    private static final int[] PODIUM_PLACE = {1, 0, 2};
+    private static final float[] PODIUM_H = {104, 150, 78};
+    private static final int[] PODIUM_COL = {0xFFB0BEC5, 0xFFFFC107, 0xFFD08A52};
+
+    /** The first three on a podium in a spotlight, a trophy for the winner and confetti. */
+    private void podiumOverlay(Gfx g, Race r, float vw, float cx) {
+        float t = podiumT;
+        float a = M.clamp(t * 2.5f, 0f, 1f);
+        ui.add(PODIUM, 0, 0, vw, Game.VH);
+        g.setColor(M.withAlpha(0xFF05070C, (int) (175 * a)));
+        g.fillRect(0, 0, vw, Game.VH);
+        // spotlight from above
+        float base = 560;
+        g.radialGradient(cx, base - 60, 470, M.alpha(0xFFFFF3D6, 0.26f * a), 0x00FFF3D6);
+        g.fillOval(cx, base - 60, 520, 330);
+        g.radialGradient(cx, base + 6, 330, M.alpha(0xFFFFFFFF, 0.18f * a), 0x00FFFFFF);
+        g.fillOval(cx, base + 6, 360, 50);
+        Ui.text(g, "SIEGEREHRUNG", cx, 86, 48, Gfx.ALIGN_CENTER, M.alpha(0xFFFFD740, a));
+        float bw = 104;
+        for (int k = 0; k < 3; k++) {
+            int place = PODIUM_PLACE[k];
+            if (place >= r.order.length) continue;
+            float x = cx + (k - 1) * 228;
+            float rise = M.clamp((t - 0.12f * k) / 0.5f, 0f, 1f);
+            rise = 1f - (1f - rise) * (1f - rise);
+            float h = PODIUM_H[k] * rise;
+            int col = PODIUM_COL[k];
+            // top and front of the block
+            float[] q = PODIUM_POLY;
+            q[0] = x - bw;
+            q[1] = base - h;
+            q[2] = x + bw;
+            q[3] = base - h;
+            q[4] = x + bw - 12;
+            q[5] = base - h - 24;
+            q[6] = x - bw + 12;
+            q[7] = base - h - 24;
+            g.setColor(Proj.lit(col, 1.12f));
+            g.fillPoly(q, 4);
+            g.linearGradient(0, base - h, Proj.lit(col, 0.92f), 0, base, Proj.lit(col, 0.6f));
+            g.fillRect(x - bw, base - h, x + bw, base);
+            g.setColor(0x33FFFFFF);
+            g.fillRect(x - bw, base - h, x + bw, base - h + 3);
+            if (h > 60) Ui.text(g, String.valueOf(place + 1), x, base - h + 66, 56, Gfx.ALIGN_CENTER, 0xFFFFFFFF);
+            Car c = r.order[place];
+            Ui.plainText(g, c.name, x, base + 36, 22, Gfx.ALIGN_CENTER, c == r.player ? 0xFFFFD740 : 0xFFFFFFFF, true);
+            // the car drops onto its block: third first, the winner last
+            float t0 = 0.65f + (2 - place) * 0.3f;
+            float d = M.clamp((t - t0) / 0.38f, 0f, 1f);
+            if (d <= 0) continue;
+            float drop = (1f - d) * (1f - d) * 260f;
+            float bounce = d >= 1f ? Math.max(0f, M.sin((t - t0 - 0.38f) * 9f)) * 6f * M.exp(-(t - t0 - 0.38f) * 4f) : 0f;
+            float cy = base - h - 30 - drop - bounce;
+            CarSprites[] sps = game.world.sprites;
+            int ci = indexInCars(r, c);
+            CarSprites sp = sps != null && ci >= 0 && ci < sps.length ? sps[ci] : null;
+            float ang = place == 0 ? 1.2f + M.sin(t * 0.7f) * 0.5f : (k == 0 ? 0.75f : 2.4f);
+            float sc = 1.9f;
+            g.save();
+            g.translate(x, cy);
+            g.scale(sc, sc);
+            synchronized (TrackTiles.LOCK) {
+                G3.shadowRot(g, 2, 3 + drop / sc * 0.1f, ang, c.spec.length * 0.6f, c.spec.width * 0.7f, 0.45f * d);
+            }
+            g.setAlpha(Math.min(1f, d * 3f));
+            if (sp != null) {
+                sp.drawStill(g, ang, 0f, 0f, game.time, false);
+            } else {
+                synchronized (TrackTiles.LOCK) {
+                    CarRenderer.draw(g, c.spec.style, c.spec.length, c.spec.width, c.color, 0, 0, 0, ang, 0, 0, 0, 0, false);
+                }
+            }
+            g.setAlpha(1f);
+            g.restore();
+        }
+        // trophy above the winner
+        float tt = t - 1.75f;
+        if (tt > 0) {
+            float pop = tt < 0.35f ? M.sin(tt / 0.35f * M.PI * 0.5f) * 1.15f : 1f + 0.15f * M.exp(-(tt - 0.35f) * 5f) * M.cos((tt - 0.35f) * 14f);
+            Ui.trophy(g, cx, base - PODIUM_H[1] - 245, 1.15f * Math.min(1.15f, pop), game.time);
+            confetti(g, vw, tt);
+        }
+        Car p = r.player;
+        if (p != null && p.place > 3) {
+            Ui.plainText(g, "Du: Platz " + p.place, cx, base + 84, 24, Gfx.ALIGN_CENTER, 0xFFFFD740, true);
+        }
+        if (t > 1.2f && ((int) (game.time * 1.6f)) % 2 == 0) {
+            Ui.plainText(g, "Tippen zum Weiter", cx, Game.VH - 34, 20, Gfx.ALIGN_CENTER, 0xB0FFFFFF, false);
+        }
+    }
+
+    private static final float[] PODIUM_POLY = new float[8];
+    private static final int[] CONFETTI = {0xFFFF5252, 0xFFFFD740, 0xFF40C4FF, 0xFF69F0AE, 0xFFE040FB, 0xFFFFFFFF};
+
+    private static int indexInCars(Race r, Car c) {
+        for (int i = 0; i < r.cars.length; i++) if (r.cars[i] == c) return i;
+        return -1;
+    }
+
+    private void confetti(Gfx g, float vw, float t) {
+        for (int i = 0; i < 90; i++) {
+            float hx = Noise.hash(i, 17), hy = Noise.hash(31, i), hs = Noise.hash(i, i + 5);
+            float fall = 90f + hs * 120f;
+            float y = -30 + (hy * 300f + t * fall) % (Game.VH + 60);
+            if (t * fall < -hy * 300f + 0) continue;
+            float x = hx * vw + M.sin(t * (1.5f + hs * 2f) + i) * 26f;
+            float spin = t * (4f + hs * 6f) + i;
+            g.save();
+            g.translate(x, y);
+            g.rotate(spin * 0.4f);
+            g.setColor(CONFETTI[i % CONFETTI.length]);
+            float w = 5f * Math.abs(M.cos(spin));
+            g.fillRect(-w, -3f, w + 0.5f, 3f);
+            g.restore();
+        }
     }
 
     private void resultsOverlay(Gfx g, Race r, float vw, float cx) {

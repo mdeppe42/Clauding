@@ -21,6 +21,8 @@ public final class TrackTiles {
     private final java.util.concurrent.atomic.AtomicInteger next = new java.util.concurrent.atomic.AtomicInteger();
     private final java.util.concurrent.atomic.AtomicInteger built = new java.util.concurrent.atomic.AtomicInteger();
     private volatile boolean cancelled;
+    /** Weather of the race ({@link Settings#SUN} ...): rain makes the roads wet and glossy. */
+    public int weather;
 
     public TrackTiles(Platform p, Track t, Scenery sc, float quality) {
         platform = p;
@@ -62,6 +64,7 @@ public final class TrackTiles {
     /** Renders tiles until none is left (or the build is cancelled). Can run in several threads at once. */
     public void work() {
         GroundPainter gp = new GroundPainter(track);
+        gp.weather = weather;
         int size = px + 2 * PAD;
         int[] buf = new int[size * size];
         while (!cancelled) {
@@ -173,6 +176,7 @@ public final class TrackTiles {
             if (o.x < l - m || o.x > r + m || vy < top - m || vy > b + m) continue;
             PropPainter.shadow(g, o);
         }
+        contactShadows(g, t, l, top, r, b);
         // ramps, flat obstacles, mounds
         Theme th = sc.theme;
         for (int i = 0; i < t.ramps.length; i++) {
@@ -200,6 +204,60 @@ public final class TrackTiles {
             int i = QBUF[k];
             if (sc.live[i]) continue;
             sc.draw(g, i, 0);
+        }
+    }
+
+    /**
+     * Ambient occlusion baked into the ground: soft darkening where walls and props stand on it, so
+     * nothing seems to float. Independent of the sun, so it also shows in rain and at night.
+     */
+    private static void contactShadows(Gfx g, Track t, float l, float top, float r, float b) {
+        g.save();
+        g.scale(1, Proj.K);
+        float wt = top / Proj.K, wb = b / Proj.K;
+        for (int i = 0; i < t.barriers.size(); i++) {
+            Track.Wall w = t.barriers.get(i);
+            float[] p = w.pts;
+            int n = p.length / 2;
+            float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+            for (int k = 0; k < n; k++) {
+                x0 = Math.min(x0, p[k * 2]);
+                x1 = Math.max(x1, p[k * 2]);
+                y0 = Math.min(y0, p[k * 2 + 1]);
+                y1 = Math.max(y1, p[k * 2 + 1]);
+            }
+            if (x1 < l - 40 || x0 > r + 40 || y1 < wt - 60 || y0 > wb + 60) continue;
+            float half = WallPainter.half(w.style);
+            for (int k = 0; k < 3; k++) {
+                g.setStrokeWidth(half * 2f + 30f - k * 10f);
+                g.setColor(M.withAlpha(0xFF000000, 14 + k * 7));
+                g.strokePoly(p, n, false);
+            }
+        }
+        g.restore();
+        for (int i = 0; i < t.obstacles.size(); i++) {
+            Obstacle o = t.obstacles.get(i);
+            if (o.dynamic() || o.height < 4f) continue;
+            float vy = o.y * Proj.K;
+            float e = o.extent();
+            if (o.x < l - e - 40 || o.x > r + e + 40 || vy < top - e - 40 || vy > b + e + 40) continue;
+            switch (o.kind) {
+                case Obstacle.TREE:
+                case Obstacle.WILLOW:
+                case Obstacle.DEADTREE:
+                    G3.shadow(g, o.x, o.y, o.r * 1.9f, o.r * 1.7f, 0.3f);
+                    break;
+                case Obstacle.FLAG:
+                case Obstacle.LANTERN:
+                case Obstacle.SIGN:
+                case Obstacle.REEDS:
+                    G3.shadow(g, o.x, o.y, 9f, 7f, 0.25f);
+                    break;
+                default:
+                    if (o.box) G3.shadow(g, o.x, o.y, o.hw + 12f, o.hh + 12f, 0.26f);
+                    else G3.shadow(g, o.x, o.y, o.r * 1.35f + 6f, o.r * 1.3f + 6f, 0.26f);
+                    break;
+            }
         }
     }
 

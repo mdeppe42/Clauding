@@ -7,6 +7,9 @@ import android.graphics.Shader;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
+import android.os.Build;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Typeface;
@@ -69,6 +72,24 @@ final class AndroidGfx implements Gfx {
     @Override
     public void scale(float sx, float sy) {
         canvas.scale(sx, sy);
+    }
+
+    private final android.graphics.Matrix matrix = new android.graphics.Matrix();
+    private final float[] mv = new float[9];
+
+    @Override
+    public void transform(float a, float b, float c, float d, float e, float f) {
+        mv[0] = a;
+        mv[1] = c;
+        mv[2] = e;
+        mv[3] = b;
+        mv[4] = d;
+        mv[5] = f;
+        mv[6] = 0;
+        mv[7] = 0;
+        mv[8] = 1;
+        matrix.setValues(mv);
+        canvas.concat(matrix);
     }
 
     @Override
@@ -217,5 +238,141 @@ final class AndroidGfx implements Gfx {
         src.set(Math.round(sx), Math.round(sy), Math.round(sx + sw), Math.round(sy + sh));
         dst.set(dx, dy, dx + dw, dy + dh);
         canvas.drawBitmap(b, src, dst, bitmapPaint);
+    }
+
+    // ------------------------------------------------------------------ blending and layers
+
+    private static final PorterDuffXfermode SCREEN = new PorterDuffXfermode(PorterDuff.Mode.SCREEN);
+    private static final PorterDuffXfermode DST_OUT = new PorterDuffXfermode(PorterDuff.Mode.DST_OUT);
+    private static final PorterDuffXfermode DST_IN = new PorterDuffXfermode(PorterDuff.Mode.DST_IN);
+    private int blend;
+
+    @Override
+    public void setBlend(int mode) {
+        if (mode == blend) return;
+        blend = mode;
+        PorterDuffXfermode x = mode == BLEND_LIGHT ? SCREEN : (mode == BLEND_ERASE ? DST_OUT : null);
+        fill.setXfermode(x);
+        stroke.setXfermode(x);
+        fillStroke.setXfermode(x);
+        bitmapPaint.setXfermode(x);
+    }
+
+    private final int[] layers = new int[8];
+    private int layerDepth;
+
+    @Override
+    public void beginLayer() {
+        int sc = canvas.saveLayer(null, null);
+        if (layerDepth < layers.length) layers[layerDepth] = sc;
+        layerDepth++;
+    }
+
+    @Override
+    public void endLayer() {
+        if (layerDepth <= 0) return;
+        layerDepth--;
+        if (layerDepth < layers.length) canvas.restoreToCount(layers[layerDepth]);
+        else canvas.restore();
+    }
+
+    // ------------------------------------------------------------------ tilt-shift (Android 12+)
+    // RenderNode and RenderEffect are newer than the API level this is compiled against, so they are
+    // reached by reflection. The scene is recorded into a render node, drawn sharp, then drawn again
+    // through a GPU blur, masked to fade in towards the top and the bottom.
+
+    private static boolean tsChecked, tsOk;
+    private static java.lang.reflect.Constructor<?> newNode;
+    private static java.lang.reflect.Method beginRec, endRec, setPos, setEffect, drawNode, createBlur;
+    private Object scene, blurred;
+    private Canvas tsMain;
+    private int tsW, tsH;
+    private float tsRadius = -1f;
+    private final Paint mask = new Paint();
+    private final android.graphics.Matrix tsMatrix = new android.graphics.Matrix(), tsInverse = new android.graphics.Matrix();
+
+    private static void tsCheck() {
+        tsChecked = true;
+        if (Build.VERSION.SDK_INT < 31) return;
+        try {
+            Class<?> rn = Class.forName("android.graphics.RenderNode");
+            Class<?> re = Class.forName("android.graphics.RenderEffect");
+            newNode = rn.getConstructor(String.class);
+            beginRec = rn.getMethod("beginRecording", int.class, int.class);
+            endRec = rn.getMethod("endRecording");
+            setPos = rn.getMethod("setPosition", int.class, int.class, int.class, int.class);
+            setEffect = rn.getMethod("setRenderEffect", re);
+            drawNode = Canvas.class.getMethod("drawRenderNode", rn);
+            createBlur = re.getMethod("createBlurEffect", float.class, float.class, Shader.TileMode.class);
+            tsOk = true;
+        } catch (Throwable e) {
+            tsOk = false;
+        }
+    }
+
+    @Override
+    public boolean beginTiltShift(float w, float h) {
+        if (!tsChecked) tsCheck();
+        if (!tsOk || tsMain != null || !canvas.isHardwareAccelerated()) return false;
+        try {
+            if (scene == null) {
+                scene = newNode.newInstance("scene");
+                blurred = newNode.newInstance("tiltshift");
+                mask.setXfermode(DST_IN);
+            }
+            tsW = Math.max(1, (int) Math.ceil(w));
+            tsH = Math.max(1, (int) Math.ceil(h));
+            setPos.invoke(scene, 0, 0, tsW, tsH);
+            canvas.getMatrix(tsMatrix);
+            Canvas rec = (Canvas) beginRec.invoke(scene, tsW, tsH);
+            rec.concat(tsMatrix);
+            tsMain = canvas;
+            canvas = rec;
+            return true;
+        } catch (Throwable e) {
+            tsOk = false;
+            return false;
+        }
+    }
+
+    @Override
+    public void endTiltShift(float band, float radius) {
+        if (tsMain == null) return;
+        Canvas main = tsMain;
+        tsMain = null;
+        canvas = main;
+        int sc = main.save();
+        try {
+            // the recording already holds the transform: draw it in pixels
+            if (tsMatrix.invert(tsInverse)) main.concat(tsInverse);
+            endRec.invoke(scene);
+            drawNode.invoke(main, scene);
+            if (band < 1f || radius < 0.5f) return;
+            if (radius != tsRadius) {
+                setEffect.invoke(blurred, createBlur.invoke(null, radius, radius, Shader.TileMode.CLAMP));
+                tsRadius = radius;
+            }
+            setPos.invoke(blurred, 0, 0, tsW, tsH);
+            Canvas rec = (Canvas) beginRec.invoke(blurred, tsW, tsH);
+            drawNode.invoke(rec, scene);
+            endRec.invoke(blurred);
+            blurBand(main, 0, Math.min(band, tsH * 0.5f), true);
+            blurBand(main, Math.max(tsH - band, tsH * 0.5f), tsH, false);
+        } catch (Throwable e) {
+            tsOk = false;
+        } finally {
+            main.restoreToCount(sc);
+        }
+    }
+
+    private void blurBand(Canvas c, float top, float bottom, boolean fadeDown) throws Exception {
+        int sc = c.saveLayer(0, top, tsW, bottom, null);
+        c.clipRect(0, top, tsW, bottom);
+        drawNode.invoke(c, blurred);
+        int[] cols = fadeDown ? new int[]{0xFFFFFFFF, 0xB0FFFFFF, 0x40FFFFFF, 0x00FFFFFF}
+                : new int[]{0x00FFFFFF, 0x40FFFFFF, 0xB0FFFFFF, 0xFFFFFFFF};
+        mask.setShader(new LinearGradient(0, top, 0, bottom, cols, new float[]{0f, 0.3f, 0.65f, 1f}, Shader.TileMode.CLAMP));
+        c.drawRect(0, top, tsW, bottom, mask);
+        c.restoreToCount(sc);
     }
 }

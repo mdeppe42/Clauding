@@ -9,6 +9,10 @@ public final class Car {
     public final String name;
     public final boolean player;
     public final int number;
+    /** The player's own look (null: the standard look). */
+    public Design design;
+    /** Mud on the body (0..1): grows on soft ground, washed off in water. */
+    public float dirt;
 
     // physics state
     public float x, y, a;

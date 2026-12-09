@@ -5,6 +5,8 @@ public final class Particles {
     public static final int GRAVITY = 1;
     public static final int FLUTTER = 2;
     public static final int GLOW = 4;
+    /** Drawn as a short bright streak along the motion (sparks). */
+    public static final int SPARK = 8;
 
     private static final int MAX = 520;
     private final float[] x = new float[MAX], y = new float[MAX], z = new float[MAX];
@@ -78,6 +80,16 @@ public final class Particles {
             float sx = x[i], sy = Proj.vy(y[i], z[i]);
             if (sx < l - 30 || sx > r + 30 || sy < t - 30 || sy > b + 30) continue;
             float f = life[i] / maxLife[i];
+            if ((flags[i] & SPARK) != 0) {
+                float ex = sx - vx[i] * 0.035f, ey = sy - (vy[i] * Proj.K - vz[i] * Proj.H) * 0.035f;
+                g.setStrokeWidth(size[i] * 2.6f);
+                g.setColor(M.alpha(color[i], f * 0.3f));
+                g.line(sx, sy, ex, ey);
+                g.setStrokeWidth(size[i]);
+                g.setColor(M.alpha(color[i], Math.min(1f, f * 1.6f)));
+                g.line(sx, sy, ex, ey);
+                continue;
+            }
             if ((flags[i] & GLOW) != 0) {
                 g.setColor(M.alpha(color[i], f * 0.35f));
                 g.fillCircle(sx, sy, size[i] * 2f);
