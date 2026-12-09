@@ -1,9 +1,9 @@
 package de.rccars.flitzer.core;
 
-/** Settings: sound, music, steering, steering assist, graphics quality, miniature look and battery saver. */
+/** Settings: sound, music, steering, steering assist, graphics quality, shaders, miniature look and battery saver. */
 final class OptionsScreen {
-    private static final int BACK = 1, SOUND = 10, MUSIC = 11, STEER = 12, ASSIST = 13, QUALITY = 14, BATTERY = 15, TILT = 16, DONE = 20;
-    private static final int ROWS = 7;
+    private static final int BACK = 1, SOUND = 10, MUSIC = 11, STEER = 12, ASSIST = 13, QUALITY = 14, BATTERY = 15, TILT = 16, SHADERS = 17, DONE = 20;
+    private static final int ROWS = 8;
 
     final Ui ui = new Ui();
     private final Game game;
@@ -26,8 +26,8 @@ final class OptionsScreen {
         Ui.backButton(g, ui, BACK);
         Ui.text(g, "OPTIONEN", cx, 74, 48, Gfx.ALIGN_CENTER, 0xFFFFD740);
         float l = cx - 400, r = cx + 400;
-        Ui.panel(g, l, 100, r, 604, 0xE6F5F7FA);
-        float y = 112, step = 70;
+        Ui.panel(g, l, 100, r, 612, 0xE6F5F7FA);
+        float y = 110, step = 62;
         row(g, SOUND, l + 20, y, r - 20, "Geräusche", "Motoren, Treffer, Tiere", st.sound ? "An" : "Aus", st.sound);
         y += step;
         row(g, MUSIC, l + 20, y, r - 20, "Musik", "Eigene Melodie je Strecke", st.music ? "An" : "Aus", st.music);
@@ -42,6 +42,11 @@ final class OptionsScreen {
         String[] qHelp = {"Weniger Effekte, schnellere Grafik", "Ausgewogen", "Alle Effekte, schärfste Bilder"};
         row(g, QUALITY, l + 20, y, r - 20, "Grafik", qHelp[st.quality], Settings.QUALITY[st.quality], true);
         y += step;
+        String fxHelp = game.effectiveQuality() != 2 ? "Nur mit Grafik „Hoch“"
+                : (game.fxLevel >= Gfx.FX_SHADERS ? "Wasserwellen, Glühen, Farbstimmung, Tropfen auf der Linse"
+                : "Braucht Android 13 oder neuer");
+        row(g, SHADERS, l + 20, y, r - 20, "Shader-Effekte", fxHelp, st.shaders ? "An" : "Aus", st.shaders);
+        y += step;
         String tiltHelp = st.quality == 2 && !st.battery ? "Unschärfe oben und unten wie bei einem Modellfoto"
                 : "Nur mit Grafik „Hoch“ (ab Android 12, sonst ohne Unschärfe)";
         row(g, TILT, l + 20, y, r - 20, "Miniatur-Look", tiltHelp, st.tiltShift ? "An" : "Aus", st.tiltShift);
@@ -52,20 +57,20 @@ final class OptionsScreen {
     }
 
     private void row(Gfx g, int id, float l, float y, float r, String label, String help, String value, boolean on) {
-        float b = y + 62;
+        float b = y + 56;
         ui.add(id, l, y, r, b);
         boolean down = ui.pressed() == id;
         boolean foc = id == ORDER[focus];
         g.setColor(down ? 0x30000000 : (foc ? 0x1E1565C0 : 0x12000000));
         g.fillRoundRect(l, y, r, b, 18);
-        Ui.plainText(g, label, l + 24, y + 28, 23, Gfx.ALIGN_LEFT, 0xFF263238, true);
-        Ui.plainText(g, help, l + 24, y + 51, 16, Gfx.ALIGN_LEFT, 0xFF607D8B, false);
+        Ui.plainText(g, label, l + 24, y + 25, 22, Gfx.ALIGN_LEFT, 0xFF263238, true);
+        Ui.plainText(g, help, l + 24, y + 46, 16, Gfx.ALIGN_LEFT, 0xFF607D8B, false);
         float pw = 190, pl = r - 14 - pw;
         int color = on ? 0xFF1565C0 : 0xFF90A4AE;
         g.setColor(down ? M.darker(color, 0.15f) : color);
-        g.fillRoundRect(pl, y + 11, r - 14, b - 11, 20);
+        g.fillRoundRect(pl, y + 9, r - 14, b - 9, 19);
         g.setColor(0xFFFFFFFF);
-        g.text(value, (pl + r - 14) / 2, y + 39, 21, Gfx.ALIGN_CENTER, true);
+        g.text(value, (pl + r - 14) / 2, y + 35, 21, Gfx.ALIGN_CENTER, true);
     }
 
     void click(int id) {
@@ -99,16 +104,19 @@ final class OptionsScreen {
             case TILT:
                 st.tiltShift = !st.tiltShift;
                 break;
+            case SHADERS:
+                st.shaders = !st.shaders;
+                break;
             default:
                 break;
         }
-        if (id >= SOUND && id <= TILT) focus = focusOf(id);
+        if (id >= SOUND && id <= SHADERS) focus = focusOf(id);
         st.save();
         game.sfx(Sfx.CLICK, 0.8f);
     }
 
     /** Row ids from top to bottom. */
-    private static final int[] ORDER = {SOUND, MUSIC, STEER, ASSIST, QUALITY, TILT, BATTERY};
+    private static final int[] ORDER = {SOUND, MUSIC, STEER, ASSIST, QUALITY, SHADERS, TILT, BATTERY};
 
     private static int focusOf(int id) {
         for (int i = 0; i < ORDER.length; i++) if (ORDER[i] == id) return i;

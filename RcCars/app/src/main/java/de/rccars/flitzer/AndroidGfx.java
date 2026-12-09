@@ -1,6 +1,8 @@
 package de.rccars.flitzer;
 
 import android.graphics.Bitmap;
+import android.graphics.BitmapShader;
+import android.graphics.Matrix;
 import android.graphics.LinearGradient;
 import android.graphics.RadialGradient;
 import android.graphics.Shader;
@@ -17,6 +19,10 @@ import android.graphics.Typeface;
 import de.rccars.flitzer.core.Fx;
 import de.rccars.flitzer.core.GImage;
 import de.rccars.flitzer.core.Gfx;
+import de.rccars.flitzer.core.Shaders;
+
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Method;
 
 /** {@link Gfx} on top of an Android {@link Canvas}. */
 final class AndroidGfx implements Gfx {
@@ -282,27 +288,25 @@ final class AndroidGfx implements Gfx {
         else canvas.restore();
     }
 
-    // ------------------------------------------------------------------ tilt-shift (Android 12+)
-    // RenderNode and RenderEffect are newer than the API level this is compiled against, so they are
-    // reached by reflection. The scene is recorded into a render node, drawn sharp, then drawn again
-    // through a GPU blur, masked to fade in towards the top and the bottom.
+    // ------------------------------------------------------------------ screen effects
+    // RenderNode and RenderEffect (Android 12) and RuntimeShader (Android 13) are newer than the API
+    // level this is compiled against, so they are reached by reflection. A layer is recorded into a
+    // render node and drawn back through GPU effects: the AGSL programs of Shaders (water, glow, color
+    // mood) and a blur for the miniature look. Whatever fails falls back to the plain picture.
 
-    private static boolean tsChecked, tsOk;
-    private static java.lang.reflect.Constructor<?> newNode;
-    private static java.lang.reflect.Method beginRec, endRec, setPos, setEffect, drawNode, createBlur;
-    private Object scene, blurred;
-    private Canvas tsMain;
-    private int tsW, tsH;
-    private float tsRadius = -1f;
-    private final Paint mask = new Paint();
-    private final android.graphics.Matrix tsMatrix = new android.graphics.Matrix(), tsInverse = new android.graphics.Matrix();
+    private static boolean fxChecked, blurOk, shaderOk;
+    private static Constructor<?> newNode, newShader;
+    private static Method beginRec, endRec, setPos, setEffect, drawNode, createBlur, createBlurOf, createShaderEffect,
+            createChain, createBlend, createOffset, uniform1, uniform2, uniform3, uniform4, setInput, setFilterMode;
+    private static Object blendScreen;
 
-    private static void tsCheck() {
-        tsChecked = true;
+    private static void fxCheck() {
+        fxChecked = true;
         if (Build.VERSION.SDK_INT < 31) return;
+        Class<?> rn, re;
         try {
-            Class<?> rn = Class.forName("android.graphics.RenderNode");
-            Class<?> re = Class.forName("android.graphics.RenderEffect");
+            rn = Class.forName("android.graphics.RenderNode");
+            re = Class.forName("android.graphics.RenderEffect");
             newNode = rn.getConstructor(String.class);
             beginRec = rn.getMethod("beginRecording", int.class, int.class);
             endRec = rn.getMethod("endRecording");
@@ -310,91 +314,238 @@ final class AndroidGfx implements Gfx {
             setEffect = rn.getMethod("setRenderEffect", re);
             drawNode = Canvas.class.getMethod("drawRenderNode", rn);
             createBlur = re.getMethod("createBlurEffect", float.class, float.class, Shader.TileMode.class);
-            tsOk = true;
+            blurOk = true;
         } catch (Throwable e) {
-            tsOk = false;
+            blurOk = false;
+            return;
+        }
+        if (Build.VERSION.SDK_INT < 33) return;
+        try {
+            Class<?> rs = Class.forName("android.graphics.RuntimeShader");
+            Class<?> bm = Class.forName("android.graphics.BlendMode");
+            newShader = rs.getConstructor(String.class);
+            uniform1 = rs.getMethod("setFloatUniform", String.class, float.class);
+            uniform2 = rs.getMethod("setFloatUniform", String.class, float.class, float.class);
+            uniform3 = rs.getMethod("setFloatUniform", String.class, float.class, float.class, float.class);
+            uniform4 = rs.getMethod("setFloatUniform", String.class, float.class, float.class, float.class, float.class);
+            setInput = rs.getMethod("setInputShader", String.class, Shader.class);
+            createShaderEffect = re.getMethod("createRuntimeShaderEffect", rs, String.class);
+            createChain = re.getMethod("createChainEffect", re, re);
+            createBlend = re.getMethod("createBlendModeEffect", re, re, bm);
+            createOffset = re.getMethod("createOffsetEffect", float.class, float.class);
+            createBlurOf = re.getMethod("createBlurEffect", float.class, float.class, re, Shader.TileMode.class);
+            setFilterMode = BitmapShader.class.getMethod("setFilterMode", int.class);
+            blendScreen = bm.getField("SCREEN").get(null);
+            shaderOk = true;
+        } catch (Throwable e) {
+            shaderOk = false;
         }
     }
 
+    /** One captured layer: its render node, the canvas it interrupts and the transform at the start. */
+    private static final class FxLayer {
+        Object node;
+        Canvas parent;
+        final Matrix m = new Matrix(), inv = new Matrix();
+        int w, h;
+        boolean active;
+    }
+
+    private final FxLayer[] fxLayers = {new FxLayer(), new FxLayer()};
+    private Object blurred, groundShader, brightShader, gradeShader;
+    private float blurRadius = -1f;
+    private final Paint mask = new Paint();
+    private final float[] fxv = new float[9];
+    private final Matrix maskMatrix = new Matrix();
+    private BitmapShader maskShader;
+    private Bitmap maskBitmap;
+
     @Override
     public int fxLevel() {
-        if (!tsChecked) tsCheck();
-        return tsOk && canvas.isHardwareAccelerated() ? FX_BLUR : FX_NONE;
+        if (!fxChecked) fxCheck();
+        if (!blurOk || !canvas.isHardwareAccelerated()) return FX_NONE;
+        return shaderOk ? FX_SHADERS : FX_BLUR;
     }
 
     @Override
     public boolean beginFx(int layer) {
-        if (layer != Fx.SCENE) return false;
-        return beginTiltShift(canvas.getWidth(), canvas.getHeight());
-    }
-
-    @Override
-    public void endFx(int layer, Fx fx) {
-        if (layer != Fx.SCENE) return;
-        endTiltShift(fx.tiltBand * tsH, Math.max(2f, fx.tiltRadius * tsH));
-    }
-
-    private boolean beginTiltShift(float w, float h) {
-        if (!tsChecked) tsCheck();
-        if (!tsOk || tsMain != null || !canvas.isHardwareAccelerated()) return false;
+        if (fxLevel() < (layer == Fx.GROUND ? FX_SHADERS : FX_BLUR)) return false;
+        FxLayer l = fxLayers[layer == Fx.GROUND ? 0 : 1];
+        if (l.active) return false;
         try {
-            if (scene == null) {
-                scene = newNode.newInstance("scene");
-                blurred = newNode.newInstance("tiltshift");
-                mask.setXfermode(DST_IN);
-            }
-            tsW = Math.max(1, (int) Math.ceil(w));
-            tsH = Math.max(1, (int) Math.ceil(h));
-            setPos.invoke(scene, 0, 0, tsW, tsH);
-            canvas.getMatrix(tsMatrix);
-            Canvas rec = (Canvas) beginRec.invoke(scene, tsW, tsH);
-            rec.concat(tsMatrix);
-            tsMain = canvas;
+            if (l.node == null) l.node = newNode.newInstance(layer == Fx.GROUND ? "ground" : "scene");
+            l.w = Math.max(1, canvas.getWidth());
+            l.h = Math.max(1, canvas.getHeight());
+            setPos.invoke(l.node, 0, 0, l.w, l.h);
+            canvas.getMatrix(l.m);
+            Canvas rec = (Canvas) beginRec.invoke(l.node, l.w, l.h);
+            rec.concat(l.m);
+            l.parent = canvas;
             canvas = rec;
+            l.active = true;
             return true;
         } catch (Throwable e) {
-            tsOk = false;
+            blurOk = false;
+            shaderOk = false;
             return false;
         }
     }
 
-    private void endTiltShift(float band, float radius) {
-        if (tsMain == null) return;
-        Canvas main = tsMain;
-        tsMain = null;
-        canvas = main;
-        int sc = main.save();
+    @Override
+    public void endFx(int layer, Fx fx) {
+        FxLayer l = fxLayers[layer == Fx.GROUND ? 0 : 1];
+        if (!l.active) return;
+        l.active = false;
+        Canvas parent = l.parent;
+        l.parent = null;
+        canvas = parent;
+        int sc = parent.save();
         try {
+            endRec.invoke(l.node);
             // the recording already holds the transform: draw it in pixels
-            if (tsMatrix.invert(tsInverse)) main.concat(tsInverse);
-            endRec.invoke(scene);
-            drawNode.invoke(main, scene);
-            if (band < 1f || radius < 0.5f) return;
-            if (radius != tsRadius) {
-                setEffect.invoke(blurred, createBlur.invoke(null, radius, radius, Shader.TileMode.CLAMP));
-                tsRadius = radius;
+            if (l.m.invert(l.inv)) parent.concat(l.inv);
+            Object effect = null;
+            if (shaderOk) {
+                try {
+                    if (layer == Fx.GROUND) effect = groundEffect(fx, l);
+                    else if (fx.shaders) effect = sceneEffect(fx, l);
+                } catch (Throwable e) {
+                    // a program did not compile or run on this device: keep the plain picture
+                    shaderOk = false;
+                    effect = null;
+                }
             }
-            setPos.invoke(blurred, 0, 0, tsW, tsH);
-            Canvas rec = (Canvas) beginRec.invoke(blurred, tsW, tsH);
-            drawNode.invoke(rec, scene);
-            endRec.invoke(blurred);
-            blurBand(main, 0, Math.min(band, tsH * 0.5f), true);
-            blurBand(main, Math.max(tsH - band, tsH * 0.5f), tsH, false);
+            setEffect.invoke(l.node, new Object[]{effect});
+            drawNode.invoke(parent, l.node);
+            if (layer == Fx.SCENE) tiltShift(parent, l, fx);
         } catch (Throwable e) {
-            tsOk = false;
+            blurOk = false;
+            shaderOk = false;
         } finally {
-            main.restoreToCount(sc);
+            parent.restoreToCount(sc);
         }
     }
 
-    private void blurBand(Canvas c, float top, float bottom, boolean fadeDown) throws Exception {
-        int sc = c.saveLayer(0, top, tsW, bottom, null);
-        c.clipRect(0, top, tsW, bottom);
+    private void uniform(Object sh, String name, float a) throws Exception {
+        uniform1.invoke(sh, name, a);
+    }
+
+    private void uniform(Object sh, String name, float a, float b) throws Exception {
+        uniform2.invoke(sh, name, a, b);
+    }
+
+    private void uniform(Object sh, String name, float a, float b, float c) throws Exception {
+        uniform3.invoke(sh, name, a, b, c);
+    }
+
+    private void uniform(Object sh, String name, float a, float b, float c, float d) throws Exception {
+        uniform4.invoke(sh, name, a, b, c, d);
+    }
+
+    private static float red(int c) {
+        return ((c >> 16) & 0xFF) / 255f;
+    }
+
+    private static float green(int c) {
+        return ((c >> 8) & 0xFF) / 255f;
+    }
+
+    private static float blue(int c) {
+        return (c & 0xFF) / 255f;
+    }
+
+    /** Water waves, glints and rain rings on the ground layer. */
+    private Object groundEffect(Fx fx, FxLayer l) throws Exception {
+        if (!(fx.mask instanceof AndroidImage)) return null;
+        Bitmap mb = ((AndroidImage) fx.mask).bitmap;
+        if (mb == null) return null;
+        if (groundShader == null) groundShader = newShader.newInstance(Shaders.GROUND);
+        Object sh = groundShader;
+        l.m.getValues(fxv);
+        float s = fxv[Matrix.MSCALE_X], sy = fxv[Matrix.MSCALE_Y];
+        if (s <= 0 || Math.abs(s - sy) > 0.01f * s) return null;
+        uniform(sh, "time", fx.time);
+        uniform(sh, "origin", -fxv[Matrix.MTRANS_X] / s, -fxv[Matrix.MTRANS_Y] / s);
+        uniform(sh, "scale", s);
+        uniform(sh, "rain", fx.rain);
+        uniform(sh, "sky", red(fx.sky), green(fx.sky), blue(fx.sky));
+        uniform(sh, "sun", fx.sunX, fx.sunY);
+        uniform(sh, "night", fx.night);
+        if (maskShader == null || maskBitmap != mb) {
+            maskShader = new BitmapShader(mb, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+            setFilterMode.invoke(maskShader, 2); // linear
+            maskBitmap = mb;
+        }
+        // mask pixel (u, v) shows the view point (x0 + u / q, y0 + v / q)
+        maskMatrix.setScale(1f / fx.maskQ, 1f / fx.maskQ);
+        maskMatrix.postTranslate(fx.maskX0, fx.maskY0);
+        maskMatrix.postConcat(l.m);
+        maskShader.setLocalMatrix(maskMatrix);
+        setInput.invoke(sh, "mask", maskShader);
+        return createShaderEffect.invoke(null, sh, "ground");
+    }
+
+    /** Glow around bright things, then the color mood, shock waves and drops on the lens. */
+    private Object sceneEffect(Fx fx, FxLayer l) throws Exception {
+        if (gradeShader == null) gradeShader = newShader.newInstance(Shaders.GRADE);
+        Object gs = gradeShader;
+        l.m.getValues(fxv);
+        float s = fxv[Matrix.MSCALE_X], tx = fxv[Matrix.MTRANS_X], ty = fxv[Matrix.MTRANS_Y];
+        uniform(gs, "res", l.w, l.h);
+        uniform(gs, "time", fx.time);
+        uniform(gs, "saturation", fx.saturation);
+        uniform(gs, "contrast", fx.contrast);
+        uniform(gs, "vignette", fx.vignette);
+        uniform(gs, "shadowTint", fx.shadowTint[0], fx.shadowTint[1], fx.shadowTint[2]);
+        uniform(gs, "lightTint", fx.lightTint[0], fx.lightTint[1], fx.lightTint[2]);
+        uniform(gs, "lensRain", fx.lensRain);
+        for (int i = 0; i < 4; i++) {
+            int o = i * 4;
+            boolean on = i < fx.shocks;
+            uniform(gs, "shock" + i, on ? fx.shock[o] * s + tx : 0f, on ? fx.shock[o + 1] * s + ty : 0f,
+                    on ? fx.shock[o + 2] * s : 0f, on ? fx.shock[o + 3] * s : 0f);
+        }
+        Object grade = createShaderEffect.invoke(null, gs, "scene");
+        if (fx.bloom <= 0.01f) return grade;
+        if (brightShader == null) brightShader = newShader.newInstance(Shaders.BRIGHT);
+        Object bs = brightShader;
+        uniform(bs, "threshold", fx.bloomThreshold);
+        uniform(bs, "strength", fx.bloom);
+        Object bright = createShaderEffect.invoke(null, bs, "scene");
+        float r = Math.max(4f, l.h * 0.014f);
+        Object glow = createBlurOf.invoke(null, r, r, bright, Shader.TileMode.CLAMP);
+        Object lit = createBlend.invoke(null, createOffset.invoke(null, 0f, 0f), glow, blendScreen);
+        return createChain.invoke(null, grade, lit);
+    }
+
+    /** Miniature look: the finished picture blurred, faded in towards the top and the bottom. */
+    private void tiltShift(Canvas main, FxLayer l, Fx fx) throws Exception {
+        float band = fx.tiltBand * l.h, radius = Math.max(2f, fx.tiltRadius * l.h);
+        if (band < 1f) return;
+        if (blurred == null) {
+            blurred = newNode.newInstance("tiltshift");
+            mask.setXfermode(DST_IN);
+        }
+        if (radius != blurRadius) {
+            setEffect.invoke(blurred, createBlur.invoke(null, radius, radius, Shader.TileMode.CLAMP));
+            blurRadius = radius;
+        }
+        setPos.invoke(blurred, 0, 0, l.w, l.h);
+        Canvas rec = (Canvas) beginRec.invoke(blurred, l.w, l.h);
+        drawNode.invoke(rec, l.node);
+        endRec.invoke(blurred);
+        blurBand(main, l.w, 0, Math.min(band, l.h * 0.5f), true);
+        blurBand(main, l.w, Math.max(l.h - band, l.h * 0.5f), l.h, false);
+    }
+
+    private void blurBand(Canvas c, int w, float top, float bottom, boolean fadeDown) throws Exception {
+        int sc = c.saveLayer(0, top, w, bottom, null);
+        c.clipRect(0, top, w, bottom);
         drawNode.invoke(c, blurred);
         int[] cols = fadeDown ? new int[]{0xFFFFFFFF, 0xB0FFFFFF, 0x40FFFFFF, 0x00FFFFFF}
                 : new int[]{0x00FFFFFF, 0x40FFFFFF, 0xB0FFFFFF, 0xFFFFFFFF};
         mask.setShader(new LinearGradient(0, top, 0, bottom, cols, new float[]{0f, 0.3f, 0.65f, 1f}, Shader.TileMode.CLAMP));
-        c.drawRect(0, top, tsW, bottom, mask);
+        c.drawRect(0, top, w, bottom, mask);
         c.restoreToCount(sc);
     }
 }

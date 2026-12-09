@@ -54,6 +54,8 @@ Alle Strecken, Autos und Grafiken sind eigene Entwürfe.
 
 ![Licht: Abend mit Scheinwerfern, Nacht mit Miniatur-Look, Siegerehrung](docs/light.jpg)
 
+![Shader-Effekte: Wasser, Regen, Abend, Nacht – links ohne, rechts mit](docs/shaders.jpg)
+
 ![Strecken](docs/tracks.jpg)
 
 ## Spielen
@@ -110,8 +112,9 @@ Alle Strecken, Autos und Grafiken sind eigene Entwürfe.
   passend zum Thema, Bodenwelle und Extrakisten automatisch an. Drei Speicherplätze; gespeicherte
   Strecken stehen im Menü hinter den sechs festen und lassen sich in allen Modi fahren.
 * **Optionen:** Ton, Musik, Lenkung (Tasten / Joystick / Neigen), Lenkhilfe, Grafikqualität
-  (Niedrig / Mittel / Hoch), **Miniatur-Look** (Tilt-Shift-Unschärfe oben und unten, nur bei Grafik
-  „Hoch“ und ab Android 12) und Akkusparmodus (30 Bilder pro Sekunde, weniger Effekte)
+  (Niedrig / Mittel / Hoch), **Shader-Effekte** (nur bei Grafik „Hoch“ und ab Android 13),
+  **Miniatur-Look** (Tilt-Shift-Unschärfe oben und unten, nur bei Grafik „Hoch“ und ab Android 12)
+  und Akkusparmodus (30 Bilder pro Sekunde, weniger Effekte)
 * **Lackiererei** (Garage → Gestalten): Lackierung, Akzentfarbe, Startnummer, Zufallsdesign; selbst
   malen mit Pinsel, Radierer und Füllen; Reifen, Felgen, Spoiler, Antenne, Helm, Unterbodenlicht,
   Turboflamme, Scheinwerfer. Gespeichert pro Auto, die Gegner fahren eigene Lackierungen mit Aufklebern.
@@ -132,6 +135,15 @@ Alle Strecken, Autos und Grafiken sind eigene Entwürfe.
     Startbrücke mit Ampel, Siegerehrung auf dem Podest mit Pokal und Konfetti
   * Menü mit Kameraflug über die Strecke und Auto auf beleuchtetem Drehteller; Anzeige mit rundem
     Tacho, animierten Platzwechseln und Minikarte in den Farben der Strecke
+  * **Shader-Effekte** (GPU-Programme in AGSL, ab Android 13, Grafik „Hoch“):
+    * bewegte Wellen auf dem Wasser, die den Grund brechen, den Himmel spiegeln und in der Sonne
+      glitzern
+    * im Regen Tropfenringe auf der nassen Fahrbahn und Regentropfen auf der „Kameralinse“
+    * Glühen um helle Lichter (Scheinwerfer, Laternen, Explosionen)
+    * Farbstimmung je Wetter und Tageszeit: satter Mittag, entsättigter Regen, violett-warmer Abend,
+      blaue Nacht
+    * Druckwelle, die bei Explosionen das Bild verzerrt
+    * Vignette am Bildrand
 * **Extras:** Wer durch eine Überraschungskiste fährt, bekommt per Glücksrad ein Extra, das mit dem
   Extra-Knopf ausgelöst wird (wer hinten liegt, bekommt eher die starken Extras):
   * **Rakete** – folgt der Strecke und sucht sich das nächste Auto vor dir, Explosion wirft es in die Luft
@@ -191,7 +203,8 @@ und zeichnet über eine kleine `Gfx`-Schnittstelle. Unter `desktop/` gibt es daf
                    # und Schwierigkeiten komplette Rennen fahren
 ./build.sh shots   # Screenshots nach build/shots (Standard 2400x1080): Menü, Rennen, alle Extras,
                    # Siegerehrung, Wiederholung, Optionen, Garage, Lackiererei, Erfolge, Editor, Regen,
-                   # Abend, Nacht mit Miniatur-Look, Geist, Meisterschaft, alle Strecken
+                   # Abend, Nacht mit Miniatur-Look, Geist, Meisterschaft, alle Strecken; mit
+                   # Shader-Effekten (auf der CPU nachgerechnet), dazu *_plain.png ohne
 ./build.sh icons   # App-Icons neu erzeugen
 ```
 
@@ -204,6 +217,7 @@ app/src/main/java/de/rccars/flitzer/
   core/OptionsScreen, GarageScreen, ChallengesScreen               Optionen, Tuning, Erfolge
   core/Design, DesignScreen                                        Lackierungen, Malraster, Teile, Lackiererei
   core/CarBaker, CarSprites                                        Software-Renderer für die Autos, Sprite-Sätze
+  core/Shaders, Fx                                                 GPU-Programme (AGSL) und ihre Einstellungen je Bild
   core/Editor, EditorScreen                                        Streckeneditor (Modell, Prüfung, Bildschirm)
   core/Settings, Challenges, Ghost, Replay, Variants               Speicherstand, Erfolge, Geist, Wiederholung, Varianten
   core/Race, Car, CarSpec, AiDriver, Critter                       Rennen, Fahrphysik (120 Hz), Sprünge, KI, Tiere
@@ -215,7 +229,8 @@ app/src/main/java/de/rccars/flitzer/
   core/Scenery, TrackTiles, WorldRenderer                          Tiefensortierung, Bildkacheln, Bildaufbau
   core/Items, ItemPainter                                          Extras (Rakete, Bombe, Blitz, Ölfleck, Turbo, Schild, Magnet, Feder, Störsender)
   core/Particles, SkidMarks, Wakes, Synth, Sfx, Music              Effekte, Spuren, Bugwellen, Sound-Synthese, Musik
-desktop/src/de/rccars/flitzer/desktop/                             Desktop-Fenster, Tests, Screenshots, Icons
+desktop/src/de/rccars/flitzer/desktop/                             Desktop-Fenster, Tests, Screenshots, Icons,
+                                                                   SoftShaders (Shader auf der CPU für Screenshots)
 ```
 
 Eine neue Strecke wird in `TrackDefs` wie ein Band um eine Kette frei platzierter Kreise gelegt (`belt(...)`:
@@ -249,6 +264,17 @@ GPU-Effekte schon, und die sind eingebaut.**
   * **Miniatur-Look** mit echter GPU-Unschärfe über `RenderNode` + `RenderEffect` (ab Android 12,
     per Reflection angesprochen, damit die App weiter ab Android 5 läuft). Ältere Geräte zeigen das
     Bild einfach scharf.
+  * **Shader** (`RuntimeShader`, AGSL, ab Android 13; Quelltext in `core/Shaders`):
+    * Ablauf: Der Boden wird in einen `RenderNode` gezeichnet und durch das Programm GROUND
+      gezeichnet. Dafür gibt es eine beim Laden berechnete Karte (Wasser, Tiefe, Fahrbahn).
+    * Die ganze Szene wird ebenso aufgenommen. BRIGHT, Unschärfe und SCREEN-Blending ergeben das
+      Glühen, GRADE danach Farbstimmung, Druckwellen, Linsentropfen und Vignette.
+    * Alles ist eine `RenderEffect`-Kette auf der GPU. Die Anzeige (HUD) bleibt unberührt.
+    * Kompiliert ein Programm auf einem Gerät nicht, schaltet das Spiel die Shader still ab und
+      zeigt das bisherige Bild.
+    * Auf älteren Android-Versionen gibt es die Effekte nicht; die Option zeigt das an.
+    * Das Desktop-Testsystem rechnet dieselbe Mathematik auf der CPU nach
+      (`desktop/SoftShaders`), damit die Screenshots zeigen, was das Handy zeigt.
 * **Vorgerendert oder live? (Messung, Version 4.0.1)** Gemessen mit dem Desktop-Testsystem, Rennen
   mit vier Autos:
 
@@ -276,6 +302,7 @@ GPU-Effekte schon, und die sind eingebaut.**
   Explosion, die nur eine Seite anstrahlt). Alles, was über das ganze Bild oder über und unter dem
   Auto liegt, wirkt aber auch auf sie: Scheinwerferkegel, Bremslichter, Unterbodenlicht, Schatten,
   Glühen, Farbstimmung, Lichtblitze, Spiegelung auf nasser Straße.
-* **Möglicher nächster Schritt:** Ab Android 13 könnten `RuntimeShader` (AGSL) Wasser-Wellen,
-  Hitzeflimmern oder Regen auf der Linse als kleine GPU-Shader rechnen – mit dem heutigen Bild als
-  Rückfallebene für ältere Geräte.
+* **Möglicher nächster Schritt:** Mit jedem Autobild zusätzlich eine Normalen-Karte vorrendern
+  (in welche Richtung jeder Pixel zeigt). Dann könnte ein Shader die vorgerenderten Autos live von
+  beliebigen Lichtern beleuchten: Explosionen, Scheinwerfer anderer Autos, Laternen. Das kostet etwa
+  doppelt so viel Speicher für die Autos.

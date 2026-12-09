@@ -95,6 +95,10 @@ public final class WorldRenderer {
         g.scale(s, s);
         g.translate(-cx, -cy);
 
+        // the ground (with tire marks, wakes and what swims below the surface) goes through the water
+        // and rain shader when it is on
+        GImage mask = tiles.fxMask;
+        boolean groundFx = shaders && mask != null && g.beginFx(Fx.GROUND);
         tiles.draw(g, l, t, r, b);
 
         // tire marks
@@ -104,6 +108,10 @@ public final class WorldRenderer {
         g.restore();
         race.wakes.draw(g, l, t, r, b);
         if (quality > 0) ambient.under(g, l, t, r, b, time);
+        if (groundFx) {
+            groundFx(mask);
+            g.endFx(Fx.GROUND, fx);
+        }
         decals(g, l, t, r, b);
         if (rain) puddles(g, l, t, r, b);
         if (rain && quality == 2) wetReflections(g);
@@ -524,6 +532,79 @@ public final class WorldRenderer {
                     false);
         }
         g.setAlpha(1f);
+    }
+
+    // ------------------------------------------------------------------ screen shaders
+
+    private void groundFx(GImage mask) {
+        fx.time = time;
+        fx.mask = mask;
+        fx.maskX0 = TrackTiles.MASK_X0;
+        fx.maskY0 = TrackTiles.MASK_Y0;
+        fx.maskQ = TrackTiles.MASK_Q;
+        fx.rain = rain ? 1f : 0f;
+        fx.sky = th.night ? 0xFF243048 : (rain ? 0xFF8A96A2 : (evening ? 0xFFF0A070 : 0xFFCFE6F5));
+        float sl = Math.max(0.2f, M.sqrt(Proj.LX * Proj.LX + Proj.LY * Proj.LY));
+        fx.sunX = Proj.LX / sl;
+        fx.sunY = Proj.LY / sl;
+        fx.night = th.night ? 1f : (evening ? 0.4f : (rain ? 0.6f : 0f));
+    }
+
+    /**
+     * Sets the look of the whole picture for the scene shaders: glow, color mood per weather and time
+     * of day, drops on the lens in the rain and a shock wave around each explosion. sw and sh are the
+     * size of the picture in the coordinates of {@link #draw}.
+     */
+    public void sceneFx(float sw, float sh) {
+        fx.time = time;
+        fx.shaders = shaders;
+        fx.clearShocks();
+        Fx.tint(fx.shadowTint, 1f, 1f, 1f);
+        Fx.tint(fx.lightTint, 1f, 1f, 1f);
+        fx.lensRain = 0;
+        if (th.night) {
+            fx.saturation = 1.08f;
+            fx.contrast = 0.2f;
+            fx.vignette = 0.55f;
+            fx.bloom = 0.9f;
+            fx.bloomThreshold = 0.62f;
+            Fx.tint(fx.shadowTint, 0.84f, 0.92f, 1.15f);
+            Fx.tint(fx.lightTint, 1.06f, 1.0f, 0.9f);
+        } else if (evening) {
+            fx.saturation = 1.12f;
+            fx.contrast = 0.22f;
+            fx.vignette = 0.45f;
+            fx.bloom = 0.75f;
+            fx.bloomThreshold = 0.7f;
+            Fx.tint(fx.shadowTint, 0.95f, 0.86f, 1.08f);
+            Fx.tint(fx.lightTint, 1.08f, 0.98f, 0.86f);
+        } else if (rain) {
+            fx.saturation = 0.85f;
+            fx.contrast = 0.15f;
+            fx.vignette = 0.4f;
+            fx.bloom = 0.3f;
+            fx.bloomThreshold = 0.8f;
+            Fx.tint(fx.shadowTint, 0.94f, 0.98f, 1.06f);
+            fx.lensRain = 1f;
+        } else {
+            fx.saturation = 1.1f;
+            fx.contrast = 0.25f;
+            fx.vignette = 0.35f;
+            fx.bloom = 0.35f;
+            fx.bloomThreshold = 0.82f;
+            Fx.tint(fx.shadowTint, 0.94f, 0.98f, 1.06f);
+            Fx.tint(fx.lightTint, 1.04f, 1.01f, 0.95f);
+        }
+        // shock waves: a ring of displaced picture racing outwards from each explosion
+        float s = sh / race.viewH;
+        Items it = race.items;
+        for (int i = 0; i < Items.MAXE && fx.shocks < 4; i++) {
+            if (it.eT[i] <= 0) continue;
+            float age = 1f - it.eT[i] / 0.45f;
+            float sx = (it.eX[i] - camVX) * s + sw / 2, sy = (Proj.vy(it.eY[i], it.eZ[i]) - camVY) * s + sh / 2;
+            float k = 1f - age;
+            fx.addShock(sx, sy, (12f + age * 150f) * s, 7f * s * k * k);
+        }
     }
 
     /** Rain: the cars are mirrored faintly in the wet road. */
@@ -980,8 +1061,8 @@ public final class WorldRenderer {
             g.linearGradient(0, 0, 0x1EFFE9C4, sw, sh, 0x140A1A33);
             g.fillRect(0, 0, sw, sh);
         }
-        // vignette
-        if (quality > 0) {
+        // vignette (the scene shader draws its own)
+        if (quality > 0 && !shaders) {
             float rad = Math.max(sw, sh) * 0.75f;
             g.radialGradient(sw / 2, sh / 2, rad, 0x00000000, dark ? 0x80000000 : 0x40000000);
             g.fillRect(0, 0, sw, sh);

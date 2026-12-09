@@ -455,15 +455,21 @@ final class RaceScreen {
         float dt = lastRender < 0 ? 0 : M.clamp(game.time - lastRender, 0f, 0.1f);
         lastRender = game.time;
         // miniature look: the world is captured and blurred at the top and the bottom (not the HUD)
-        Fx fx = game.world.fx;
-        fx.time = game.time;
+        WorldRenderer world = game.world;
+        Fx fx = world.fx;
+        game.fxLevel = g.fxLevel();
+        world.shaders = game.shadersWanted() && game.fxLevel >= Gfx.FX_SHADERS;
         fx.tiltBand = game.settings.tiltShift && game.effectiveQuality() == 2 ? 0.3f : 0f;
         fx.tiltRadius = 0.011f;
-        boolean scene = (fx.tiltBand > 0 || game.world.shaders) && g.beginFx(Fx.SCENE);
+        boolean scene = (fx.tiltBand > 0 || world.shaders) && g.beginFx(Fx.SCENE);
+        if (!scene) world.shaders = false;
         synchronized (TrackTiles.LOCK) {
-            game.world.draw(g, vw, Game.VH, paused ? 0 : dt);
+            world.draw(g, vw, Game.VH, paused ? 0 : dt);
         }
-        if (scene) g.endFx(Fx.SCENE, fx);
+        if (scene) {
+            world.sceneFx(vw, Game.VH);
+            g.endFx(Fx.SCENE, fx);
+        }
         if (r.replaying) {
             replayOverlay(g, r, vw, cx);
             return;

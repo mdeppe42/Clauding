@@ -352,6 +352,7 @@ public final class Game {
 
     public void render(Gfx g, int w, int h) {
         if (w != screenW || h != screenH) resize(w, h);
+        fxLevel = g.fxLevel();
         g.save();
         g.scale(scale, scale);
         switch (screen) {
@@ -535,7 +536,7 @@ public final class Game {
             public void run() {
                 if (tt != null) tt.buildAll(threads());
                 TrackTiles mt = tt != null ? tt : tiles;
-                if (mt != null && shadersWanted()) mt.buildFxMask();
+                if (mt != null && shadersWanted() && fxLevel >= Gfx.FX_SHADERS) mt.buildFxMask();
                 bakeAll(sp);
                 synchronized (Game.this) {
                     if (tt != null && tt.cancelled()) tt.dispose();
@@ -574,12 +575,12 @@ public final class Game {
         }
     }
 
-    /** The screen shaders are still being built: off until the whole chain is in place. */
-    private static final boolean SHADERS_READY = false;
+    /** What the screen last drawn to can do (Gfx.FX_*): decides whether the shader map is built. */
+    volatile int fxLevel = -1;
 
     /** Whether races use the programmable screen effects (setting on, graphics "Hoch"). */
     boolean shadersWanted() {
-        return SHADERS_READY && effectiveQuality() == 2 && settings.shaders;
+        return effectiveQuality() == 2 && settings.shaders;
     }
 
     /** Size of the pre-rendered car pictures: as sharp as the closest camera shows them. */

@@ -41,6 +41,15 @@ public final class Screens {
     }
 
     /** Taps a point given in virtual coordinates. */
+    /** A shot with the screen shaders and the same moment without them (name_plain). */
+    private void shotBoth(String name) throws Exception {
+        Settings st = game.settings();
+        shot(name + ".png");
+        st.shaders = false;
+        shot(name + "_plain.png");
+        st.shaders = true;
+    }
+
     private void tap(float vx, float vy) {
         float s = game.scale();
         render();
@@ -58,6 +67,7 @@ public final class Screens {
         dir.mkdirs();
         int w = args.length > 1 ? Integer.parseInt(args[1]) : 2400;
         int h = args.length > 2 ? Integer.parseInt(args[2]) : 1080;
+        SoftShaders.preview = !(args.length > 4 && args[4].equals("noshaders"));
         Screens s = new Screens(w, h, dir);
         s.run(args.length > 3 && (args[3].equals("tracks") || args[3].equals("all")));
     }
@@ -132,7 +142,7 @@ public final class Screens {
         seconds(1.2f);
         shot("02_countdown.png");
         seconds(9f);
-        shot("03_race.png");
+        shotBoth("03_race");
         // power-ups
         r.player.item = Items.LIGHTNING;
         r.player.itemSpin = 0;
@@ -146,7 +156,7 @@ public final class Screens {
         item(r, Items.MISSILE, 0.3f);
         shot("03c_missile.png");
         seconds(1.2f);
-        shot("03d_explosion.png");
+        shotBoth("03d_explosion");
         item(r, Items.OIL, 0.4f);
         item(r, Items.BOMB, 0.45f);
         shot("03e_oil_bomb.png");
@@ -244,7 +254,7 @@ public final class Screens {
         st.assist = 1;
         startAndLoad();
         seconds(10f);
-        shot("14_rain.png");
+        shotBoth("14_rain");
         finishRace();
         resultsToMenu();
         st.steer = Settings.STEER_KEYS;
@@ -253,7 +263,7 @@ public final class Screens {
         st.weather = Settings.EVENING;
         startAndLoad();
         seconds(12f);
-        shot("15_evening.png");
+        shotBoth("15_evening");
         finishRace();
         resultsToMenu();
         // night track with the miniature look
@@ -262,7 +272,7 @@ public final class Screens {
         st.tiltShift = true;
         startAndLoad();
         seconds(12f);
-        shot("15c_night_tiltshift.png");
+        shotBoth("15c_night_tiltshift");
         finishRace();
         resultsToMenu();
         st.tiltShift = false;

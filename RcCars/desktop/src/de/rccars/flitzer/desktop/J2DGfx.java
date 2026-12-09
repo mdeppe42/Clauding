@@ -339,36 +339,34 @@ public final class J2DGfx implements Gfx {
         g.setClip(clip);
     }
 
-    private boolean tilt;
+    private final boolean[] fxActive = new boolean[2];
+    private final AffineTransform[] fxMatrix = {new AffineTransform(), new AffineTransform()};
 
     @Override
     public int fxLevel() {
-        return FX_BLUR;
+        return SoftShaders.preview ? FX_SHADERS : FX_BLUR;
     }
 
     @Override
     public boolean beginFx(int layer) {
-        if (layer != Fx.SCENE || targetW <= 0) return false;
-        return beginTiltShift(targetW, targetH);
+        int i = layer == Fx.GROUND ? 0 : 1;
+        if (targetW <= 0 || fxActive[i] || fxLevel() < (layer == Fx.GROUND ? FX_SHADERS : FX_BLUR)) return false;
+        fxActive[i] = true;
+        fxMatrix[i].setTransform(g.getTransform());
+        redirect(new BufferedImage(targetW, targetH, layer == Fx.GROUND ? BufferedImage.TYPE_INT_ARGB : BufferedImage.TYPE_INT_RGB));
+        return true;
     }
 
     @Override
     public void endFx(int layer, Fx fx) {
-        if (layer != Fx.SCENE) return;
-        endTiltShift(fx.tiltBand * targetH, Math.max(2f, fx.tiltRadius * targetH));
-    }
-
-    private boolean beginTiltShift(float w, float h) {
-        if (tilt) return false;
-        tilt = true;
-        redirect(new BufferedImage(Math.max(1, (int) Math.ceil(w)), Math.max(1, (int) Math.ceil(h)), BufferedImage.TYPE_INT_RGB));
-        return true;
-    }
-
-    private void endTiltShift(float band, float radius) {
-        if (!tilt) return;
-        tilt = false;
+        int i = layer == Fx.GROUND ? 0 : 1;
+        if (!fxActive[i]) return;
+        fxActive[i] = false;
         BufferedImage img = restoreTarget();
+        if (SoftShaders.preview) {
+            if (layer == Fx.GROUND) img = SoftShaders.ground(img, fx, fxMatrix[0]);
+            else if (fx.shaders) img = SoftShaders.scene(img, fx, fxMatrix[1]);
+        }
         AffineTransform t = g.getTransform();
         Shape clip = g.getClip();
         java.awt.Composite c = g.getComposite();
@@ -376,18 +374,22 @@ public final class J2DGfx implements Gfx {
         g.setClip(null);
         g.setComposite(java.awt.AlphaComposite.SrcOver);
         g.drawImage(img, 0, 0, null);
-        int w = img.getWidth(), h = img.getHeight();
-        int bh = (int) Math.min(band, h * 0.5f);
-        if (bh > 2 && radius >= 0.5f) {
-            BufferedImage blur = blurred(img, radius);
-            int strips = 24;
-            for (int k = 0; k < strips; k++) {
-                int y0 = bh * k / strips, y1 = bh * (k + 1) / strips;
-                float f = 1f - (k + 0.5f) / strips;
-                float a = f * f * (3 - 2 * f);
-                g.setComposite(java.awt.AlphaComposite.getInstance(java.awt.AlphaComposite.SRC_OVER, a));
-                g.drawImage(blur, 0, y0, w, y1, 0, y0, w, y1, null);
-                g.drawImage(blur, 0, h - y1, w, h - y0, 0, h - y1, w, h - y0, null);
+        if (layer == Fx.SCENE) {
+            // miniature look: the finished picture blurred, faded in towards the top and the bottom
+            int w = img.getWidth(), h = img.getHeight();
+            int bh = (int) Math.min(fx.tiltBand * h, h * 0.5f);
+            float radius = Math.max(2f, fx.tiltRadius * h);
+            if (bh > 2) {
+                BufferedImage blur = blurred(img, radius);
+                int strips = 24;
+                for (int k = 0; k < strips; k++) {
+                    int y0 = bh * k / strips, y1 = bh * (k + 1) / strips;
+                    float f = 1f - (k + 0.5f) / strips;
+                    float a = f * f * (3 - 2 * f);
+                    g.setComposite(java.awt.AlphaComposite.getInstance(java.awt.AlphaComposite.SRC_OVER, a));
+                    g.drawImage(blur, 0, y0, w, y1, 0, y0, w, y1, null);
+                    g.drawImage(blur, 0, h - y1, w, h - y0, 0, h - y1, w, h - y0, null);
+                }
             }
         }
         g.setComposite(c);
