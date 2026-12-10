@@ -160,10 +160,11 @@ public final class WorldRenderer {
         for (int i = 0; i < race.cars.length; i++) {
             Car c = race.cars[i];
             if (!carVisible(c)) continue;
-            float key = c.level == 1 ? Proj.depth(c.y + 2 * track.hw + 40, c.z) : Proj.depth(c.y, c.z);
+            int deck = deckRange(c);
+            float key = c.level == 1 || deck >= 0 ? Proj.depth(c.y + 2 * track.hw + 40, c.z) : Proj.depth(c.y, c.z);
             add(T_CAR, i, key);
             float hl = c.spec.length * 0.62f + 6;
-            nMarked = markOccluders(c.x - hl, Proj.vy(c.y - hl, c.z + 40), c.x + hl, Proj.vy(c.y + hl, c.z), key, nMarked);
+            nMarked = markOccluders(c.x - hl, Proj.vy(c.y - hl, c.z + 40), c.x + hl, Proj.vy(c.y + hl, c.z), key, nMarked, deck);
         }
         for (int i = 0; i < race.critters.length; i++) {
             Critter c = race.critters[i];
@@ -267,6 +268,71 @@ public final class WorldRenderer {
         if (th.night && quality > 0) nightLights(g, l, t, r, b);
         g.restore();
         atmosphere(g, sw, sh);
+        missileMarks(g, sw, sh);
+    }
+
+    // ------------------------------------------------------------------ missile crosshairs
+
+    private final float[] arc = new float[18];
+
+    /**
+     * A red crosshair on every car a missile is after (tighter once the missile has locked on), and a
+     * lighter one on the car the player's own missile would chase.
+     */
+    private void missileMarks(Gfx g, float sw, float sh) {
+        Items it = race.items;
+        float s = sh / race.viewH;
+        for (int i = 0; i < Items.MAXP; i++) {
+            Car tg = it.missileTarget(i);
+            if (tg == null || !carVisible(tg) || tg.finished) continue;
+            float in = M.clamp(it.pAge[i] / 0.25f, 0f, 1f);
+            crosshair(g, tg, s, sw, sh, it.missileLocked(i) ? 1f : 0.5f, in, true);
+        }
+        Car p = race.player;
+        if (p != null && p.item == Items.MISSILE && p.itemSpin <= 0 && !p.finished && race.state == Race.RUNNING) {
+            Car tg = it.aimFor(p);
+            if (tg != null && carVisible(tg)) crosshair(g, tg, s, sw, sh, 0f, 1f, false);
+        }
+    }
+
+    private void crosshair(Gfx g, Car c, float s, float sw, float sh, float lock, float in, boolean live) {
+        float px = (c.x - camVX) * s + sw / 2, py = (Proj.vy(c.y, c.z + 10) - camVY) * s + sh / 2;
+        float base = c.spec.length * 0.62f * s;
+        if (px < -base * 2 || px > sw + base * 2 || py < -base * 2 || py > sh + base * 2) return;
+        // zooms in when it appears, breathes while the missile searches, sits tight once locked
+        float r = base * (1f + 1.4f * (1f - in)) * (1f + (live ? 0.14f * (1f - lock) * M.sin(time * 12f) : 0.06f * M.sin(time * 4f)));
+        r *= 1f - 0.18f * lock;
+        int col = live ? 0xFFFF3B30 : 0xFFFFF3E0;
+        float a = live ? in : 0.75f;
+        float spin = time * (live ? 2.6f + 3f * lock : 1.2f);
+        float w = Math.max(1.5f, (live ? 3.2f : 2.2f) * s);
+        for (int pass = 0; pass < 2; pass++) {
+            g.setStrokeWidth(pass == 0 ? w + 2.4f * s : w);
+            g.setColor(pass == 0 ? M.alpha(0x99000000, a) : M.alpha(col, a));
+            // four turning ring segments
+            for (int q = 0; q < 4; q++) {
+                float a0 = spin + q * M.PI / 2 + 0.22f;
+                for (int k = 0; k < 9; k++) {
+                    float t = a0 + k * (M.PI / 2 - 0.44f) / 8f;
+                    arc[k * 2] = px + M.cos(t) * r;
+                    arc[k * 2 + 1] = py + M.sin(t) * r;
+                }
+                g.strokePoly(arc, 9, false);
+            }
+            // ticks pointing at the car
+            float t1 = r * 1.28f, t2 = r * 0.62f;
+            g.line(px - t1, py, px - t2, py);
+            g.line(px + t2, py, px + t1, py);
+            g.line(px, py - t1, px, py - t2);
+            g.line(px, py + t2, px, py + t1);
+        }
+        g.setColor(M.alpha(col, a * (live ? 0.9f : 0.6f)));
+        g.fillCircle(px, py, Math.max(2f, 3f * s));
+        if (live && lock > 0.9f) {
+            g.setColor(M.alpha(col, 0.22f + 0.12f * M.sin(time * 20f)));
+            g.fillCircle(px, py, r * 0.55f);
+        }
+        g.setStrokeWidth(1f);
     }
 
     // ------------------------------------------------------------------ light on the cars
@@ -328,7 +394,7 @@ public final class WorldRenderer {
                 sceneLight(c.x - ca * (half + 8), c.y - sa * (half + 8), c.z + 8, 55f, 1f, 0.58f, 0.25f, dark ? 1.3f : 0.7f, 0, 0,
                         i);
             }
-            if (!dark) continue;
+            if (!dark || openSky(c) < 0.5f) continue;
             float head = th.night ? 1.3f : 0.8f;
             sceneLight(c.x + ca * (half + 4), c.y + sa * (half + 4), c.z + 8, 85f, 1f, 0.95f, 0.82f, head, ca, sa, i);
             boolean brake = c.inBrake > 0 && !c.finished;
@@ -397,15 +463,47 @@ public final class WorldRenderer {
     }
 
     private int markOccluders(float l, float t, float r, float b, float key, int nMarked) {
+        return markOccluders(l, t, r, b, key, nMarked, -1);
+    }
+
+    /**
+     * Marks the static items in front of something so they are drawn again over it. A car that rides
+     * on a bridge or its ramps (deck: the bridge's index) lies on that deck, so the deck and its
+     * railings never cover it; their depth keys (one per chunk) would hide it on the slopes.
+     */
+    private int markOccluders(float l, float t, float r, float b, float key, int nMarked, int deck) {
         int n = scenery.query(l, t, r, b, qbuf);
+        int d0 = 0, dn = -1;
+        if (deck >= 0) {
+            int[] rg = track.bridgeRanges.get(deck);
+            d0 = track.wrap(rg[0] - 2);
+            dn = rg[1] + 4;
+        }
         for (int q = 0; q < n; q++) {
             int i = qbuf[q];
             if (marked[i] || scenery.live[i] || scenery.key[i] <= key) continue;
+            if (dn >= 0 && (scenery.kind[i] == Scenery.DECK || scenery.kind[i] == Scenery.RAIL)
+                    && track.wrap(scenery.a[i] - d0) <= dn) continue;
             if (nMarked >= markList.length) break;
             marked[i] = true;
             markList[nMarked++] = i;
         }
         return nMarked;
+    }
+
+    /**
+     * The bridge a car is driving on, ramps included (also at the foot of a ramp, where it still
+     * counts as on the ground), or -1 (on the ground, on a shortcut or under a bridge).
+     */
+    private int deckRange(Car c) {
+        if (c.br >= 0 || c.respawn > 0 || track.bridgeRanges.isEmpty()) return -1;
+        if (Math.abs(track.lateral(c.idx, c.x, c.y)) > track.hw + 26) return -1;
+        for (int k = 0; k < track.bridgeRanges.size(); k++) {
+            int[] rg = track.bridgeRanges.get(k);
+            if (track.wrap(c.idx - rg[0]) > rg[1] + 1 && track.wrap(rg[0] - c.idx) > 1) continue;
+            if (c.level == 1 || c.z >= track.bridgeHeight(c.idx, c.x, c.y) - 14f) return k;
+        }
+        return -1;
     }
 
     private void drawCar(Gfx g, int i) {
@@ -826,23 +924,78 @@ public final class WorldRenderer {
         return (Proj.vy(y, z) - cy) * s + sh / 2;
     }
 
-    /** Puts the light cone of a car's headlights (screen coordinates) into {@link #cone}; false if off screen. */
+    /**
+     * Puts the light cone of a car's headlights on the ground (screen coordinates) into {@link #cone};
+     * false if off screen. The cone follows ramps and starts beyond the part of the ground the car
+     * hides from the camera (driving up the screen or in the air), so it never shines on the car.
+     */
     private boolean headCone(Car c, float reach, float s, float cx, float cy, float sw, float sh) {
         float ca = M.cos(c.a), sa = M.sin(c.a);
         float fl = c.spec.length * 0.48f, hw = c.spec.width * 0.36f, spread = reach * 0.5f;
-        float fx = c.x + ca * fl, fy = c.y + sa * fl;
-        float z = c.ground;
-        float ex = fx + ca * reach, ey = fy + sa * reach;
-        cone[0] = scrX(fx - sa * hw, s, cx, sw);
-        cone[1] = scrY(fy + ca * hw, z, s, cy, sh);
-        cone[2] = scrX(ex - sa * spread, s, cx, sw);
-        cone[3] = scrY(ey + ca * spread, z, s, cy, sh);
-        cone[4] = scrX(ex + sa * spread, s, cx, sw);
-        cone[5] = scrY(ey - ca * spread, z, s, cy, sh);
-        cone[6] = scrX(fx + sa * hw, s, cx, sw);
-        cone[7] = scrY(fy - ca * hw, z, s, cy, sh);
+        // the ground just ahead of the car is hidden behind its body when it faces away from the
+        // camera; in the air the beams land further ahead
+        float air = Math.max(0f, c.z - c.ground);
+        float away = M.clamp(-sa, 0f, 1f);
+        float lift = air * Proj.H + 18f * Proj.H;
+        float hidden = away > 0.05f ? Math.min(reach * 0.4f, lift / (Proj.K * away)) * M.clamp(away * 3f, 0f, 1f) : 0f;
+        float t0 = M.clamp((hidden + air * 1.6f) / reach, 0f, 0.6f);
+        float nw = hw + (spread - hw) * t0;
+        float ox = c.x + ca * fl, oy = c.y + sa * fl;
+        coneO[0] = scrX(ox, s, cx, sw);
+        coneO[1] = scrY(oy, groundAt(c, ox, oy), s, cy, sh);
+        float fx = ox + ca * reach * t0, fy = oy + sa * reach * t0;
+        float ex = ox + ca * reach, ey = oy + sa * reach;
+        float ax = fx - sa * nw, ay = fy + ca * nw, bx = fx + sa * nw, by = fy - ca * nw;
+        float px = ex - sa * spread, py = ey + ca * spread, qx = ex + sa * spread, qy = ey - ca * spread;
+        cone[0] = scrX(ax, s, cx, sw);
+        cone[1] = scrY(ay, groundAt(c, ax, ay), s, cy, sh);
+        cone[2] = scrX(px, s, cx, sw);
+        cone[3] = scrY(py, groundAt(c, px, py), s, cy, sh);
+        cone[4] = scrX(qx, s, cx, sw);
+        cone[5] = scrY(qy, groundAt(c, qx, qy), s, cy, sh);
+        cone[6] = scrX(bx, s, cx, sw);
+        cone[7] = scrY(by, groundAt(c, bx, by), s, cy, sh);
         float m = reach * s;
         return !(cone[0] < -m || cone[0] > sw + m || cone[1] < -m || cone[1] > sh + m);
+    }
+
+    private final float[] lamp = new float[4];
+    /** Where the cone in {@link #cone} starts at the car (screen), the center of its gradient. */
+    private final float[] coneO = new float[2];
+
+    /**
+     * Screen positions of a car's two head lamps (front = true) or tail lamps in {@link #lamp}: at
+     * their real height on the body, tilted with it on ramps and in the air.
+     */
+    private void lamps(int i, boolean front, float s, float cx, float cy, float sw, float sh) {
+        Car c = race.cars[i];
+        float ca = M.cos(c.a), sa = M.sin(c.a);
+        float p = c.pitch + (i < lastPitch.length ? lastPitch[i] : 0f);
+        float along = (front ? 0.48f : -0.5f) * c.spec.length, hw = c.spec.width * (front ? 0.34f : 0.3f);
+        float fwd = along * M.cos(p), up = along * M.sin(p);
+        float z = c.z + (front ? 7f : 9f) + up;
+        for (int k = 0; k < 2; k++) {
+            float side = k == 0 ? -hw : hw;
+            float x = c.x + ca * fwd - sa * side, y = c.y + sa * fwd + ca * side;
+            lamp[k * 2] = scrX(x, s, cx, sw);
+            lamp[k * 2 + 1] = scrY(y, z, s, cy, sh);
+        }
+    }
+
+    /**
+     * How much of a car's head lamps (front) or tail lamps the camera sees: none when they face away
+     * from it (the body is in the way).
+     */
+    private static float lampFacing(Car c, boolean front) {
+        float sa = M.sin(c.a) * (front ? 1f : -1f);
+        return M.clamp((sa + 0.42f) / 0.5f, 0f, 1f);
+    }
+
+    /** 1 under the open sky, less under a tunnel roof (none under a closed one). */
+    private float openSky(Car c) {
+        if (c.br >= 0 || c.level != 0 || roofAlpha.length == 0) return 1f;
+        int k = track.tunnelAt(c.idx);
+        return k < 0 ? 1f : 1f - roofAlpha[k];
     }
 
     /**
@@ -885,17 +1038,21 @@ public final class WorldRenderer {
         for (int i = 0; i < race.cars.length; i++) {
             Car c = race.cars[i];
             if (!carVisible(c)) continue;
+            float open = openSky(c);
+            if (open <= 0.02f) continue;
             float reach = evening ? 260f : 230f;
             float px = scrX(c.x, s, cx, sw), py = scrY(c.y, c.z + 8, s, cy, sh);
             if (px < -400 || px > sw + 400 || py < -400 || py > sh + 400) continue;
             // the car itself stays visible in the dark
-            g.radialGradient(px, py, c.spec.length * 0.95f * s, 0x8CFFFFFF, 0x00FFFFFF);
+            g.radialGradient(px, py, c.spec.length * 0.95f * s, M.alpha(0xFFFFFFFF, 0.55f * Math.min(1f, open / 0.7f)),
+                    0x00FFFFFF);
             g.fillCircle(px, py, c.spec.length * 0.95f * s);
             if (headCone(c, reach, s, cx, cy, sw, sh)) {
-                float ox = (cone[0] + cone[6]) / 2, oy = (cone[1] + cone[7]) / 2;
-                g.radialGradient(ox, oy, reach * s, 0xF2FFFFFF, 0x00FFFFFF);
+                float high = M.clamp(1f - (c.z - c.ground) / 140f, 0.35f, 1f);
+                g.radialGradient(coneO[0], coneO[1], reach * s, M.alpha(0xFFFFFFFF, 0.95f * open * high), 0x00FFFFFF);
                 g.fillPoly(cone, 4);
             }
+            if (open < 0.9f) continue;
             if (c.design != null && c.design.glow > 0) {
                 g.save();
                 g.translate(px, scrY(c.y, c.ground, s, cy, sh));
@@ -959,19 +1116,26 @@ public final class WorldRenderer {
         for (int i = 0; i < race.cars.length; i++) {
             Car c = race.cars[i];
             if (!carVisible(c)) continue;
+            float open = openSky(c);
+            if (open <= 0.02f) continue;
             float reach = evening ? 260f : 230f;
             int lc = Design.LIGHT_COLORS[c.design != null ? c.design.lights : 0];
             if (headCone(c, reach, s, cx, cy, sw, sh)) {
-                float ox = (cone[0] + cone[6]) / 2, oy = (cone[1] + cone[7]) / 2;
-                g.radialGradient(ox, oy, reach * s, M.alpha(lc, 0.2f), M.alpha(lc, 0f));
+                float high = M.clamp(1f - (c.z - c.ground) / 140f, 0.35f, 1f);
+                g.radialGradient(coneO[0], coneO[1], reach * s, M.alpha(lc, 0.2f * open * high), M.alpha(lc, 0f));
                 g.fillPoly(cone, 4);
-                // the bulbs
-                g.radialGradient(cone[0], cone[1], 11 * s, M.alpha(lc, 0.95f), M.alpha(lc, 0f));
-                g.fillCircle(cone[0], cone[1], 11 * s);
-                g.radialGradient(cone[6], cone[7], 11 * s, M.alpha(lc, 0.95f), M.alpha(lc, 0f));
-                g.fillCircle(cone[6], cone[7], 11 * s);
             }
-            if (c.design != null && c.design.glow > 0) underglowLight(g, c, s, cx, cy, sw, sh);
+            // the bulbs, where they sit on the body, only from where they can be seen
+            float face = lampFacing(c, true) * open;
+            if (face > 0.02f) {
+                lamps(i, true, s, cx, cy, sw, sh);
+                for (int k = 0; k < 2; k++) {
+                    float bx = lamp[k * 2], by = lamp[k * 2 + 1];
+                    g.radialGradient(bx, by, 11 * s, M.alpha(lc, 0.95f * face), M.alpha(lc, 0f));
+                    g.fillCircle(bx, by, 11 * s);
+                }
+            }
+            if (open >= 0.9f && c.design != null && c.design.glow > 0) underglowLight(g, c, s, cx, cy, sw, sh);
         }
         tailLights(g, sw, sh, s, cx, cy, true);
         if (rain) wetLightReflections(g, sw, sh, s, cx, cy);
@@ -1008,7 +1172,7 @@ public final class WorldRenderer {
         }
         for (int i = 0; i < race.cars.length; i++) {
             Car c = race.cars[i];
-            if (!carVisible(c) || c.level != 0) continue;
+            if (!carVisible(c) || c.level != 0 || openSky(c) < 0.5f) continue;
             float ca = M.cos(c.a), sa = M.sin(c.a);
             float fx = c.x + ca * c.spec.length * 0.5f, fy = c.y + sa * c.spec.length * 0.5f;
             float px = scrX(fx, s, cx, sw), py = scrY(fy, c.ground, s, cy, sh);
@@ -1043,13 +1207,13 @@ public final class WorldRenderer {
             if (!carVisible(c)) continue;
             boolean brake = c.inBrake > 0 && !c.finished;
             if (!dark && !brake) continue;
-            float ca = M.cos(c.a), sa = M.sin(c.a);
-            float bl = c.spec.length * 0.5f, hw = c.spec.width * 0.3f;
+            float vis = lampFacing(c, false) * openSky(c);
+            if (vis <= 0.02f) continue;
             float r = (brake ? 15f : 9f) * s;
-            int col = brake ? 0xE6FF1744 : 0x99FF1744;
-            for (int k = -1; k <= 1; k += 2) {
-                float x = c.x - ca * bl - sa * hw * k, y = c.y - sa * bl + ca * hw * k;
-                float px = scrX(x, s, cx, sw), py = scrY(y, c.z + 9, s, cy, sh);
+            int col = M.alpha(brake ? 0xE6FF1744 : 0x99FF1744, vis);
+            lamps(i, false, s, cx, cy, sw, sh);
+            for (int k = 0; k < 2; k++) {
+                float px = lamp[k * 2], py = lamp[k * 2 + 1];
                 if (px < -50 || px > sw + 50 || py < -50 || py > sh + 50) continue;
                 g.radialGradient(px, py, r, col, 0x00FF1744);
                 g.fillCircle(px, py, r);
@@ -1131,17 +1295,21 @@ public final class WorldRenderer {
                 for (int i = 0; i < race.cars.length; i++) {
                     Car c = race.cars[i];
                     if (!carVisible(c)) continue;
+                    float open = openSky(c);
+                    if (open <= 0.02f) continue;
                     float ca = M.cos(c.a), sa = M.sin(c.a);
                     float hx = c.x + ca * 62, hy = c.y + sa * 62;
-                    float sx = (hx - cx) * s + sw / 2, sy = (Proj.vy(hy, c.z) - cy) * s + sh / 2;
+                    float sx = (hx - cx) * s + sw / 2, sy = (Proj.vy(hy, groundAt(c, hx, hy)) - cy) * s + sh / 2;
                     if (sx < -200 || sx > sw + 200 || sy < -200 || sy > sh + 200) continue;
                     float rad = 58 * s * hl;
-                    g.radialGradient(sx, sy, rad, M.alpha(0xFFFFF8E1, 0.19f * hl), 0x00FFF8E1);
+                    g.radialGradient(sx, sy, rad, M.alpha(0xFFFFF8E1, 0.19f * hl * open), 0x00FFF8E1);
                     g.fillCircle(sx, sy, rad);
-                    float tx = c.x - ca * c.spec.length * 0.5f, ty = c.y - sa * c.spec.length * 0.5f;
-                    float qx = (tx - cx) * s + sw / 2, qy = (Proj.vy(ty, c.z + 10) - cy) * s + sh / 2;
+                    float vis = lampFacing(c, false) * open;
+                    if (vis <= 0.02f) continue;
+                    lamps(i, false, s, cx, cy, sw, sh);
+                    float qx = (lamp[0] + lamp[2]) / 2, qy = (lamp[1] + lamp[3]) / 2;
                     float tr = 14 * s * (c.inBrake > 0 ? 1.6f : 1f);
-                    g.radialGradient(qx, qy, tr, c.inBrake > 0 ? 0x99FF1744 : 0x55FF1744, 0x00FF1744);
+                    g.radialGradient(qx, qy, tr, M.alpha(c.inBrake > 0 ? 0x99FF1744 : 0x55FF1744, vis), 0x00FF1744);
                     g.fillCircle(qx, qy, tr);
                 }
                 if (race.ghostVisible) {

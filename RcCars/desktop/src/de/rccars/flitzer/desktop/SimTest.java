@@ -74,7 +74,30 @@ public final class SimTest {
         ok &= designPaintingKeepsPattern();
         ok &= carLights();
         ok &= prizesAndSpecialDesigns();
+        ok &= cupKeepsCar();
         if (!ok) System.exit(1);
+    }
+
+    /** A championship keeps the car, color and design it started with until it ends. */
+    private static boolean cupKeepsCar() {
+        Game g = new Game(new DesktopPlatform(null));
+        Settings st = g.settings();
+        int cupRace = st.cupRace;
+        st.car = 1;
+        st.color = 2;
+        g.newCup();
+        String design = g.raceDesign(Settings.MODE_CUP).encode();
+        st.car = 2;
+        st.color = 5;
+        boolean ok = g.cupLocked() && g.raceCar(Settings.MODE_CUP) == 1 && g.raceColor(Settings.MODE_CUP) == 2
+                && g.raceDesign(Settings.MODE_CUP).encode().equals(design) && g.raceCar(Settings.MODE_RACE) == 2
+                && g.raceColor(Settings.MODE_RACE) == 5;
+        // once it is over, the car chosen in the menu counts again
+        st.cupRace = -1;
+        ok &= !g.cupLocked() && g.raceCar(Settings.MODE_CUP) == 2 && g.raceColor(Settings.MODE_CUP) == 5;
+        st.cupRace = cupRace;
+        System.out.println("championship keeps its car: " + (ok ? "ok" : "FAILED"));
+        return ok;
     }
 
     /**

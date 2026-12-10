@@ -17,6 +17,7 @@ public final class Game {
     static final int CHALLENGES = 5;
     static final int EDITOR = 6;
     static final int DESIGN = 7;
+    static final int CEREMONY = 8;
 
     public static final int KEY_LEFT = 1;
     public static final int KEY_RIGHT = 2;
@@ -86,6 +87,9 @@ public final class Game {
     final RaceScreen raceScreen;
     final OptionsScreen options;
     final GarageScreen garage;
+    /** The painted scenes behind the menus. */
+    final Backdrop backdrop = new Backdrop(this);
+    final CeremonyScreen ceremony = new CeremonyScreen(this);
     final ChallengesScreen challenges;
     final EditorScreen editor;
     final DesignScreen design;
@@ -113,6 +117,11 @@ public final class Game {
         for (int s = 0; s < Editor.SLOTS; s++) defs[nb + s] = Editor.loadDef(settings, s);
         thumbs = new GImage[defs.length];
         for (int i = 0; i < designs.length; i++) designs[i] = Design.load(settings, i);
+        // a championship saved by an older version: it goes on with the car chosen now
+        if (settings.cupRace >= 0 && settings.cupCar < 0) {
+            lockCupCar();
+            settings.saveCup();
+        }
         Proj.setSun(Settings.SUN, false);
         if (defs[settings.track] == null) settings.track = 0;
         menu = new MenuScreen(this);
@@ -340,6 +349,9 @@ public final class Game {
             case DESIGN:
                 design.update(dt);
                 break;
+            case CEREMONY:
+                ceremony.update(dt);
+                break;
             default:
                 menu.update(dt);
                 break;
@@ -391,6 +403,9 @@ public final class Game {
                 break;
             case DESIGN:
                 design.render(g);
+                break;
+            case CEREMONY:
+                ceremony.render(g);
                 break;
             default:
                 menu.render(g);
@@ -485,18 +500,72 @@ public final class Game {
         load();
     }
 
-    void newCup() {
+    public void newCup() {
         settings.cupRace = 0;
         settings.cupDifficulty = settings.difficulty;
         settings.cupSeed = 1 + (int) (System.nanoTime() & 0x7FFFFFF);
         java.util.Arrays.fill(settings.cupPoints, 0);
+        lockCupCar();
         settings.saveCup();
+    }
+
+    /** Fixes the chosen car, color and design for the championship that starts now. */
+    private void lockCupCar() {
+        Settings st = settings;
+        st.cupCar = st.car;
+        st.cupColor = st.color;
+        st.cupDesign = designs[st.car].encode();
+        cupDesignCache = null;
+    }
+
+    private Design cupDesignCache;
+    private String cupDesignCode;
+
+    /**
+     * Whether a championship is under way: from its first start to its end the car, its color and its
+     * design stay as they were (only tuning is allowed).
+     */
+    public boolean cupLocked() {
+        return settings.cupRace >= 0 && settings.cupCar >= 0;
+    }
+
+    /** The car the player drives in the given mode (the championship's own while one runs). */
+    public int raceCar(int mode) {
+        return mode == Settings.MODE_CUP && cupLocked() ? settings.cupCar : settings.car;
+    }
+
+    public int raceColor(int mode) {
+        return mode == Settings.MODE_CUP && cupLocked() ? settings.cupColor : settings.color;
+    }
+
+    public Design raceDesign(int mode) {
+        if (!(mode == Settings.MODE_CUP && cupLocked())) return designs[settings.car];
+        String code = settings.cupDesign;
+        if (code == null || code.length() == 0) return designs[settings.cupCar];
+        if (cupDesignCache == null || !code.equals(cupDesignCode)) {
+            cupDesignCache = Design.decode(code, settings.cupCar);
+            cupDesignCode = code;
+        }
+        return cupDesignCache;
     }
 
     /** Back to the first menu screen (the choice of the mode). */
     void toMainMenu() {
         toMenu();
         menu.step = MenuScreen.STEP_MODE;
+    }
+
+    /** After the last race of a championship: the award ceremony in the stadium. */
+    void toCeremony(int rank, int coins) {
+        Race r = race;
+        toMenu();
+        ceremony.open(r, rank, coins);
+        screen = CEREMONY;
+    }
+
+    /** The screen on show (for tools that drive the game). */
+    public int screen() {
+        return screen;
     }
 
     /**
@@ -527,6 +596,8 @@ public final class Game {
     private void load() {
         screen = LOADING;
         loadT = 0;
+        // the race needs the memory more than the menu pictures that are not on show
+        backdrop.trim();
         sfx(Sfx.CLICK, 1f);
         setRaceLight();
         rosterSeed = System.nanoTime();
@@ -681,9 +752,10 @@ public final class Game {
         } else if (curMode == Settings.MODE_CUP) {
             o.rosterSeed = settings.cupSeed;
         }
-        Race r = new Race(track(curTrack, curVariant), settings.tunedCar(settings.car), CarSpec.COLORS[settings.color], curLaps,
+        int car = raceCar(curMode);
+        Race r = new Race(track(curTrack, curVariant), settings.tunedCar(car), CarSpec.COLORS[raceColor(curMode)], curLaps,
                 curDifficulty, true, System.nanoTime(), o);
-        if (r.player != null) r.player.design = designs[settings.car];
+        if (r.player != null) r.player.design = raceDesign(curMode);
         return r;
     }
 
@@ -776,6 +848,8 @@ public final class Game {
                 return editor.ui;
             case DESIGN:
                 return design.ui;
+            case CEREMONY:
+                return ceremony.ui;
             default:
                 return menu.ui;
         }
@@ -800,6 +874,9 @@ public final class Game {
                 break;
             case DESIGN:
                 design.click(b);
+                break;
+            case CEREMONY:
+                ceremony.click(b);
                 break;
             default:
                 menu.click(b);
@@ -865,6 +942,7 @@ public final class Game {
         editor.cancelPointers();
         design.ui.press(-1);
         design.cancelPointers();
+        ceremony.ui.press(-1);
     }
 
     public void key(int code, boolean down) {
@@ -907,6 +985,9 @@ public final class Game {
             case DESIGN:
                 design.key(code);
                 break;
+            case CEREMONY:
+                ceremony.key(code);
+                break;
             default:
                 break;
         }
@@ -933,6 +1014,9 @@ public final class Game {
                 return true;
             case DESIGN:
                 design.key(KEY_BACK);
+                return true;
+            case CEREMONY:
+                ceremony.key(KEY_BACK);
                 return true;
             default:
                 show(MENU);

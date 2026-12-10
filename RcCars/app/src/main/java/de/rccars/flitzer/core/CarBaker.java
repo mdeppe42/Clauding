@@ -44,6 +44,51 @@ final class CarBaker {
     private int[] nb = new int[0];
     private boolean withNormals;
 
+    /**
+     * Turn of the model about the screen's x axis (cos, sin) that gives a lower camera than the game's
+     * own (see {@link #setView}); 1, 0 for the game's view.
+     */
+    private float tiltC = 1f, tiltS = 0f;
+
+    /** The camera's height above the horizon in degrees; the game's own oblique view is about 53. */
+    void setView(float elevDeg) {
+        float own = (float) Math.asin(Proj.CZ);
+        float d = own - elevDeg * M.PI / 180f;
+        tiltC = M.cos(d);
+        tiltS = M.sin(d);
+    }
+
+    /**
+     * One picture of a car seen from a camera elevDeg degrees above the horizon (for scenes in
+     * perspective; the game's view is about 53), turned by yaw (0 = to the right, PI/2 = towards the
+     * camera). origin receives the pixel of the car's center on the ground.
+     */
+    static GImage still(Platform p, int style, float len, float wid, int color, Design d, int num, float yaw,
+                        float elevDeg, float q, int ss, int[] origin) {
+        CarBaker b = new CarBaker();
+        b.setView(elevDeg);
+        float r = 0.5f * M.sqrt((len + 10) * (len + 10) + (wid + 6) * (wid + 6));
+        float minY = 1e9f, maxY = -1e9f;
+        for (int i = 0; i < 4; i++) {
+            float y = (i & 1) == 0 ? -r : r, z = (i & 2) == 0 ? 0 : HMAX;
+            float yy = y * b.tiltC - z * b.tiltS, zz = y * b.tiltS + z * b.tiltC;
+            float sy = yy * Proj.K - zz * Proj.H;
+            minY = Math.min(minY, sy);
+            maxY = Math.max(maxY, sy);
+        }
+        int w = (int) Math.ceil(2 * r * q) + 4;
+        int h = (int) Math.ceil((maxY - minY) * q) + 6;
+        int ox = w / 2, oy = (int) Math.ceil(-minY * q) + 3;
+        int[] px = new int[w * h];
+        b.bake(style, len, wid, color, d, num, yaw, q, ss, false, px, w, h, ox, oy, null, null);
+        GImage img = p.createImage(w, h, false);
+        img.setPixels(px, 0, 0, w, h);
+        img.finishDrawing();
+        origin[0] = ox;
+        origin[1] = oy;
+        return img;
+    }
+
     /** Pixel size and origin of the pictures of a car with the given length and width at q pixels per unit. */
     static int[] frame(float len, float wid, float q) {
         float r = 0.5f * M.sqrt((len + 10) * (len + 10) + (wid + 6) * (wid + 6));
@@ -195,6 +240,17 @@ final class CarBaker {
             System.arraycopy(CarRenderer.FLU, o, flu, o, n);
             System.arraycopy(CarRenderer.FLV, o, flv, o, n);
             System.arraycopy(CarRenderer.FLW, o, flw, o, n);
+            float rfy = CarRenderer.FREFY[f], rfz = CarRenderer.FREFZ[f];
+            if (tiltS != 0f) {
+                for (int k = 0; k < n; k++) {
+                    float y = fy[o + k], z = fz[o + k];
+                    fy[o + k] = y * tiltC - z * tiltS;
+                    fz[o + k] = y * tiltS + z * tiltC;
+                }
+                float y = rfy;
+                rfy = y * tiltC - rfz * tiltS;
+                rfz = y * tiltS + rfz * tiltC;
+            }
             // face normal from the reference point
             float nx = 0, ny = 0, nz = 0, mx = 0, my = 0, mz = 0;
             for (int k = 0; k < n; k++) {
@@ -222,7 +278,7 @@ final class CarBaker {
             nx /= nl;
             ny /= nl;
             nz /= nl;
-            if (nx * (mx - CarRenderer.FREFX[f]) + ny * (my - CarRenderer.FREFY[f]) + nz * (mz - CarRenderer.FREFZ[f]) < 0) {
+            if (nx * (mx - CarRenderer.FREFX[f]) + ny * (my - rfy) + nz * (mz - rfz) < 0) {
                 nx = -nx;
                 ny = -ny;
                 nz = -nz;
@@ -291,8 +347,8 @@ final class CarBaker {
 
     private void setupLight() {
         lx = Proj.LX;
-        ly = Proj.LY;
-        lz = Proj.LZ;
+        ly = Proj.LY * tiltC - Proj.LZ * tiltS;
+        lz = Proj.LY * tiltS + Proj.LZ * tiltC;
         float vx = 0, vy = Proj.CY, vz = Proj.CZ;
         float l = M.sqrt((lx + vx) * (lx + vx) + (ly + vy) * (ly + vy) + (lz + vz) * (lz + vz));
         hx = (lx + vx) / l;

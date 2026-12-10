@@ -44,6 +44,9 @@ public final class Settings {
     public int cupDifficulty = 1;
     public int cupSeed;
     public final int[] cupPoints = new int[4];
+    /** The car, color and design (encoded) a running championship is driven with; -1 = not fixed yet. */
+    public int cupCar = -1, cupColor;
+    public String cupDesign;
 
     private final Storage storage;
 
@@ -70,6 +73,9 @@ public final class Settings {
         cupDifficulty = storage.getInt("cup_diff", 1);
         cupSeed = storage.getInt("cup_seed", 1);
         for (int i = 0; i < 4; i++) cupPoints[i] = storage.getInt("cup_pts_" + i, 0);
+        cupCar = storage.getInt("cup_car", -1);
+        cupColor = storage.getInt("cup_color", 0);
+        cupDesign = storage.getString("cup_design", null);
         track = M.clamp(track, 0, TrackDefs.count() + Editor.SLOTS - 1);
         car = M.clamp(car, 0, CarSpec.ALL.length - 1);
         color = M.clamp(color, 0, CarSpec.COLORS.length - 1);
@@ -83,6 +89,8 @@ public final class Settings {
         weather = M.clamp(weather, 0, 2);
         cupRace = M.clamp(cupRace, -1, TrackDefs.count() - 1);
         cupDifficulty = M.clamp(cupDifficulty, 0, 2);
+        cupCar = M.clamp(cupCar, -1, CarSpec.ALL.length - 1);
+        cupColor = M.clamp(cupColor, 0, CarSpec.COLORS.length - 1);
     }
 
     public int laps() {
@@ -119,6 +127,9 @@ public final class Settings {
         storage.putInt("cup_diff", cupDifficulty);
         storage.putInt("cup_seed", cupSeed);
         for (int i = 0; i < 4; i++) storage.putInt("cup_pts_" + i, cupPoints[i]);
+        storage.putInt("cup_car", cupCar);
+        storage.putInt("cup_color", cupColor);
+        storage.putString("cup_design", cupDesign != null ? cupDesign : "");
     }
 
     // ------------------------------------------------------------------ coins & tuning

@@ -40,7 +40,7 @@ final class ChallengesScreen {
         ui.beginFrame();
         Settings st = game.settings;
         float vw = game.vw, cx = vw / 2;
-        Ui.menuBackground(g, vw, t);
+        game.backdrop.draw(g, vw, Backdrop.TROPHIES, 0f, null);
         Ui.backButton(g, ui, BACK);
         int done = Challenges.doneCount(st);
         Ui.text(g, "ERFOLGE  " + done + "/" + Challenges.COUNT, cx, 74, 44, Gfx.ALIGN_CENTER, 0xFFFFD740);

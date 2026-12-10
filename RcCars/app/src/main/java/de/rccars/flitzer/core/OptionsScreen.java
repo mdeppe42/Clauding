@@ -22,7 +22,7 @@ final class OptionsScreen {
         ui.beginFrame();
         Settings st = game.settings;
         float vw = game.vw, cx = vw / 2;
-        Ui.menuBackground(g, vw, t);
+        game.backdrop.draw(g, vw, Backdrop.TRACK_DUSK, 0f, null);
         Ui.backButton(g, ui, BACK);
         Ui.text(g, "OPTIONEN", cx, 74, 48, Gfx.ALIGN_CENTER, 0xFFFFD740);
         float l = cx - 400, r = cx + 400;

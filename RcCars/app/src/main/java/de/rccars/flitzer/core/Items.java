@@ -356,15 +356,7 @@ public final class Items {
         pLife[i] = 7f;
         pFree[i] = false;
         pLevel[i] = c.level;
-        // the next car ahead that is still racing
-        Car target = null;
-        for (int k = c.place - 2; k >= 0; k--) {
-            Car o = race.order[k];
-            if (!o.finished && o.respawn <= 0) {
-                target = o;
-                break;
-            }
-        }
+        Car target = aimFor(c);
         pTarget[i] = target;
         if (target == null) pLife[i] = 2.6f;
         int s;
@@ -387,6 +379,25 @@ public final class Items {
         pA[i] = c.a;
         race.event(Sfx.MISSILE, race.volumeFor(c, 1f));
         if (c == race.player) race.showBanner(target != null ? "Rakete!" : "Rakete ...", 0.8f, 0xFFFF7043);
+    }
+
+    /** The car a missile fired by c now would chase: the next one ahead that is still racing. */
+    public Car aimFor(Car c) {
+        for (int k = c.place - 2; k >= 0; k--) {
+            Car o = race.order[k];
+            if (!o.finished && o.respawn <= 0) return o;
+        }
+        return null;
+    }
+
+    /** The car projectile i (a missile) is after, or null. */
+    public Car missileTarget(int i) {
+        return pType[i] == MISSILE ? pTarget[i] : null;
+    }
+
+    /** Whether missile i has locked on and turns straight towards its target. */
+    public boolean missileLocked(int i) {
+        return pType[i] == MISSILE && pFree[i];
     }
 
     private void missile(int i, float dt) {

@@ -23,7 +23,15 @@ final class GarageScreen {
         this.game = game;
     }
 
+    /** Between the races of a championship: only its own car, no other car and no new design. */
+    private boolean locked;
+
     void open() {
+        open(false);
+    }
+
+    void open(boolean cupLocked) {
+        locked = cupLocked;
         banner = null;
         bannerT = 0;
         flash = -1;
@@ -39,7 +47,7 @@ final class GarageScreen {
         ui.beginFrame();
         Settings st = game.settings;
         float vw = game.vw, cx = vw / 2;
-        Ui.menuBackground(g, vw, t);
+        game.backdrop.draw(g, vw, Backdrop.WORKSHOP, 0f, null);
         Ui.backButton(g, ui, BACK);
         Ui.text(g, "WERKSTATT", cx, 74, 48, Gfx.ALIGN_CENTER, 0xFFFFD740);
         coins(g, vw, st.coins);
@@ -47,13 +55,15 @@ final class GarageScreen {
         // ---- car
         float l = cx - 470, r = cx - 40, ccx = (l + r) / 2;
         Ui.panel(g, l, 100, r, 604, 0xE6F5F7FA);
-        CarSpec base = CarSpec.ALL[st.car];
-        CarSpec cs = st.tunedCar(st.car);
+        int car = car();
+        CarSpec base = CarSpec.ALL[car];
+        CarSpec cs = st.tunedCar(car);
         float carY = 250;
         float ang = t * 0.5f;
         Ui.turntable(g, ccx, carY + 34, 150, ang, t);
-        CarSprites sp = CarSprites.get(game.platform, cs.style, cs.length, cs.width, CarSpec.COLORS[st.color],
-                game.designs[st.car], 0, 96, 3.2f * game.scale, 2, false, false);
+        int mode = locked ? Settings.MODE_CUP : Settings.MODE_RACE;
+        CarSprites sp = CarSprites.get(game.platform, cs.style, cs.length, cs.width, CarSpec.COLORS[game.raceColor(mode)],
+                locked ? game.raceDesign(mode) : game.designs[car], 0, 96, 3.2f * game.scale, 2, false, false);
         g.save();
         g.translate(ccx, carY + 28);
         g.scale(3.2f, 3.2f);
@@ -62,8 +72,10 @@ final class GarageScreen {
         }
         sp.drawStill(g, ang, 0.3f * M.sin(t * 1.7f), t * 6f, t, false);
         g.restore();
-        Ui.arrowButton(g, ui, CAR_PREV, l + 40, carY, 30, false);
-        Ui.arrowButton(g, ui, CAR_NEXT, r - 40, carY, 30, true);
+        if (!locked) {
+            Ui.arrowButton(g, ui, CAR_PREV, l + 40, carY, 30, false);
+            Ui.arrowButton(g, ui, CAR_NEXT, r - 40, carY, 30, true);
+        }
         Ui.plainText(g, cs.name, ccx, 400, 32, Gfx.ALIGN_CENTER, 0xFF263238, true);
         Ui.plainText(g, cs.description, ccx, 426, 18, Gfx.ALIGN_CENTER, 0xFF607D8B, false);
         statBar(g, "Tempo", base.statSpeed(), cs.statSpeed(), ccx, 466);
@@ -83,14 +95,25 @@ final class GarageScreen {
         Ui.plainText(g, "für Platz 1–3 in jedem Rennen und für den Endstand.", (l + r) / 2, 588, 15, Gfx.ALIGN_CENTER,
                 0xFF6A1B9A, false);
 
-        Ui.pill(g, ui, DESIGN, cx - 290, 626, cx - 20, 690, "Gestalten", 0xFF8E24AA, 0xFFFFFFFF, 28);
-        Ui.pill(g, ui, DONE, cx + 20, 626, cx + 290, 690, "Fertig", 0xFF43A047, 0xFFFFFFFF, 30);
+        if (locked) {
+            Ui.pill(g, ui, DONE, cx - 135, 626, cx + 135, 690, "Fertig", 0xFF43A047, 0xFFFFFFFF, 30);
+            Ui.plainText(g, "Meisterschaft läuft: Auto und Design bleiben bis zum Ende gleich.", cx, 712, 15,
+                    Gfx.ALIGN_CENTER, 0xFFB0BEC5, false);
+        } else {
+            Ui.pill(g, ui, DESIGN, cx - 290, 626, cx - 20, 690, "Gestalten", 0xFF8E24AA, 0xFFFFFFFF, 28);
+            Ui.pill(g, ui, DONE, cx + 20, 626, cx + 290, 690, "Fertig", 0xFF43A047, 0xFFFFFFFF, 30);
+        }
         if (bannerT > 0 && banner != null) {
             float a = Math.min(1, bannerT * 2);
             g.setColor(M.alpha(0xEE1B5E20, a));
             g.fillRoundRect(cx - 300, 300, cx + 300, 372, 20);
             Ui.plainText(g, banner, cx, 346, 24, Gfx.ALIGN_CENTER, M.alpha(0xFFFFFFFF, a), true);
         }
+    }
+
+    /** The car being tuned: the championship's while one runs, else the chosen one. */
+    private int car() {
+        return locked ? game.raceCar(Settings.MODE_CUP) : game.settings.car;
     }
 
     private void part(Gfx g, Settings st, int k, int level, float l, float y, float r) {
@@ -162,15 +185,18 @@ final class GarageScreen {
                 game.show(Game.MENU);
                 break;
             case DESIGN:
+                if (locked) return;
                 st.save();
                 game.design.open();
                 game.show(Game.DESIGN);
                 game.sfx(Sfx.CLICK, 0.8f);
                 return;
             case CAR_PREV:
+                if (locked) return;
                 st.car = (st.car + CarSpec.ALL.length - 1) % CarSpec.ALL.length;
                 break;
             case CAR_NEXT:
+                if (locked) return;
                 st.car = (st.car + 1) % CarSpec.ALL.length;
                 break;
             default:
@@ -186,7 +212,8 @@ final class GarageScreen {
 
     private void buy(int k) {
         Settings st = game.settings;
-        int level = st.upgrade(st.car, k);
+        int car = car();
+        int level = st.upgrade(car, k);
         if (level >= Settings.UP_MAX) return;
         int cost = Settings.UP_COST[level];
         if (st.coins < cost) {
@@ -198,7 +225,7 @@ final class GarageScreen {
             return;
         }
         st.addCoins(-cost);
-        st.setUpgrade(st.car, k, level + 1);
+        st.setUpgrade(car, k, level + 1);
         game.sfx(Sfx.COIN, 0.9f);
         banner = Settings.UP_NAMES[k] + " auf Stufe " + (level + 1) + "!";
         bannerT = 1.4f;

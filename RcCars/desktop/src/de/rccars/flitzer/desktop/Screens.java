@@ -4,6 +4,7 @@ import de.rccars.flitzer.core.Game;
 import de.rccars.flitzer.core.Items;
 import de.rccars.flitzer.core.Race;
 import de.rccars.flitzer.core.Settings;
+import de.rccars.flitzer.core.TrackDefs;
 
 import javax.imageio.ImageIO;
 import java.io.File;
@@ -123,6 +124,14 @@ public final class Screens {
             if (i % 10 == 0) render();
         }
         frames(1);
+    }
+
+    /** Waits for the podium cars and the stadium to be painted in the background. */
+    private void settleCeremony() throws InterruptedException {
+        for (int i = 0; i < 80; i++) {
+            Thread.sleep(25);
+            if (i % 10 == 0) render();
+        }
     }
 
     private void startAndLoad() throws InterruptedException {
@@ -389,9 +398,50 @@ public final class Screens {
             tap(cx - 265, 623); // next: the championship overview
             settle();
             shot("18c_menu_cup_progress.png");
+            tap(cx - 280, 634); // workshop: car and design stay as they are
+            settle();
+            shot("18e_cup_garage.png");
+            game.back();
+            frames(2);
+            // straight to the last race, with points as if the cup had been close
+            st.cupRace = TrackDefs.count() - 1;
+            int[] pts = {34, 30, 22, 38};
+            System.arraycopy(pts, 0, st.cupPoints, 0, 4);
+            st.cupDifficulty = 0; // so the autopilot makes the top three
             startAndLoad();
-            finishRace();
-            resultsToMenu();
+            // the autopilot is no champion: a few tries until it makes the top three
+            for (int k = 0; k < 5; k++) {
+                if (k > 0) {
+                    tap(cx - 265, 623); // again
+                    frames(2);
+                    waitLoading();
+                    frames(2);
+                    game.race().autopilot = true;
+                }
+                finishRace();
+                seconds(4f);
+                skipPodium();
+                if (game.settings().cupRace < 0) break;
+            }
+            shot("18f_cup_final_results.png");
+            if (game.settings().cupRace < 0) {
+                tap(cx - 265, 623); // the award ceremony
+                settleCeremony();
+                seconds(0.8f);
+                shot("19a_ceremony_start.png");
+                seconds(2.3f);
+                shot("19b_ceremony_second.png");
+                seconds(1.8f);
+                shot("19c_ceremony_winner.png");
+                seconds(1.5f);
+                shot("19d_ceremony_party.png");
+                seconds(1.8f);
+                shot("19e_ceremony_standings.png");
+                tap(cx + 600 - 167, 548 + 104); // main menu
+                frames(2);
+            } else {
+                resultsToMenu();
+            }
             frames(1);
             shot("18d_menu_modes.png");
         } else {

@@ -60,7 +60,7 @@ final class DesignScreen {
         Settings st = game.settings;
         Design d = design();
         float vw = game.vw, cx = vw / 2;
-        Ui.menuBackground(g, vw, t);
+        game.backdrop.draw(g, vw, Backdrop.PAINTSHOP, (tab - 1.5f) * 0.4f, null);
         Ui.backButton(g, ui, BACK);
         Ui.text(g, "DEIN FLITZER", cx, 74, 44, Gfx.ALIGN_CENTER, 0xFFFFD740);
 

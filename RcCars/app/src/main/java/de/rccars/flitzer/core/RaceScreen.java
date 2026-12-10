@@ -31,7 +31,7 @@ final class RaceScreen {
     // results
     private int coinsWon;
     private final ArrayList<Integer> newChallenges = new ArrayList<Integer>();
-    private boolean cupAdvanced, cupFinished, cupFinalPage;
+    private boolean cupAdvanced, cupFinished;
     private int cupFinalRank;
     private final int[] cupGain = new int[4];
     private int lastLaps;
@@ -61,7 +61,7 @@ final class RaceScreen {
         stickId = -1;
         coinsWon = 0;
         newChallenges.clear();
-        cupAdvanced = cupFinished = cupFinalPage = false;
+        cupAdvanced = cupFinished = false;
         lastLaps = 0;
         beatGhost = false;
         Race r = game.race;
@@ -402,8 +402,7 @@ final class RaceScreen {
                 if (r != null) r.stopReplay();
                 break;
             case NEXT:
-                if (cupFinished && !cupFinalPage) cupFinalPage = true;
-                else if (cupFinished) game.toMainMenu();
+                if (cupFinished) game.toCeremony(cupFinalRank, coinsWon);
                 else game.toCupOverview();
                 break;
             default:
@@ -500,8 +499,7 @@ final class RaceScreen {
         if (results && podium) {
             podiumOverlay(g, r, vw, cx);
         } else if (results) {
-            if (cupFinalPage) cupFinalOverlay(g, vw, cx);
-            else resultsOverlay(g, r, vw, cx);
+            resultsOverlay(g, r, vw, cx);
         }
     }
 
@@ -1125,7 +1123,7 @@ final class RaceScreen {
         float by = 590, bh = 66;
         boolean next = cup() && cupAdvanced;
         if (next) {
-            Ui.pill(g, ui, NEXT, cx - 390, by, cx - 140, by + bh, cupFinished ? "Endstand" : "Weiter", 0xFF43A047, 0xFFFFFFFF, 28);
+            Ui.pill(g, ui, NEXT, cx - 390, by, cx - 140, by + bh, cupFinished ? "Siegerehrung" : "Weiter", 0xFF43A047, 0xFFFFFFFF, 28);
         } else {
             Ui.pill(g, ui, AGAIN, cx - 390, by, cx - 140, by + bh, "Nochmal", 0xFF43A047, 0xFFFFFFFF, 28);
         }
@@ -1133,39 +1131,6 @@ final class RaceScreen {
         Ui.pill(g, ui, MENU, cx + 140, by, cx + 390, by + bh, game.testDrive ? "Zum Editor" : "Hauptmenü", 0xFF1E88E5,
                 0xFFFFFFFF, 28);
         g.restore();
-    }
-
-    private void cupFinalOverlay(Gfx g, float vw, float cx) {
-        g.setColor(0xCC000000);
-        g.fillRect(0, 0, vw, Game.VH);
-        Ui.panel(g, cx - 380, 50, cx + 380, 670, 0xF5263238);
-        Ui.text(g, "Meisterschaft beendet", cx, 118, 46, Gfx.ALIGN_CENTER, 0xFFFFFFFF);
-        int rank = cupFinalRank;
-        int col = rank == 1 ? 0xFFFFD740 : (rank == 2 ? 0xFFCFD8DC : (rank == 3 ? 0xFFD7A27A : 0xFF90A4AE));
-        trophy(g, cx, 230, col);
-        Ui.text(g, rank + ". Platz" + (rank <= 3 ? "!" : ""), cx, 350, 40, Gfx.ALIGN_CENTER, col);
-        String[] names = Race.rosterNames(game.settings.cupSeed);
-        Integer[] idx = {0, 1, 2, 3};
-        final int[] pts = game.settings.cupPoints;
-        java.util.Arrays.sort(idx, new java.util.Comparator<Integer>() {
-            @Override
-            public int compare(Integer a, Integer b) {
-                return pts[b] - pts[a];
-            }
-        });
-        for (int i = 0; i < 4; i++) {
-            int s = idx[i];
-            float y = 404 + i * 38;
-            boolean me = s == 3;
-            Ui.plainText(g, (i + 1) + ".  " + (me ? "Du" : names[s]), cx - 200, y, 24, Gfx.ALIGN_LEFT,
-                    me ? 0xFFFFD740 : 0xFFFFFFFF, me);
-            Ui.plainText(g, pts[s] + " Punkte", cx + 200, y, 24, Gfx.ALIGN_RIGHT, me ? 0xFFFFD740 : 0xFFFFFFFF, me);
-        }
-        String m = "+" + coinsWon + " Münzen Preisgeld";
-        float w = g.textWidth(m, 22, true);
-        Ui.coin(g, cx - w / 2 - 22, 572, 13);
-        Ui.plainText(g, m, cx - w / 2, 580, 22, Gfx.ALIGN_LEFT, 0xFFFFE082, true);
-        Ui.pill(g, ui, NEXT, cx - 150, 600, cx + 150, 656, "Hauptmenü", 0xFF1E88E5, 0xFFFFFFFF, 28);
     }
 
     /** A cup with handles on a plinth. */

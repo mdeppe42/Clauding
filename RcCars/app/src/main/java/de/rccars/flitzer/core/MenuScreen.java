@@ -46,7 +46,9 @@ final class MenuScreen {
         ui.beginFrame();
         Settings st = game.settings;
         float vw = game.vw, cx = vw / 2f;
-        Ui.menuBackground(g, vw, t);
+        boolean cupView = st.mode == Settings.MODE_CUP && step == STEP_TRACK;
+        game.backdrop.draw(g, vw, cupView ? Backdrop.STADIUM : Backdrop.TRACK,
+                cupView ? 0f : (step == STEP_MODE ? 0f : (step == STEP_CAR ? 0.55f : 1.1f)), null);
         GarageScreen.coins(g, vw, st.coins);
         if (step == STEP_MODE) {
             modePage(g, st, cx);
@@ -64,7 +66,7 @@ final class MenuScreen {
 
     /** Where the player is: mode, car, track (or championship). */
     private void crumbs(Gfx g, Settings st, float cx, float y) {
-        String[] parts = {CARD_TITLE[cardOf(st.mode)], CarSpec.ALL[st.car].name,
+        String[] parts = {CARD_TITLE[cardOf(st.mode)], CarSpec.ALL[game.raceCar(st.mode)].name,
                 st.mode == Settings.MODE_CUP ? "Rennen " + (Math.max(0, st.cupRace) + 1) : "Strecke"};
         float w = 210, gap = 26;
         float x = cx - (w * 3 + gap * 2) / 2;
@@ -154,7 +156,7 @@ final class MenuScreen {
                 int me = st.cupPoints[3], rank = 1;
                 for (int k = 0; k < 3; k++) if (st.cupPoints[k] > me) rank++;
                 s1 = "Läuft: Rennen " + (st.cupRace + 1) + " von " + TrackDefs.count();
-                s2 = me + " Punkte · Platz " + rank;
+                s2 = me + " P. · Platz " + rank + " · " + CarSpec.ALL[game.raceCar(mode)].name;
             } else {
                 s1 = "Neue Meisterschaft";
                 int best = st.stat("cup_best_" + st.difficulty);
@@ -472,12 +474,13 @@ final class MenuScreen {
         }
         if (px < tx - 30 || px > tx + tw + 30 || py < ty - 30 || py > ty + thh + 30) return;
         Settings st = game.settings;
-        CarSpec cs = st.tunedCar(st.car);
+        int car = game.raceCar(st.mode);
+        CarSpec cs = st.tunedCar(car);
         // the model a little larger than to scale, so it reads as a car
         float view = q / sw * tw;
         float s = Math.max(view, 40f / cs.length * (0.85f + 0.15f * z));
-        CarSprites sp = CarSprites.get(game.platform, cs.style, cs.length, cs.width, CarSpec.COLORS[st.color],
-                game.designs[st.car], 0, 48, 1.7f * game.scale, 2, false, false);
+        CarSprites sp = CarSprites.get(game.platform, cs.style, cs.length, cs.width, CarSpec.COLORS[game.raceColor(st.mode)],
+                game.raceDesign(st.mode), 0, 48, 1.7f * game.scale, 2, false, false);
         g.save();
         g.clipRect(tx, ty, tx + tw, ty + thh);
         g.translate(px, py);
@@ -554,7 +557,8 @@ final class MenuScreen {
         Ui.valueRow(g, ui, DIFF, rl, TOP + 238, rr, TOP + 288, "Gegner", Settings.DIFFICULTY[d],
                 running ? 0xFFB0BEC5 : 0xFF6A1B9A);
         String nl = confirmT > 0 ? "Wirklich neu?" : "Neu beginnen";
-        Ui.pill(g, ui, CUP_NEW, rl, TOP + 300, rr, TOP + 346, nl, running ? (confirmT > 0 ? 0xFFC62828 : 0xFF546E7A) : 0xFFB0BEC5,
+        boolean started = st.cupRace >= 0;
+        Ui.pill(g, ui, CUP_NEW, rl, TOP + 300, rr, TOP + 346, nl, started ? (confirmT > 0 ? 0xFFC62828 : 0xFF546E7A) : 0xFFB0BEC5,
                 0xFFFFFFFF, 19);
         // prize money at this difficulty
         Ui.plainText(g, "Preisgeld", scx, TOP + 384, 17, Gfx.ALIGN_CENTER, 0xFF455A64, true);
@@ -566,8 +570,10 @@ final class MenuScreen {
 
         Ui.pill(g, ui, TUNING, cx - 390, 604, cx - 170, 664, "Werkstatt", 0xFFEF6C00, 0xFFFFFFFF, 24);
         startButton(g, cx, "Rennen " + (ti + 1));
-        Ui.plainText(g, "Zwischen den Rennen kannst du dein Preisgeld in der Werkstatt ins Tuning stecken.", cx, 702, 16,
-                Gfx.ALIGN_CENTER, 0xFF90A4AE, false);
+        String hint = game.cupLocked()
+                ? "Auto und Design bleiben bis zum Ende der Meisterschaft – tunen kannst du in der Werkstatt."
+                : "Zwischen den Rennen kannst du dein Preisgeld in der Werkstatt ins Tuning stecken.";
+        Ui.plainText(g, hint, cx, 702, 16, Gfx.ALIGN_CENTER, 0xFF90A4AE, false);
     }
 
     /** Six dots: races done, the current one and the ones still locked. */
@@ -606,9 +612,15 @@ final class MenuScreen {
     boolean back() {
         if (step == STEP_MODE) return false;
         step--;
+        if (step == STEP_CAR && carFixed()) step = STEP_MODE;
         confirmT = 0;
         game.sfx(Sfx.CLICK, 0.8f);
         return true;
+    }
+
+    /** In a running championship the car (with color and design) cannot be changed. */
+    private boolean carFixed() {
+        return game.settings.mode == Settings.MODE_CUP && game.cupLocked();
     }
 
     void click(int id) {
@@ -617,7 +629,7 @@ final class MenuScreen {
         if (id >= MODE_CARD && id < MODE_CARD + CARD_MODES.length) {
             st.mode = CARD_MODES[id - MODE_CARD];
             confirmT = 0;
-            step = STEP_CAR;
+            step = carFixed() ? STEP_TRACK : STEP_CAR;
             st.save();
             game.sfx(Sfx.CLICK, 0.8f);
             return;
@@ -659,7 +671,7 @@ final class MenuScreen {
                 st.lapOption = (st.lapOption + 1) % Settings.LAP_OPTIONS.length;
                 break;
             case CUP_NEW:
-                if (st.cupRace <= 0) {
+                if (st.cupRace < 0) {
                     game.sfx(Sfx.BUMP, 0.5f);
                     return;
                 }
@@ -668,6 +680,7 @@ final class MenuScreen {
                 } else {
                     confirmT = 0;
                     st.cupRace = -1;
+                    st.cupCar = -1;
                     java.util.Arrays.fill(st.cupPoints, 0);
                     st.saveCup();
                 }
@@ -679,7 +692,7 @@ final class MenuScreen {
                 game.show(Game.OPTIONS);
                 break;
             case TUNING:
-                game.garage.open();
+                game.garage.open(cup && game.cupLocked());
                 game.show(Game.GARAGE);
                 break;
             case DESIGN:

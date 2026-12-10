@@ -12,9 +12,12 @@ Gefahren wird ein einzelnes Rennen, ein **Zeitfahren gegen den eigenen Geist** o
 **Meisterschaft** über alle sechs Strecken. Jede Strecke gibt es **normal, rückwärts, gespiegelt**
 und gespiegelt-rückwärts, bei **Sonne, Regen** (Pfützen, weniger Grip) oder am **Abend** mit
 Scheinwerfern. Mit dem **Preisgeld aus der Meisterschaft** werden in der **Werkstatt** Reifen, Motor
-und Akku verbessert – auch zwischen den Rennen einer Meisterschaft; 15 **Erfolge** schalten jeweils ein
-passendes **Sonderdesign** frei. Nach jedem Rennen gibt es eine **Wiederholung**,
-und im **Streckeneditor** baut man eigene Strecken aus Kreisen und Geraden.
+und Akku verbessert – auch zwischen den Rennen einer Meisterschaft; Auto und Gestaltung stehen dagegen
+für die ganze Meisterschaft fest. Nach dem letzten Rennen gibt es eine **Siegerehrung** im
+Abendstadion. 15 **Erfolge** schalten jeweils ein passendes **Sonderdesign** frei. Nach jedem Rennen
+gibt es eine **Wiederholung**, und im **Streckeneditor** baut man eigene Strecken aus Kreisen und Geraden.
+Jedes Menü hat einen eigenen, räumlichen **Hintergrund** aus mehreren Ebenen, die sich gegeneinander
+verschieben: die Rennstrecke mit Tribüne, die Werkstatt, die Lackierhalle, die Ruhmeshalle und das Stadion.
 
 Die Strecken sind frei geschwungene Rundkurse wie echte Rennstrecken – mit Geraden, schnellen
 Bögen, Haarnadeln, Schikanen und Doppelkurven – und werden von Strecke 1 bis 6 immer anspruchsvoller:
@@ -43,7 +46,13 @@ Alle Strecken, Autos und Grafiken sind eigene Entwürfe.
 
 ![Extras](docs/items.jpg)
 
+![Rakete: Zielmarke vor dem Abschuss, rotes Fadenkreuz auf dem verfolgten Auto](docs/missile.jpg)
+
 ![Menü in Schritten: Modus, Auto, Strecke mit fahrendem Auto, Meisterschaft mit Tabelle](docs/menu.jpg)
+
+![Menü-Hintergründe: Rennstrecke, Werkstatt, Lackierhalle, Ruhmeshalle, Rennstrecke am Abend, Stadion](docs/backdrops.jpg)
+
+![Siegerehrung nach der Meisterschaft; Werkstatt während der Meisterschaft (Auto fest)](docs/ceremony.jpg)
 
 ![Regen und Abend](docs/weather.jpg)
 
@@ -99,8 +108,12 @@ Alle Strecken, Autos und Grafiken sind eigene Entwürfe.
   * **Zeitfahren** – allein, ohne Extras; die beste Runde fährt als durchsichtiger **Geist** mit, die
     Anzeige zeigt nach jeder Runde den Abstand zum Geist
   * **Meisterschaft** – die sechs Strecken nacheinander mit festem Wetter (Sonne, Regen, Abend),
-    Punkte 10/6/4/2; wer mindestens Dritter wird, schaltet das nächste Rennen frei, am Ende gibt es
-    einen Pokal. Zwischen den Rennen kann man in der Werkstatt tunen. Der Stand wird gespeichert.
+    Punkte 10/6/4/2; wer mindestens Dritter wird, schaltet das nächste Rennen frei. Auto, Farbe und
+    Gestaltung werden beim Start festgelegt und bleiben bis zum Ende gleich – zwischen den Rennen kann
+    man in der Werkstatt nur tunen. Nach dem letzten Rennen folgt die **Siegerehrung** im Abendstadion:
+    Die Kamera fährt auf die Bühne zu, der Dritte, der Zweite und zuletzt der Sieger landen auf dem
+    Podest, dann Konfetti, Feuerwerk und Pokal und zum Schluss Endstand und Preisgeld (Tippen
+    überspringt). Der Stand wird gespeichert.
 * **Streckenvarianten:** normal, rückwärts, gespiegelt oder beides – mit eigenen Rekorden und Geistern
 * **Wetter und Tageszeit:** Sonne; Regen mit Regenschleiern, Pfützen (spritzen und bremsen) und
   weniger Grip; Abendrennen in der Dämmerung mit Scheinwerfern und Rücklichtern
@@ -148,6 +161,18 @@ Alle Strecken, Autos und Grafiken sind eigene Entwürfe.
     Startbrücke mit Ampel, Siegerehrung auf dem Podest mit Pokal und Konfetti
   * Menü mit Kameraflug über die Strecke und Auto auf beleuchtetem Drehteller; Anzeige mit rundem
     Tacho, animierten Platzwechseln und Minikarte in den Farben der Strecke
+  * **Menü-Hintergründe** in Zentralperspektive statt Draufsicht, aus 3–5 Ebenen, die sich beim
+    Blättern und leicht von selbst gegeneinander verschieben (Tiefeneffekt): Hauptmenü und Auswahl an
+    der Rennstrecke mit Tribüne, Werbebanden und vorbeifahrendem Auto, Tuning in der Werkstatt
+    (Werkbank, Werkzeugwand, Reifenregal, Funkenflug), Gestaltung in der Lackierhalle (Farbregal,
+    Lackierstand, Farbnebel, Lüfter), Erfolge in der Ruhmeshalle (Vitrinen mit Pokalen, Spots),
+    Meisterschaft und Siegerehrung im Stadion bei Nacht (Flutlicht, LED-Wand, Lichtkegel, Blitzlichter,
+    Feuerwerk), Optionen an der Strecke am Abend. Die Ebenen werden im Hintergrund einmal gemalt und
+    vor dem Rennen wieder freigegeben
+  * Scheinwerfer sitzen auch bei Sprüngen, im Tunnel und an Steigungen richtig vor dem Auto
+  * Autos auf Rampen werden nicht mehr kurz von der Rampe verdeckt
+  * Rotes **Fadenkreuz** auf dem Auto, das eine Rakete verfolgt (enger, sobald sie es erfasst hat);
+    mit einer Rakete im Gepäck zeigt eine helle Zielmarke, wen sie treffen würde
   * **Shader-Effekte** (GPU-Programme in AGSL, ab Android 13, Grafik „Hoch“):
     * bewegte Wellen auf dem Wasser, die den Grund brechen, den Himmel spiegeln und in der Sonne
       glitzern
@@ -228,6 +253,8 @@ app/src/main/java/de/rccars/flitzer/
   MainActivity, GameView, AndroidGfx, AndroidImage, AndroidAudio   Android-Anbindung
   core/Game, MenuScreen, RaceScreen, Ui                            Bildschirme (Menü in Schritten), Preisgeld, Laden
   core/OptionsScreen, GarageScreen, ChallengesScreen               Optionen, Tuning, Erfolge
+  core/Backdrop, BackdropArt, ScenePainter, RoomArt, StadiumArt    Menü-Hintergründe in Ebenen (Strecke, Werkstatt, Lackierhalle, Ruhmeshalle, Stadion)
+  core/CeremonyScreen                                              Siegerehrung nach der Meisterschaft
   core/Design, DesignScreen, SpecialDesigns                        Lackierungen, Malraster, Teile, Lackiererei, Sonderdesigns
   core/CarBaker, CarSprites                                        Software-Renderer für die Autos, Sprite-Sätze
   core/Shaders, Fx                                                 GPU-Programme (AGSL) und ihre Einstellungen je Bild
