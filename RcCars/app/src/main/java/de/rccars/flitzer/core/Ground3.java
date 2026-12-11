@@ -143,7 +143,7 @@ public final class Ground3 {
         g.translate(-tx0, -ty0);
         float l = tx0, top = ty0, rr = tx0 + tw, b = ty0 + tw;
         g.clipRect(l, top, rr, b);
-        synchronized (TrackTiles.LOCK) {
+        synchronized (TrackArt.LOCK) {
             paintFlat(g, gp, l, top, rr, b);
         }
         g.restore();
@@ -179,7 +179,7 @@ public final class Ground3 {
             if (Obj3.has(o)) contactShade(g, o);
             else PropPainter.shadow(g, o);
         }
-        TrackTiles.contactShadows(g, t, l, vt, r, vb);
+        TrackArt.contactShadows(g, t, l, vt, r, vb);
         for (int i = 0; i < scenery.flat.size(); i++) {
             Obstacle o = scenery.flat.get(i);
             if (Obj3.has(o)) continue;

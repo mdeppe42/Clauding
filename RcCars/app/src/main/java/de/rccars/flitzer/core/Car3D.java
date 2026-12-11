@@ -256,6 +256,16 @@ public final class Car3D {
      * Draws a car standing at the origin of the current 2D transform (menus, garage, podium) in the
      * game's oblique view, turned by yaw, front wheels by steer, wheels spun by spin.
      */
+    /**
+     * A car standing on a turntable or podium (menus, garage, paint shop, award ceremony) at view
+     * position (0, 0) in the current transform.
+     */
+    static void still(Gfx g, int style, float len, float wid, int color, Design d, int number, float yaw, float steer,
+                      float spin, float time) {
+        GlGfx gg = g.gl();
+        if (gg != null) drawStill(gg, CarModel.get(style, len, wid, color, d, number), yaw, steer, spin, time);
+    }
+
     static void drawStill(GlGfx g, CarModel m, float yaw, float steer, float spin, float time) {
         Gl gl = g.gl;
         g.flush();

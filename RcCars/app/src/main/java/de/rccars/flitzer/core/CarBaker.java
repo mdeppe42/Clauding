@@ -115,7 +115,7 @@ final class CarBaker {
 
     void bake(int style, float len, float wid, int color, Design d, int num, float a, float q, int ss, boolean rain,
               int[] out, int w, int h, int ox, int oy, int[] mudOut, int[] nrmOut) {
-        synchronized (TrackTiles.LOCK) {
+        synchronized (TrackArt.LOCK) {
             CarRenderer.antennaState(0, 0);
             CarRenderer.build(style, len, wid, color, d, num, 0, 0, 0, a, 0, 0, 0, 0,
                     CarRenderer.PART_BODY | CarRenderer.PART_FAR | CarRenderer.PART_NEAR);

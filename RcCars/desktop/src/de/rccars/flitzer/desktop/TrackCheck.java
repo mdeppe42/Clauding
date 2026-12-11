@@ -10,7 +10,7 @@ import de.rccars.flitzer.core.Settings;
 import de.rccars.flitzer.core.Track;
 import de.rccars.flitzer.core.TrackDef;
 import de.rccars.flitzer.core.TrackDefs;
-import de.rccars.flitzer.core.TrackTiles;
+import de.rccars.flitzer.core.TrackArt;
 import de.rccars.flitzer.core.Variants;
 
 import javax.imageio.ImageIO;
@@ -43,7 +43,7 @@ public final class TrackCheck {
                 plan(t, new File(out, v == 0 ? "plan" + k + ".png" : "plan" + k + "_" + v + ".png"));
                 if (!planOnly && v == 0) {
                     long t2 = System.nanoTime();
-                    GImage img = TrackTiles.overview(platform, t, args.length > 3 ? Integer.parseInt(args[3]) : 1100);
+                    GImage img = TrackArt.overview(platform, t, args.length > 3 ? Integer.parseInt(args[3]) : 1100);
                     System.out.println("   overview " + (System.nanoTime() - t2) / 1000000 + " ms");
                     ImageIO.write(((J2DImage) img).image(), "png", new File(out, "track" + k + ".png"));
                 }

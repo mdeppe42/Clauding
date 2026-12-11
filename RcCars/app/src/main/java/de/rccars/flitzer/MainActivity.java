@@ -15,7 +15,6 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Debug;
 import android.os.Handler;
-import android.os.HandlerThread;
 import android.os.Looper;
 import android.os.Vibrator;
 import android.view.KeyEvent;
@@ -30,15 +29,13 @@ import de.rccars.flitzer.core.Perf;
 import de.rccars.flitzer.core.Platform;
 import de.rccars.flitzer.core.Storage;
 
-import java.lang.reflect.InvocationHandler;
-import java.lang.reflect.Method;
-import java.lang.reflect.Proxy;
 
 /** The only activity: hosts the game view and provides platform services. */
 public final class MainActivity extends Activity implements Platform, Storage, SensorEventListener, GlGameView.Failure {
     private Game game;
     /** The canvas view, or null while the OpenGL one runs. */
-    private GameView view;
+    /** Shown instead of the game when OpenGL ES 3 is missing or failed. */
+    private View problem;
     /** The OpenGL view, or null. */
     private GlGameView glView;
     private SharedPreferences prefs;
@@ -55,8 +52,6 @@ public final class MainActivity extends Activity implements Platform, Storage, S
     /** True while the OpenGL view runs (read by the game thread). */
     private volatile boolean glActive;
     private volatile float refreshHz = 60f;
-    private Object frameListener;
-    private HandlerThread metricsThread;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -82,21 +77,14 @@ public final class MainActivity extends Activity implements Platform, Storage, S
 
         game = new Game(this);
         audio = new AndroidAudio(game.synth);
-        if (glWanted()) {
-            glView = new GlGameView(this, game, this);
-            glActive = true;
-            setContentView(glView);
-            glView.requestFocus();
-        } else {
-            view = new GameView(this, game);
-            setContentView(view);
-            view.requestFocus();
+        if (!glSupported()) {
+            showProblem("RC Flitzer braucht einen Grafikchip mit OpenGL ES 3.0. Dieses Gerät bietet das nicht.");
+            return;
         }
-    }
-
-    /** OpenGL ES 3 unless the device lacks it or it was turned off (by the player or after it failed here). */
-    private boolean glWanted() {
-        return prefs.getInt("gl3d", 1) != 0 && glSupported();
+        glView = new GlGameView(this, game, this);
+        glActive = true;
+        setContentView(glView);
+        glView.requestFocus();
     }
 
     private boolean glSupported() {
@@ -104,59 +92,32 @@ public final class MainActivity extends Activity implements Platform, Storage, S
         return am != null && am.getDeviceConfigurationInfo().reqGlEsVersion >= 0x30000;
     }
 
-    @Override
-    public int graphics3d() {
-        if (!glSupported()) return -1;
-        return glView != null ? 1 : 0;
-    }
-
-    @Override
-    public void setGraphics3d(final boolean on) {
-        // always after the current frame: the game may ask for it in the middle of drawing
-        uiHandler.post(new Runnable() {
-            @Override
-            public void run() {
-                prefs.edit().putInt("gl3d", on ? 1 : 0).apply();
-                if (on == (glView != null) || (on && !glSupported())) return;
-                if (on) {
-                    view.pause();
-                    view = null;
-                    glView = new GlGameView(MainActivity.this, game, MainActivity.this);
-                    glActive = true;
-                    setContentView(glView);
-                    glView.requestFocus();
-                    hideSystemUi();
-                    if (resumed) glView.resumeGame();
-                } else {
-                    GlGameView old = glView;
-                    old.pauseGame();
-                    glView = null;
-                    glActive = false;
-                    game.glLost();
-                    view = new GameView(MainActivity.this, game);
-                    setContentView(view);
-                    view.requestFocus();
-                    hideSystemUi();
-                    if (resumed) view.resume();
-                }
-            }
-        });
+    /** Instead of the game: a message why it cannot run here. */
+    private void showProblem(String text) {
+        android.widget.TextView tv = new android.widget.TextView(this);
+        tv.setText(text + "\n\nZurück-Taste beendet die App.");
+        tv.setTextSize(18);
+        tv.setTextColor(0xFFFFFFFF);
+        tv.setBackgroundColor(0xFF1B2333);
+        tv.setGravity(android.view.Gravity.CENTER);
+        int pad = (int) (32 * getResources().getDisplayMetrics().density);
+        tv.setPadding(pad, pad, pad, pad);
+        problem = tv;
+        setContentView(tv);
     }
 
     private View currentView() {
-        return glView != null ? glView : view;
+        return glView != null ? glView : problem;
     }
 
-    /** Runs r on the thread that owns the game (the GL thread while the OpenGL view runs). */
+    /** Runs r on the thread that owns the game (the GL thread). */
     private void onGame(Runnable r) {
         if (glView != null) glView.queueEvent(r);
-        else r.run();
     }
 
     /** Runs r on the UI thread (platform services can be asked for from the GL thread). */
     private void onUi(Runnable r) {
-        if (glView != null) runOnUiThread(r);
-        else r.run();
+        runOnUiThread(r);
     }
 
     @Override
@@ -164,19 +125,16 @@ public final class MainActivity extends Activity implements Platform, Storage, S
         if (glView == null) return;
         String msg = t.getClass().getSimpleName() + ": " + t.getMessage();
         if (msg.length() > 600) msg = msg.substring(0, 600);
-        prefs.edit().putInt("gl3d", 0).putString("gl_error", msg).apply();
+        prefs.edit().putString("gl_error", msg).apply();
         android.util.Log.e("RcFlitzer", "OpenGL failed", t);
-        Toast.makeText(this, "3D-Grafik ausgeschaltet: " + msg, Toast.LENGTH_LONG).show();
         GlGameView old = glView;
         old.pauseGame();
         glView = null;
         glActive = false;
         game.glLost();
-        view = new GameView(this, game);
-        setContentView(view);
-        view.requestFocus();
+        showProblem("Die 3D-Grafik ist auf diesem Gerät ausgefallen:\n" + msg
+                + "\n\nBitte die App neu starten. Tritt der Fehler wieder auf, unterstützt der Grafiktreiber das Spiel nicht.");
         hideSystemUi();
-        if (resumed) view.resume();
     }
 
     @SuppressWarnings("deprecation")
@@ -191,7 +149,6 @@ public final class MainActivity extends Activity implements Platform, Storage, S
         }
         hideSystemUi();
         if (glView != null) glView.resumeGame();
-        else view.resume();
         if (audioWanted) audio.start();
         updateTilt();
     }
@@ -207,9 +164,6 @@ public final class MainActivity extends Activity implements Platform, Storage, S
                 }
             });
             glView.pauseGame();
-        } else {
-            game.onPause();
-            view.pause();
         }
         audio.stop();
         updateTilt();
@@ -224,7 +178,9 @@ public final class MainActivity extends Activity implements Platform, Storage, S
 
     @SuppressWarnings("deprecation")
     private void hideSystemUi() {
-        currentView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+        View v = currentView();
+        if (v == null) return;
+        v.setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
                 | View.SYSTEM_UI_FLAG_FULLSCREEN
                 | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                 | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
@@ -236,7 +192,7 @@ public final class MainActivity extends Activity implements Platform, Storage, S
     @Override
     public void onBackPressed() {
         if (glView == null) {
-            if (!game.back()) super.onBackPressed();
+            super.onBackPressed();
             return;
         }
         onGame(new Runnable() {
@@ -435,77 +391,16 @@ public final class MainActivity extends Activity implements Platform, Storage, S
         p.threadNs = th > 0 ? th : -1;
         p.cores = Runtime.getRuntime().availableProcessors();
         p.refreshHz = refreshHz;
-        if (glActive) {
-            p.gpuNs = GpuStats.glTimer ? GpuStats.glNs.get() : -1;
-            p.gpuFrames = GpuStats.glFrames.get();
-            p.gpuTimeSource = GpuStats.glTimer ? "OpenGL-Zeitabfrage" : "";
-        } else {
-            p.gpuNs = GpuStats.hwuiGpu ? GpuStats.hwuiNs.get() : -1;
-            p.gpuFrames = GpuStats.hwuiFrames.get();
-            p.gpuTimeSource = GpuStats.hwuiGpu ? "FrameMetrics" : "";
-        }
+        p.gpuNs = glActive && GpuStats.glTimer ? GpuStats.glNs.get() : -1;
+        p.gpuFrames = GpuStats.glFrames.get();
+        p.gpuTimeSource = GpuStats.glTimer ? "OpenGL-Zeitabfrage" : "";
         p.gpuBusy = GpuStats.busy();
         p.gpuBusySource = GpuStats.busySource();
     }
 
     @Override
-    public void perfTiming(final boolean on) {
+    public void perfTiming(boolean on) {
         GpuStats.timing = on;
-        uiHandler.post(new Runnable() {
-            @Override
-            public void run() {
-                frameMetrics(on);
-            }
-        });
-    }
-
-    /**
-     * GPU time of the canvas view's frames (Android 12+), through reflection because the build
-     * compiles against an older Android.
-     */
-    private void frameMetrics(boolean on) {
-        if (Build.VERSION.SDK_INT < 24) return;
-        try {
-            Class<?> lc = Class.forName("android.view.Window$OnFrameMetricsAvailableListener");
-            if (on && frameListener == null) {
-                if (metricsThread == null) {
-                    metricsThread = new HandlerThread("frame-metrics");
-                    metricsThread.start();
-                }
-                final boolean gpu = Build.VERSION.SDK_INT >= 31;
-                final Method get = Class.forName("android.view.FrameMetrics").getMethod("getMetric", int.class);
-                frameListener = Proxy.newProxyInstance(lc.getClassLoader(), new Class<?>[]{lc}, new InvocationHandler() {
-                    @Override
-                    public Object invoke(Object proxy, Method m, Object[] args) throws Throwable {
-                        String n = m.getName();
-                        if (n.equals("onFrameMetricsAvailable")) {
-                            if (gpu && !glActive && args != null && args.length > 1) {
-                                Object v = get.invoke(args[1], 12); // FrameMetrics.GPU_DURATION
-                                long ns = v instanceof Long ? (Long) v : -1;
-                                if (ns > 0) {
-                                    GpuStats.hwuiNs.addAndGet(ns);
-                                    GpuStats.hwuiFrames.incrementAndGet();
-                                }
-                            }
-                            return null;
-                        }
-                        if (n.equals("hashCode")) return System.identityHashCode(proxy);
-                        if (n.equals("equals")) return args != null && proxy == args[0];
-                        if (n.equals("toString")) return "frame metrics";
-                        return null;
-                    }
-                });
-                Window.class.getMethod("addOnFrameMetricsAvailableListener", lc, Handler.class)
-                        .invoke(getWindow(), frameListener, new Handler(metricsThread.getLooper()));
-                GpuStats.hwuiGpu = gpu;
-            } else if (!on && frameListener != null) {
-                Window.class.getMethod("removeOnFrameMetricsAvailableListener", lc).invoke(getWindow(), frameListener);
-                frameListener = null;
-            }
-        } catch (Throwable t) {
-            frameListener = null;
-            GpuStats.hwuiGpu = false;
-        }
     }
 
     @SuppressWarnings("deprecation")

@@ -238,15 +238,13 @@ final class MenuScreen {
         float tcx = cx - 220, carY = 330;
         float ang = t * 0.6f;
         Ui.turntable(g, tcx, carY + 34, 165, ang, t);
-        CarSprites sp = CarSprites.get(game.platform, cs.style, cs.length, cs.width, color, game.designs[st.car], 0, 96,
-                3.2f * game.scale, 2, false, false);
         g.save();
         g.translate(tcx, carY + 28);
         g.scale(3.2f, 3.2f);
-        synchronized (TrackTiles.LOCK) {
+        synchronized (TrackArt.LOCK) {
             G3.shadowRot(g, 3, 4, ang, cs.length * 0.62f, cs.width * 0.75f, 0.42f);
         }
-        sp.drawStill(g, ang, 0.35f * M.sin(t * 1.7f), t * 6f, t, false);
+        Car3D.still(g, cs.style, cs.length, cs.width, color, game.designs[st.car], 0, ang, 0.35f * M.sin(t * 1.7f), t * 6f, t);
         g.restore();
         Ui.arrowButton(g, ui, CAR_PREV, l + 44, carY, 30, false);
         Ui.arrowButton(g, ui, CAR_NEXT, cx + 4, carY, 30, true);
@@ -441,7 +439,7 @@ final class MenuScreen {
         float cx = iw / 2, cy = ih / 2, mx = -1, my = -1, q = 1, a = 0;
         int k = 0;
         if (tr != null) {
-            // the overview's view rectangle (see TrackTiles.overview)
+            // the overview's view rectangle (see TrackArt.overview)
             q = iw / (tr.worldW + 60);
             float u = (t * 0.045f) % 1f;
             if (reverse) u = 1f - u;
@@ -480,16 +478,15 @@ final class MenuScreen {
         // the model a little larger than to scale, so it reads as a car
         float view = q / sw * tw;
         float s = Math.max(view, 40f / cs.length * (0.85f + 0.15f * z));
-        CarSprites sp = CarSprites.get(game.platform, cs.style, cs.length, cs.width, CarSpec.COLORS[game.raceColor(st.mode)],
-                game.raceDesign(st.mode), 0, 48, 1.7f * game.scale, 2, false, false);
         g.save();
         g.clipRect(tx, ty, tx + tw, ty + thh);
         g.translate(px, py);
         g.scale(s, s);
-        synchronized (TrackTiles.LOCK) {
+        synchronized (TrackArt.LOCK) {
             G3.shadowRot(g, 3, 4, a, cs.length * 0.62f, cs.width * 0.75f, 0.45f);
         }
-        sp.drawStill(g, a, 0f, t * 10f, t, false);
+        Car3D.still(g, cs.style, cs.length, cs.width, CarSpec.COLORS[game.raceColor(st.mode)], game.raceDesign(st.mode), 0, a, 0f,
+                t * 10f, t);
         g.restore();
     }
 

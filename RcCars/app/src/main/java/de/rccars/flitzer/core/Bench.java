@@ -6,10 +6,9 @@ import java.util.Locale;
 import java.util.Random;
 
 /**
- * Performance test: drives the same sequence on its own, first with the 2D graphics (pictures drawn on the
- * canvas), then with the 3D world on the graphics chip, and records frames per second, the game's
- * computing time per frame, CPU load and GPU load. Every run starts calm (pond in the sun, one car) and
- * turns demanding (graveyard at night in the rain, four cars with weapons, explosions and lightning).
+ * Performance test: drives a sequence on its own and records frames per second, the game's computing
+ * time per frame, CPU load and GPU load. It starts calm (pond in the sun, one car) and turns demanding
+ * (graveyard at night in the rain, four cars with weapons, explosions and lightning).
  * The graphics setting of the options is used; the battery saver is off while the test runs.
  * Everything here runs on the thread that runs the game.
  */
@@ -20,13 +19,13 @@ final class Bench {
     private static final int[] WEATHER = {Settings.SUN, Settings.RAIN};
     /** Measured seconds per phase (after the race is loaded and has settled). */
     static final float[] MEASURE = {15f, 25f};
-    private static final float SETTLE = 1.5f, WINDOW = 0.5f, SWITCH_WAIT = 12f;
+    private static final float SETTLE = 1.5f, WINDOW = 0.5f;
 
-    private static final int OFF = 0, INTRO = 1, SWITCH = 2, LOAD = 3, SETTLING = 4, MEASURING = 5, RESTORE = 6, RESULTS = 7;
+    private static final int OFF = 0, INTRO = 1, LOAD = 3, SETTLING = 4, MEASURING = 5, RESULTS = 7;
     private static final int B_BACK = 1, B_START = 2, B_CANCEL = 3, B_SHARE = 4, B_AGAIN = 5, B_DONE = 6;
 
-    /** The two series of the charts (2D, 3D): validated categorical pair for a light surface. */
-    private static final int[] SERIES = {0xFF257DE0, 0xFFF47230};
+    /** The one series of the charts (first hue of the validated categorical palette, light surface). */
+    private static final int SERIES = 0xFF257DE0;
     private static final int INK = 0xFF263238, INK2 = 0xFF607D8B, GRID = 0xFFE3E7EB, SURFACE = 0xFFFFFFFF;
 
     /** A growing list of floats. */
@@ -103,16 +102,11 @@ final class Bench {
         }
     }
 
-    /** One run: 2D or 3D graphics, both phases. */
+    /** The measured run: both phases. */
     static final class Run {
-        final boolean is3d;
         String note;
         String gpuTimeSource = "";
         final Phase[] ph = {new Phase(), new Phase()};
-
-        Run(boolean is3d) {
-            this.is3d = is3d;
-        }
 
         void reset() {
             note = null;
@@ -126,10 +120,10 @@ final class Bench {
     private final Game game;
     private int state = OFF;
     private long stateNs;
-    private int mode, phase;
-    private boolean orig3d, origBattery, glFailed;
+    private int phase;
+    private boolean origBattery;
     private String stopNote;
-    final Run[] runs = {new Run(false), new Run(true)};
+    final Run run = new Run();
     private String device = "", when = "", setup = "", busySource = "";
     private float refreshHz = 60f;
     private int screenW, screenH;
@@ -152,9 +146,9 @@ final class Bench {
 
     // ------------------------------------------------------------------ state
 
-    /** While the test drives (switching, loading, measuring, restoring). */
+    /** While the test drives (loading, measuring). */
     boolean running() {
-        return state >= SWITCH && state <= RESTORE;
+        return state >= LOAD && state <= MEASURING;
     }
 
     /** Touches go to the test's own buttons (its pages and the overlay while it drives). */
@@ -172,7 +166,7 @@ final class Bench {
     }
 
     private Phase cur() {
-        return runs[Math.min(mode, 1)].ph[phase];
+        return run.ph[phase];
     }
 
     /** Opens the start page. */
@@ -183,11 +177,9 @@ final class Bench {
 
     /** Starts the test right away (the start page's button, and desktop tools). */
     void start() {
-        for (Run r : runs) r.reset();
+        run.reset();
         stopNote = null;
-        glFailed = false;
         shareCache = null;
-        orig3d = game.platform.graphics3d() == 1;
         origBattery = game.settings.battery;
         game.settings.battery = false;
         game.applyQuality();
@@ -199,29 +191,8 @@ final class Bench {
                 c.get(Calendar.YEAR), c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE));
         busySource = "";
         game.platform.perfTiming(true);
-        startRun(0);
-    }
-
-    private void startRun(int m) {
-        mode = m;
-        phase = CALM;
-        if (m >= runs.length) {
-            restore();
-            return;
-        }
-        Run r = runs[m];
-        if (r.is3d && game.platform.graphics3d() < 0) {
-            r.note = "nicht möglich: das Gerät hat kein OpenGL ES 3";
-            startRun(m + 1);
-            return;
-        }
         leaveRace();
-        if (game.usesGl() != r.is3d) {
-            // the 2D pictures of the last track are not needed by the 3D world: their memory is freed first
-            if (r.is3d) game.dropTiles();
-            game.platform.setGraphics3d(r.is3d);
-        }
-        enter(SWITCH);
+        startPhase(CALM);
     }
 
     private void leaveRace() {
@@ -252,50 +223,38 @@ final class Bench {
         return game.screen == Game.RACE && game.race != null && game.race.autopilot;
     }
 
-    /** Something ended the run early (the 3D graphics failed, loading was cancelled). */
+    /** Something ended the run early (the graphics failed, loading was cancelled). */
     private void broken(String note) {
-        Run r = runs[mode];
         if (cur().note == null) cur().note = note;
-        if (r.note == null) r.note = note;
-        if (r.is3d && !game.usesGl()) glFailed = true;
-        startRun(mode + 1);
+        if (run.note == null) run.note = note;
+        finish();
     }
 
-    private void restore() {
+    /** Back to the test's page with the results; the settings changed for the test are restored. */
+    private void finish() {
         leaveRace();
         game.settings.battery = origBattery;
         game.applyQuality();
         game.platform.perfTiming(false);
-        if (game.platform.graphics3d() >= 0 && game.usesGl() != orig3d && !(orig3d && glFailed)) game.platform.setGraphics3d(orig3d);
-        enter(RESTORE);
+        device = game.platform.deviceInfo();
+        screenW = game.screenW();
+        screenH = game.screenH();
+        enter(RESULTS);
     }
 
     /** Stops the test (button, back key, app sent to the background); what was measured is kept. */
     void cancel(String why) {
         if (!running()) return;
-        if (state == LOAD || state == SETTLING || state == MEASURING) {
-            Phase ph = cur();
-            if (ph.note == null) ph.note = why;
-        }
+        Phase ph = cur();
+        if (ph.note == null) ph.note = why;
         stopNote = why;
-        if (state != RESTORE) restore();
+        finish();
     }
 
     /** Called at the start of every game update, before anything else. */
     void tick(float dt) {
         t += dt;
         switch (state) {
-            case SWITCH: {
-                boolean want = runs[mode].is3d;
-                if (game.usesGl() == want) {
-                    if (secs() > 0.6f) startPhase(CALM);
-                } else if (secs() > SWITCH_WAIT) {
-                    runs[mode].note = want ? "3D-Grafik ließ sich nicht einschalten" : "2D-Grafik ließ sich nicht einschalten";
-                    if (want) glFailed = true;
-                    startRun(mode + 1);
-                }
-                break;
-            }
             case LOAD:
                 if (game.screen == Game.RACE && game.race != null) {
                     cur().loadSec = secs();
@@ -304,28 +263,20 @@ final class Bench {
                     if (r.state == Race.COUNTDOWN) r.countdown = Math.min(r.countdown, 0.05f);
                     enter(SETTLING);
                 } else if (game.screen != Game.LOADING) {
-                    broken(runs[mode].is3d && !game.usesGl() ? "3D-Grafik ausgefallen" : "Laden abgebrochen");
+                    broken(game.usesGl() ? "Laden abgebrochen" : "Grafik ausgefallen");
                 }
                 break;
             case SETTLING:
-                if (!raceOn()) broken(runs[mode].is3d && !game.usesGl() ? "3D-Grafik ausgefallen" : "Rennen abgebrochen");
+                if (!raceOn()) broken(game.usesGl() ? "Rennen abgebrochen" : "Grafik ausgefallen");
                 else if (secs() >= SETTLE) beginMeasure();
                 break;
             case MEASURING:
                 if (!raceOn()) {
-                    broken(runs[mode].is3d && !game.usesGl() ? "3D-Grafik ausgefallen" : "Rennen abgebrochen");
+                    broken(game.usesGl() ? "Rennen abgebrochen" : "Grafik ausgefallen");
                     break;
                 }
                 if (phase == HEAVY) effects(dt);
                 if ((System.nanoTime() - phaseNs) / 1e9f >= MEASURE[phase]) endMeasure();
-                break;
-            case RESTORE:
-                if (game.usesGl() == orig3d || (orig3d && glFailed) || secs() > SWITCH_WAIT) {
-                    device = game.platform.deviceInfo();
-                    screenW = game.screenW();
-                    screenH = game.screenH();
-                    enter(RESULTS);
-                }
                 break;
             default:
                 break;
@@ -413,7 +364,7 @@ final class Bench {
             gp = gms >= 0 ? gms * winFrames / sec / 10f : -1;
         }
         ph.gpuPct.add(gp);
-        if (perf.gpuNs >= 0 && perf.gpuTimeSource.length() > 0) runs[mode].gpuTimeSource = perf.gpuTimeSource;
+        if (perf.gpuNs >= 0 && perf.gpuTimeSource.length() > 0) run.gpuTimeSource = perf.gpuTimeSource;
         pWin.copyFrom(perf);
         winNs = now;
         winFrames = 0;
@@ -434,7 +385,7 @@ final class Bench {
         ph.gpuFrames = perf.gpuFrames - pPhase.gpuFrames;
         ph.done = true;
         if (phase == CALM) startPhase(HEAVY);
-        else startRun(mode + 1);
+        else finish();
     }
 
     /** The demanding part: explosions beside the road ahead, lightning and weapons for the cars. */
@@ -528,8 +479,8 @@ final class Bench {
         float l = cx - 470, r = cx + 470;
         Ui.panel(g, l, 104, r, 600, 0xF2F5F7FA);
         float x = l + 40, y = 150;
-        Ui.plainText(g, "Das Spiel fährt dieselbe Strecke zweimal von allein:", x, y, 24, Gfx.ALIGN_LEFT, INK, true);
-        Ui.plainText(g, "zuerst mit 2D-Grafik, dann mit 3D-Grafik.", x, y + 32, 24, Gfx.ALIGN_LEFT, INK, true);
+        Ui.plainText(g, "Das Spiel fährt von allein, erst ruhig, dann so aufwändig wie im", x, y, 24, Gfx.ALIGN_LEFT, INK, true);
+        Ui.plainText(g, "wildesten Rennen. Dabei misst es, wie das Handy mithält.", x, y + 32, 24, Gfx.ALIGN_LEFT, INK, true);
         y += 84;
         step(g, x, y, "1", "Ruhig, 15 Sekunden", "Seerosenteich bei Sonne, nur ein Auto");
         y += 70;
@@ -543,11 +494,7 @@ final class Bench {
         Ui.plainText(g, "Grafik „" + Settings.QUALITY[st.quality] + "“ wie in den Optionen, Akkusparmodus während des Tests aus.", x, y,
                 19, Gfx.ALIGN_LEFT, INK, false);
         y += 30;
-        Ui.plainText(g, "Dauer etwa 2 Minuten. Bitte das Handy so lange nicht bedienen.", x, y, 19, Gfx.ALIGN_LEFT, INK, false);
-        if (game.platform.graphics3d() < 0) {
-            y += 30;
-            Ui.plainText(g, "Dieses Gerät kann keine 3D-Grafik: gemessen wird nur 2D.", x, y, 19, Gfx.ALIGN_LEFT, 0xFFC62828, true);
-        }
+        Ui.plainText(g, "Dauer etwa eine Minute. Bitte das Handy so lange nicht bedienen.", x, y, 19, Gfx.ALIGN_LEFT, INK, false);
         Ui.pill(g, ui, B_START, cx - 160, 520, cx + 160, 584, "Test starten", 0xFF43A047, 0xFFFFFFFF, 28);
     }
 
@@ -563,16 +510,12 @@ final class Bench {
     private void busy(Gfx g) {
         float cx = game.vw / 2;
         Ui.text(g, "LEISTUNGSTEST", cx, 74, 48, Gfx.ALIGN_CENTER, 0xFFFFD740);
-        String s;
-        if (state == RESTORE) s = "Fertig. Die Grafik wird zurückgestellt ...";
-        else s = "Schalte auf " + (runs[Math.min(mode, 1)].is3d ? "3D" : "2D") + "-Grafik um ...";
-        Ui.text(g, s, cx, 330, 30, Gfx.ALIGN_CENTER, 0xFFFFFFFF);
+        Ui.text(g, "Gleich geht es los ...", cx, 330, 30, Gfx.ALIGN_CENTER, 0xFFFFFFFF);
         for (int i = 0; i < 8; i++) {
             float a = i * M.TAU / 8 + t * 3f;
             g.setColor(M.withAlpha(0xFFFFFFFF, 60 + 24 * ((i + (int) (t * 8)) % 8)));
             g.fillCircle(cx + M.cos(a) * 34, 420 + M.sin(a) * 34, 6);
         }
-        if (state != RESTORE) Ui.plainText(g, "Die Umschaltzeit wird nicht gemessen.", cx, 500, 18, Gfx.ALIGN_CENTER, 0xFFB0BEC5, false);
     }
 
     /** Status strip with progress and a cancel button, drawn over the loading screen and the race. */
@@ -582,9 +525,8 @@ final class Bench {
         float cx = game.vw / 2, w = 600, top = 104, l = cx - w / 2, r = cx + w / 2;
         g.setColor(0xD910161F);
         g.fillRoundRect(l, top, r, top + 74, 18);
-        Run run = runs[Math.min(mode, 1)];
-        Ui.plainText(g, "Leistungstest · " + (run.is3d ? "3D" : "2D") + "-Grafik · " + PHASE[phase], l + 20, top + 30, 21,
-                Gfx.ALIGN_LEFT, 0xFFFFFFFF, true);
+        Ui.plainText(g, "Leistungstest · " + (phase + 1) + " von 2 · " + PHASE[phase], l + 20, top + 30, 21, Gfx.ALIGN_LEFT,
+                0xFFFFFFFF, true);
         String sub;
         if (state == MEASURING) {
             int left = (int) Math.ceil(MEASURE[phase] - (System.nanoTime() - phaseNs) / 1e9f);
@@ -596,13 +538,10 @@ final class Bench {
         }
         Ui.plainText(g, sub, l + 20, top + 56, 17, Gfx.ALIGN_LEFT, 0xFFB0BEC5, false);
         float done = 0, total = 0;
-        for (int m = 0; m < runs.length; m++) {
-            if (runs[m].is3d && game.platform.graphics3d() < 0) continue;
-            for (int p = 0; p < 2; p++) {
-                total += MEASURE[p];
-                if (runs[m].ph[p].done) done += MEASURE[p];
-                else if (m == mode && p == phase && state == MEASURING) done += Math.min(MEASURE[p], (System.nanoTime() - phaseNs) / 1e9f);
-            }
+        for (int p = 0; p < 2; p++) {
+            total += MEASURE[p];
+            if (run.ph[p].done) done += MEASURE[p];
+            else if (p == phase && state == MEASURING) done += Math.min(MEASURE[p], (System.nanoTime() - phaseNs) / 1e9f);
         }
         float pl = l + 20, pr = r - 170, py = top + 64;
         g.setColor(0x33FFFFFF);
@@ -676,21 +615,14 @@ final class Bench {
 
     private void table(Gfx g, float l, float t, float r, float b) {
         Ui.panel(g, l, t, r, b, SURFACE);
-        float lab = l + 18, c0 = l + Math.max(206, (r - l) * 0.38f), cw = (r - 14 - c0) / 4f;
-        float y = t + 30;
-        for (int m = 0; m < 2; m++) {
-            float gx = c0 + cw * (m * 2 + 1);
-            g.setColor(SERIES[m]);
-            String name = (m == 0 ? "2D" : "3D") + "-Grafik";
-            float tw = g.textWidth(name, 19, true), x0 = gx - (tw + 20) / 2;
-            g.fillRoundRect(x0, y - 15, x0 + 12, y - 3, 3);
-            Ui.plainText(g, name, x0 + 20, y, 19, Gfx.ALIGN_LEFT, INK, true);
+        float lab = l + 18, c0 = l + Math.max(206, (r - l) * 0.5f), cw = (r - 14 - c0) / 2f;
+        float y = t + 40;
+        for (int c = 0; c < 2; c++) {
+            Ui.plainText(g, c == 0 ? "Ruhig" : "Aufwändig", c0 + cw * (c + 0.5f), y, 19, Gfx.ALIGN_CENTER, INK, true);
+            Ui.plainText(g, MEASURE[c] == (int) MEASURE[c] ? f0(MEASURE[c]) + " s" : f1(MEASURE[c]) + " s", c0 + cw * (c + 0.5f),
+                    y + 20, 14, Gfx.ALIGN_CENTER, INK2, false);
         }
-        y += 26;
-        for (int c = 0; c < 4; c++) {
-            Ui.plainText(g, PHASE[c % 2], c0 + cw * (c + 0.5f), y, 16, Gfx.ALIGN_CENTER, INK2, false);
-        }
-        y += 10;
+        y += 30;
         g.setColor(0xFFB0BEC5);
         g.fillRect(l + 12, y, r - 12, y + 1);
         float rowH = 37;
@@ -701,14 +633,10 @@ final class Bench {
                 g.fillRect(l + 12, ry, r - 12, ry + rowH);
             }
             Ui.plainText(g, ROWS[i], lab, ry + 25, 17, Gfx.ALIGN_LEFT, INK, i < 2);
-            for (int c = 0; c < 4; c++) {
-                Phase ph = runs[c / 2].ph[c % 2];
-                Ui.plainText(g, cell(i, ph), c0 + cw * (c + 0.5f), ry + 25, 17, Gfx.ALIGN_CENTER, INK, i < 2);
+            for (int c = 0; c < 2; c++) {
+                Ui.plainText(g, cell(i, run.ph[c]), c0 + cw * (c + 0.5f), ry + 25, 17, Gfx.ALIGN_CENTER, INK, i < 2);
             }
         }
-        // column divider between 2D and 3D
-        g.setColor(GRID);
-        g.fillRect(c0 + cw * 2 - 1, t + 12, c0 + cw * 2, y + 4 + ROWS.length * rowH);
         float ny = y + 4 + ROWS.length * rowH + 22;
         String[] notes = notes();
         for (int i = 0; i < notes.length && ny < b - 6; i++, ny += 20) {
@@ -718,37 +646,30 @@ final class Bench {
 
     /** How the figures were measured, and why a run is missing. */
     private String[] notes() {
-        String gt2 = runs[0].gpuTimeSource, gt3 = runs[1].gpuTimeSource;
-        String gpu = "GPU-Zeit: 2D " + (gt2.length() > 0 ? gt2 : "nicht messbar") + ", 3D " + (gt3.length() > 0 ? gt3 : "nicht messbar");
+        String gt = run.gpuTimeSource;
+        String gpu = "GPU-Zeit: " + (gt.length() > 0 ? gt : "nicht messbar");
         String busy = busySource.length() > 0 ? "GPU-Last vom Grafiktreiber (" + busySource + ")"
                 : "GPU-Last: Treiberwert nicht lesbar, „≈“ = aus GPU-Zeit × Bilder/s";
         java.util.ArrayList<String> out = new java.util.ArrayList<String>();
         out.add(setup + " · Bildwiederholrate " + f0(refreshHz) + " Hz" + (screenW > 0 ? " · " + screenW + "×" + screenH : ""));
         out.add(gpu);
         out.add(busy);
-        for (Run r : runs) if (r.note != null) out.add((r.is3d ? "3D" : "2D") + "-Grafik: " + r.note);
+        if (run.note != null) out.add("Abgebrochen: " + run.note);
         return out.toArray(new String[0]);
     }
 
-    /** Small multiples: frames per second, CPU load and GPU load over time, 2D and 3D in each. */
+    /** Small multiples: frames per second, CPU load and GPU load over time. */
     private void charts(Gfx g, float l, float t, float r, float b) {
         Ui.panel(g, l, t, r, b, SURFACE);
-        // legend
-        float lx = l + 22, ly = t + 28;
-        for (int m = 0; m < 2; m++) {
-            g.setColor(SERIES[m]);
-            g.setStrokeWidth(3f);
-            g.line(lx, ly - 6, lx + 22, ly - 6);
-            Ui.plainText(g, (m == 0 ? "2D" : "3D") + "-Grafik", lx + 30, ly, 16, Gfx.ALIGN_LEFT, INK, true);
-            lx += 140;
-        }
+        float ly = t + 28;
+        Ui.plainText(g, "Verlauf", l + 22, ly, 18, Gfx.ALIGN_LEFT, INK, true);
         Ui.plainText(g, "Zeit in Sekunden, je Punkt 0,5 s", r - 18, ly, 14, Gfx.ALIGN_RIGHT, INK2, false);
         float top = t + 44, h = (b - 10 - top) / 3f;
         float maxFps = refreshHz;
-        for (Run run : runs) for (Phase ph : run.ph) for (int i = 0; i < ph.fps.n; i++) maxFps = Math.max(maxFps, ph.fps.v[i]);
+        for (Phase ph : run.ph) for (int i = 0; i < ph.fps.n; i++) maxFps = Math.max(maxFps, ph.fps.v[i]);
         float fpsTop = (float) Math.ceil(maxFps / 30f) * 30f;
         boolean derived = true, anyGpu = false;
-        for (Run run : runs) for (Phase ph : run.ph) {
+        for (Phase ph : run.ph) {
             if (ph.busyN > 0) derived = false;
             for (int i = 0; i < ph.gpuPct.n; i++) anyGpu |= ph.gpuPct.v[i] >= 0;
         }
@@ -771,7 +692,7 @@ final class Bench {
         return k == 0 ? ph.fps : (k == 1 ? ph.cpu : ph.gpuPct);
     }
 
-    /** One small chart: hairline grid, phase divider, a 2px line per run and its name at the end. */
+    /** One small chart: hairline grid, phase divider and the 2px line of the measurements. */
     private void chart(Gfx g, float l, float t, float r, float b, String title, int k, float yMax, float step, boolean first,
                        boolean last) {
         Ui.plainText(g, title, l + 22, t + 18, 16, Gfx.ALIGN_LEFT, INK, true);
@@ -807,54 +728,24 @@ final class Bench {
             for (float x = px0; x < px1; x += 10) g.line(x, y, Math.min(px1, x + 6), y);
             Ui.plainText(g, "Bildschirm " + f0(refreshHz) + " Hz", px1 - 4, y - 5, 13, Gfx.ALIGN_RIGHT, INK2, false);
         }
-        // series
-        float[] endY = new float[2];
-        float[] endX = new float[2];
-        boolean[] has = new boolean[2];
-        for (int m = 0; m < 2; m++) {
-            for (int p = 0; p < 2; p++) {
-                Phase ph = runs[m].ph[p];
-                Series s = metric(ph, k);
-                int n = 0;
-                for (int i = 0; i < s.n && n < poly.length / 2; i++) {
-                    float v = s.v[i];
-                    if (v < 0) continue;
-                    float tt = (p == 0 ? 0 : MEASURE[0]) + Math.min(ph.t.v[i], MEASURE[p]);
-                    float x = px0 + (px1 - px0) * tt / total;
-                    float y = py1 - (py1 - py0) * Math.min(v, yMax) / yMax;
-                    poly[n * 2] = x;
-                    poly[n * 2 + 1] = y;
-                    n++;
-                }
-                if (n == 0) continue;
-                g.setColor(SERIES[m]);
-                g.setStrokeWidth(2f);
-                if (n == 1) g.fillCircle(poly[0], poly[1], 3);
-                else g.strokePoly(poly, n, false);
-                has[m] = true;
-                endX[m] = poly[n * 2 - 2];
-                endY[m] = poly[n * 2 - 1];
+        // the measurements, both phases one after the other
+        for (int p = 0; p < 2; p++) {
+            Phase ph = run.ph[p];
+            Series s = metric(ph, k);
+            int n = 0;
+            for (int i = 0; i < s.n && n < poly.length / 2; i++) {
+                float v = s.v[i];
+                if (v < 0) continue;
+                float tt = (p == 0 ? 0 : MEASURE[0]) + Math.min(ph.t.v[i], MEASURE[p]);
+                poly[n * 2] = px0 + (px1 - px0) * tt / total;
+                poly[n * 2 + 1] = py1 - (py1 - py0) * Math.min(v, yMax) / yMax;
+                n++;
             }
-        }
-        // direct labels at the line ends, kept apart; a hairline leads to a label that had to move
-        float[] ly = {endY[0], endY[1]};
-        if (has[0] && has[1] && Math.abs(ly[0] - ly[1]) < 16) {
-            float mid = (ly[0] + ly[1]) / 2, up = ly[0] <= ly[1] ? -8 : 8;
-            ly[0] = mid + up;
-            ly[1] = mid - up;
-        }
-        for (int m = 0; m < 2; m++) {
-            if (!has[m]) continue;
-            g.setColor(SURFACE);
-            g.fillCircle(endX[m], endY[m], 6);
-            g.setColor(SERIES[m]);
-            g.fillCircle(endX[m], endY[m], 4);
-            if (Math.abs(ly[m] - endY[m]) > 1) {
-                g.setColor(INK2);
-                g.setStrokeWidth(1f);
-                g.line(endX[m] + 5, endY[m], px1 + 8, ly[m]);
-            }
-            Ui.plainText(g, m == 0 ? "2D" : "3D", px1 + 12, ly[m] + 5, 14, Gfx.ALIGN_LEFT, INK, true);
+            if (n == 0) continue;
+            g.setColor(SERIES);
+            g.setStrokeWidth(2f);
+            if (n == 1) g.fillCircle(poly[0], poly[1], 3);
+            else g.strokePoly(poly, n, false);
         }
     }
 
@@ -869,24 +760,22 @@ final class Bench {
         for (String n : notes()) sb.append(n).append('\n');
         if (stopNote != null) sb.append("Test ").append(stopNote).append('\n');
         sb.append('\n');
-        sb.append(String.format(Locale.GERMANY, "%-28s%14s%14s%14s%14s%n", "", "2D ruhig", "2D aufwändig", "3D ruhig", "3D aufwändig"));
+        sb.append(String.format(Locale.GERMANY, "%-28s%14s%14s%n", "", "ruhig", "aufwändig"));
         for (int i = 0; i < ROWS.length; i++) {
             sb.append(String.format(Locale.GERMANY, "%-28s", ROWS[i]));
-            for (int c = 0; c < 4; c++) sb.append(String.format(Locale.GERMANY, "%14s", cell(i, runs[c / 2].ph[c % 2])));
+            for (int c = 0; c < 2; c++) sb.append(String.format(Locale.GERMANY, "%14s", cell(i, run.ph[c])));
             sb.append('\n');
         }
         sb.append("\nVerlauf (je 0,5 s; -1 = nicht messbar)\n");
-        sb.append("grafik;phase;t_s;bilder_s;langsamstes_bild_ms;rechenzeit_ms;cpu_prozent;cpu_kerne;spielthread_prozent;gpu_ms;gpu_prozent\n");
-        for (Run run : runs) {
-            for (int p = 0; p < 2; p++) {
-                Phase ph = run.ph[p];
-                for (int i = 0; i < ph.t.n; i++) {
-                    sb.append(run.is3d ? "3D" : "2D").append(';').append(PHASE[p]);
-                    float[] vals = {ph.t.v[i], ph.fps.v[i], ph.worst.v[i], ph.work.v[i], ph.cpu.v[i], ph.cpuCores.v[i], ph.thread.v[i],
-                            ph.gpuMs.v[i], ph.gpuPct.v[i]};
-                    for (float v : vals) sb.append(';').append(String.format(Locale.ROOT, "%.2f", v));
-                    sb.append('\n');
-                }
+        sb.append("phase;t_s;bilder_s;langsamstes_bild_ms;rechenzeit_ms;cpu_prozent;cpu_kerne;spielthread_prozent;gpu_ms;gpu_prozent\n");
+        for (int p = 0; p < 2; p++) {
+            Phase ph = run.ph[p];
+            for (int i = 0; i < ph.t.n; i++) {
+                sb.append(PHASE[p]);
+                float[] vals = {ph.t.v[i], ph.fps.v[i], ph.worst.v[i], ph.work.v[i], ph.cpu.v[i], ph.cpuCores.v[i], ph.thread.v[i],
+                        ph.gpuMs.v[i], ph.gpuPct.v[i]};
+                for (float v : vals) sb.append(';').append(String.format(Locale.ROOT, "%.2f", v));
+                sb.append('\n');
             }
         }
         shareCache = sb.toString();

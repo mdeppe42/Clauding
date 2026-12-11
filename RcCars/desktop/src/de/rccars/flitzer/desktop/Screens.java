@@ -16,8 +16,8 @@ public final class Screens {
     private final int w, h;
     private final File dir;
     private java.awt.image.BufferedImage frame;
-    /** OpenGL frames (system property gl), else Java2D. */
-    private final FrameRenderer glFrames = System.getProperty("gl") != null ? FrameRenderer.openGl() : null;
+    /** The game is drawn only with OpenGL (LWJGL on the class path, under xvfb-run on a server). */
+    private final FrameRenderer glFrames = FrameRenderer.openGl();
 
     private Screens(int w, int h, File dir) {
         this.w = w;
@@ -33,14 +33,7 @@ public final class Screens {
     }
 
     private void render() {
-        if (glFrames != null) {
-            frame = glFrames.render(game, w, h);
-            return;
-        }
-        J2DImage f = new J2DImage(w, h, true);
-        game.render(f.graphics(), w, h);
-        f.finishDrawing();
-        frame = f.image();
+        frame = glFrames.render(game, w, h);
     }
 
     private void shot(String name) throws Exception {
@@ -49,19 +42,13 @@ public final class Screens {
         System.out.println("saved " + name);
     }
 
-    /**
-     * A shot with the screen shaders, the same moment without them (name_plain) and with them but
-     * without the light on the cars (name_unlit).
-     */
+    /** A shot with the screen effects and the same moment without them (name_plain). */
     private void shotBoth(String name) throws Exception {
         Settings st = game.settings();
         shot(name + ".png");
         st.shaders = false;
         shot(name + "_plain.png");
         st.shaders = true;
-        SoftShaders.carLights = false;
-        shot(name + "_unlit.png");
-        SoftShaders.carLights = true;
     }
 
     /** Taps a point given in virtual coordinates. */
@@ -82,7 +69,6 @@ public final class Screens {
         dir.mkdirs();
         int w = args.length > 1 ? Integer.parseInt(args[1]) : 2400;
         int h = args.length > 2 ? Integer.parseInt(args[2]) : 1080;
-        SoftShaders.preview = !(args.length > 4 && args[4].equals("noshaders"));
         Screens s = new Screens(w, h, dir);
         if (args.length > 3 && args[3].startsWith("scan")) {
             s.scan(Integer.parseInt(args[3].substring(4)), args.length > 5 ? Integer.parseInt(args[5]) : 120);
@@ -279,7 +265,7 @@ public final class Screens {
         tap(cx - 230, 626); // options
         frames(2);
         shot("09_options.png");
-        tap(cx, 658);
+        tap(cx + 150, 658); // done
         tap(modeX(st.mode), 350); // to the car
         frames(2);
         tap(cx - 275, 634); // tuning

@@ -859,7 +859,7 @@ public final class CarRenderer {
 
     /**
      * Builds the faces of a car (the parts in partMask) into the face buffers. Callers that run in
-     * parallel with other 3D drawing must hold {@link TrackTiles#LOCK}.
+     * parallel with other 3D drawing must hold {@link TrackArt#LOCK}.
      */
     static void build(int style, float len, float wid, int color, Design d, int number, float x, float y, float z, float a,
                       float pitch, float roll, float steer, float spin, int partMask) {

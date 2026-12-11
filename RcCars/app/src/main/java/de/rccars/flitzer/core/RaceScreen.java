@@ -470,13 +470,12 @@ final class RaceScreen {
         // miniature look: the world is captured and blurred at the top and the bottom (not the HUD)
         WorldRenderer world = game.world;
         Fx fx = world.fx;
-        game.fxLevel = g.fxLevel();
-        world.shaders = game.shadersWanted() && game.fxLevel >= Gfx.FX_SHADERS;
+        world.shaders = game.shadersWanted() && g.fxLevel() >= Gfx.FX_SHADERS;
         fx.tiltBand = game.settings.tiltShift && game.effectiveQuality() == 2 ? 0.3f : 0f;
         fx.tiltRadius = 0.011f;
         boolean scene = (fx.tiltBand > 0 || world.shaders) && g.beginFx(Fx.SCENE);
         if (!scene) world.shaders = false;
-        synchronized (TrackTiles.LOCK) {
+        synchronized (TrackArt.LOCK) {
             world.draw(g, vw, Game.VH, paused ? 0 : dt);
         }
         if (scene) {
@@ -1044,25 +1043,16 @@ final class RaceScreen {
             float drop = (1f - d) * (1f - d) * 260f;
             float bounce = d >= 1f ? Math.max(0f, M.sin((t - t0 - 0.38f) * 9f)) * 6f * M.exp(-(t - t0 - 0.38f) * 4f) : 0f;
             float cy = base - h - 30 - drop - bounce;
-            CarSprites[] sps = game.world.sprites;
-            int ci = indexInCars(r, c);
-            CarSprites sp = sps != null && ci >= 0 && ci < sps.length ? sps[ci] : null;
             float ang = place == 0 ? 1.2f + M.sin(t * 0.7f) * 0.5f : (k == 0 ? 0.75f : 2.4f);
             float sc = 1.9f;
             g.save();
             g.translate(x, cy);
             g.scale(sc, sc);
-            synchronized (TrackTiles.LOCK) {
+            synchronized (TrackArt.LOCK) {
                 G3.shadowRot(g, 2, 3 + drop / sc * 0.1f, ang, c.spec.length * 0.6f, c.spec.width * 0.7f, 0.45f * d);
             }
             g.setAlpha(Math.min(1f, d * 3f));
-            if (sp != null) {
-                sp.drawStill(g, ang, 0f, 0f, game.time, false);
-            } else {
-                synchronized (TrackTiles.LOCK) {
-                    CarRenderer.draw(g, c.spec.style, c.spec.length, c.spec.width, c.color, 0, 0, 0, ang, 0, 0, 0, 0, false);
-                }
-            }
+            Car3D.still(g, c.spec.style, c.spec.length, c.spec.width, c.color, c.design, c.number, ang, 0f, 0f, game.time);
             g.setAlpha(1f);
             g.restore();
         }

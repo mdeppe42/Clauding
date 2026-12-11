@@ -1,6 +1,5 @@
 package de.rccars.flitzer.desktop;
 
-import de.rccars.flitzer.core.CarLights;
 import de.rccars.flitzer.core.GImage;
 import de.rccars.flitzer.core.Fx;
 import de.rccars.flitzer.core.Gfx;
@@ -274,21 +273,6 @@ public final class J2DGfx implements Gfx {
         g.drawImage(sub, at, null);
     }
 
-    @Override
-    public boolean imageLit(GImage img, float dx, float dy, float dw, float dh, GImage nrm, float nx, float ny, float nw,
-                            float nh, CarLights lights) {
-        if (fxLevel() < FX_SHADERS || !SoftShaders.carLights) return false;
-        int[] o = new int[2];
-        AffineTransform t = g.getTransform();
-        BufferedImage out = SoftShaders.carLight(((J2DImage) img).image, dx, dy, dw, dh, ((J2DImage) nrm).image, nx, ny, nw, nh,
-                lights, t, o);
-        if (out == null) return true;
-        g.setTransform(new AffineTransform());
-        g.drawImage(out, o[0], o[1], null);
-        g.setTransform(t);
-        return true;
-    }
-
     public float strokeWidth() {
         return strokeWidth;
     }
@@ -355,87 +339,19 @@ public final class J2DGfx implements Gfx {
         g.setClip(clip);
     }
 
-    private final boolean[] fxActive = new boolean[2];
-    private final AffineTransform[] fxMatrix = {new AffineTransform(), new AffineTransform()};
-
+    // pictures only: the screen effects belong to the OpenGL renderer
     @Override
     public int fxLevel() {
-        return SoftShaders.preview ? FX_SHADERS : FX_BLUR;
+        return FX_NONE;
     }
 
     @Override
     public boolean beginFx(int layer) {
-        int i = layer == Fx.GROUND ? 0 : 1;
-        if (targetW <= 0 || fxActive[i] || fxLevel() < (layer == Fx.GROUND ? FX_SHADERS : FX_BLUR)) return false;
-        fxActive[i] = true;
-        fxMatrix[i].setTransform(g.getTransform());
-        redirect(new BufferedImage(targetW, targetH, layer == Fx.GROUND ? BufferedImage.TYPE_INT_ARGB : BufferedImage.TYPE_INT_RGB));
-        return true;
+        return false;
     }
 
     @Override
     public void endFx(int layer, Fx fx) {
-        int i = layer == Fx.GROUND ? 0 : 1;
-        if (!fxActive[i]) return;
-        fxActive[i] = false;
-        BufferedImage img = restoreTarget();
-        if (SoftShaders.preview) {
-            if (layer == Fx.GROUND) img = SoftShaders.ground(img, fx, fxMatrix[0]);
-            else if (fx.shaders) img = SoftShaders.scene(img, fx, fxMatrix[1]);
-        }
-        AffineTransform t = g.getTransform();
-        Shape clip = g.getClip();
-        java.awt.Composite c = g.getComposite();
-        g.setTransform(new AffineTransform());
-        g.setClip(null);
-        g.setComposite(java.awt.AlphaComposite.SrcOver);
-        g.drawImage(img, 0, 0, null);
-        if (layer == Fx.SCENE) {
-            // miniature look: the finished picture blurred, faded in towards the top and the bottom
-            int w = img.getWidth(), h = img.getHeight();
-            int bh = (int) Math.min(fx.tiltBand * h, h * 0.5f);
-            float radius = Math.max(2f, fx.tiltRadius * h);
-            if (bh > 2) {
-                BufferedImage blur = blurred(img, radius);
-                int strips = 24;
-                for (int k = 0; k < strips; k++) {
-                    int y0 = bh * k / strips, y1 = bh * (k + 1) / strips;
-                    float f = 1f - (k + 0.5f) / strips;
-                    float a = f * f * (3 - 2 * f);
-                    g.setComposite(java.awt.AlphaComposite.getInstance(java.awt.AlphaComposite.SRC_OVER, a));
-                    g.drawImage(blur, 0, y0, w, y1, 0, y0, w, y1, null);
-                    g.drawImage(blur, 0, h - y1, w, h - y0, 0, h - y1, w, h - y0, null);
-                }
-            }
-        }
-        g.setComposite(c);
-        g.setTransform(t);
-        g.setClip(clip);
-    }
-
-    /** Cheap blur: shrink in halving steps, then scale back up with bilinear filtering. */
-    private static BufferedImage blurred(BufferedImage src, float radius) {
-        int w = src.getWidth(), h = src.getHeight();
-        float f = Math.max(1f, radius * 0.7f);
-        BufferedImage cur = src;
-        int cw = w, ch = h;
-        while (cw > w / f * 1.5f && cw > 8) {
-            int nw = Math.max(4, cw / 2), nh = Math.max(4, ch / 2);
-            BufferedImage n = new BufferedImage(nw, nh, BufferedImage.TYPE_INT_RGB);
-            Graphics2D g2 = n.createGraphics();
-            g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-            g2.drawImage(cur, 0, 0, nw, nh, null);
-            g2.dispose();
-            cur = n;
-            cw = nw;
-            ch = nh;
-        }
-        BufferedImage out = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
-        Graphics2D g2 = out.createGraphics();
-        g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
-        g2.drawImage(cur, 0, 0, w, h, null);
-        g2.dispose();
-        return out;
     }
 
     /** Screen blending (1 - (1 - a)(1 - b)) with extra opacity, for lights and glows. */

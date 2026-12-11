@@ -1,6 +1,5 @@
 package de.rccars.flitzer.core.gl;
 
-import de.rccars.flitzer.core.CarLights;
 import de.rccars.flitzer.core.Fx;
 import de.rccars.flitzer.core.GImage;
 import de.rccars.flitzer.core.Gfx;
@@ -1301,7 +1300,7 @@ public final class GlGfx implements Gfx {
         clipOn = sclip;
     }
 
-    // ------------------------------------------------------------------ effects the canvas path has (done in 3D here)
+    // ------------------------------------------------------------------ screen effects
 
     private GlPost post;
     /** The scene effect is open: its picture goes into a layer until endFx. */
@@ -1345,11 +1344,5 @@ public final class GlGfx implements Gfx {
         }
         post.run(l.tex, currentFbo(), width, height, fx, fx.shaders, fxA, fxD, fxE, fxF);
         resetState();
-    }
-
-    @Override
-    public boolean imageLit(GImage img, float dx, float dy, float dw, float dh, GImage nrm, float nx, float ny, float nw, float nh,
-                            CarLights lights) {
-        return false;
     }
 }

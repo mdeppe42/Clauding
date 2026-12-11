@@ -107,7 +107,7 @@ final class CarModel {
     // ------------------------------------------------------------------ building
 
     void build() {
-        synchronized (TrackTiles.LOCK) {
+        synchronized (TrackArt.LOCK) {
             CarRenderer.WSEG = 28;
             try {
                 buildLocked();
@@ -418,7 +418,7 @@ final class CarModel {
     private final Builder antennaBuilder = new Builder();
 
     GlMesh antennaMesh(float bend, float time) {
-        synchronized (TrackTiles.LOCK) {
+        synchronized (TrackArt.LOCK) {
             CarRenderer.antennaState(bend, time);
             CarRenderer.build(style, len, wid, color, design, number, 0, 0, 0, 0, 0, 0, 0, 0, CarRenderer.PART_ANTENNA);
             if (CarRenderer.nf == 0) return null;

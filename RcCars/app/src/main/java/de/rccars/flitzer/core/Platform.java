@@ -18,12 +18,6 @@ public interface Platform {
     /** Leave the game (close the activity / window). */
     void quit();
 
-    /** The 3D world on the graphics chip: -1 when this device cannot have it, else 1 while it runs, 0 when off. */
-    int graphics3d();
-
-    /** Turns the 3D world on or off (saved; the view is switched after the current frame). */
-    void setGraphics3d(boolean on);
-
     /** Reads the load counters for the benchmark; called on the thread that runs the game. */
     void perf(Perf p);
 

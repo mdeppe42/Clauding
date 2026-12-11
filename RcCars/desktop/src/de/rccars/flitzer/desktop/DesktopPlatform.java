@@ -130,22 +130,8 @@ public final class DesktopPlatform implements Platform, Storage {
         }
     }
 
-    /** 1 while the game is drawn with OpenGL; the desktop window picks it at start (-Dgl=1). */
-    public volatile int gl3d = System.getProperty("gl") != null ? 1 : 0;
-    /** Tools that can draw both ways (the benchmark run) let the game switch; the window cannot. */
-    public boolean switchable;
     /** Where {@link #share} saves the text. */
     public File shareFile = new File("bench-ergebnis.txt");
-
-    @Override
-    public int graphics3d() {
-        return gl3d;
-    }
-
-    @Override
-    public void setGraphics3d(boolean on) {
-        if (switchable) gl3d = on ? 1 : 0;
-    }
 
     @Override
     public void perf(Perf p) {

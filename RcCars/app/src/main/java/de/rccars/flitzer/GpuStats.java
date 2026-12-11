@@ -5,9 +5,8 @@ import java.io.FileReader;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * GPU figures for the performance test, filled by whichever view draws: the OpenGL view times its
- * frames with timer queries, the canvas view gets the GPU time of its frames from the system
- * (Android 12+). The driver's utilisation is read from the kernel where the device allows it.
+ * GPU figures for the performance test: the OpenGL view times its frames with timer queries; the
+ * driver's utilisation is read from the kernel where the device allows it.
  */
 final class GpuStats {
     /** True while the test measures: the views time their frames only then. */
@@ -18,10 +17,6 @@ final class GpuStats {
     static volatile boolean glTimer;
     /** Name of the graphics chip as OpenGL reports it, once the OpenGL view ran. */
     static volatile String renderer;
-    /** Summed GPU time and number of frames of the canvas view (FrameMetrics). */
-    static final AtomicLong hwuiNs = new AtomicLong(), hwuiFrames = new AtomicLong();
-    /** The canvas view's GPU time is reported (Android 12+). */
-    static volatile boolean hwuiGpu;
 
     private GpuStats() {
     }

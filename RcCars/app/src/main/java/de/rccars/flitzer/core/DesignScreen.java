@@ -75,15 +75,13 @@ final class DesignScreen {
         Ui.plainText(g, cs.name, pcx, 156, 28, Gfx.ALIGN_CENTER, 0xFF263238, true);
         float ty = 400;
         Ui.turntable(g, pcx, ty, 190, ang, t);
-        CarSprites sp = CarSprites.get(game.platform, cs.style, cs.length, cs.width, CarSpec.COLORS[st.color], d, 0, 96,
-                3.4f * game.scale, 1, false, false);
         g.save();
         g.translate(pcx, ty - 4);
         g.scale(3.4f, 3.4f);
-        synchronized (TrackTiles.LOCK) {
+        synchronized (TrackArt.LOCK) {
             G3.shadowRot(g, 3, 4, ang, cs.length * 0.62f, cs.width * 0.75f, 0.4f);
         }
-        sp.drawStill(g, ang, 0.25f * M.sin(t * 0.9f), t * 4f, t, true);
+        Car3D.still(g, cs.style, cs.length, cs.width, CarSpec.COLORS[st.color], d, 0, ang, 0.25f * M.sin(t * 0.9f), t * 4f, t);
         g.restore();
         if (d.glow > 0) {
             g.save();

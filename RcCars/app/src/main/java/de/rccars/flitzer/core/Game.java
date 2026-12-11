@@ -64,14 +64,12 @@ public final class Game {
     int screen = MENU;
     Race race;
     WorldRenderer world;
-    TrackTiles tiles;
-    /** OpenGL: the 3D ground and built parts of the last track (instead of the pictures). */
+    /** The 3D ground and built parts of the last track. */
     Ground3 ground3;
     Struct3 struct3;
     private int ground3Key = -1;
     private Ground3 loadingGround3;
     private Struct3 loadingStruct3;
-    private int tilesKey = -1;
     float time;
     float scale = 1f, vw = 1280f;
     private int screenW, screenH;
@@ -79,15 +77,13 @@ public final class Game {
     // the race being set up / driven
     int curTrack, curVariant, curMode, curWeather, curLaps, curDifficulty;
 
-    // background loading of a track's pictures
-    private TrackTiles loadingTiles;
+    // background loading of a track's ground and models
     private int loadingKey = -1;
     private boolean loadDone;
     private float loadT;
     private int loadGen;
-    // the race being loaded and the pre-rendered pictures of its cars
+    // the race being loaded
     private Race pendingRace;
-    private CarSprites[] pendingSprites;
     private long rosterSeed;
     /** The player's own designs of the three cars. */
     final Design[] designs = new Design[CarSpec.ALL.length];
@@ -255,11 +251,6 @@ public final class Game {
                 sceneries.remove(i * 4 + v);
             }
             thumbs[i] = null;
-            if (tiles != null && tilesKey / 10 / 3 / 4 == i) {
-                tiles.dispose();
-                tiles = null;
-                tilesKey = -1;
-            }
             if (ground3 != null && ground3Key / 10 / 3 / 4 == i) {
                 releaseTrack3();
                 ground3.dispose();
@@ -310,7 +301,7 @@ public final class Game {
                     TrackDef d = defs[next];
                     Track t = d == defs[next] ? track(next, 0) : null;
                     if (t == null) continue;
-                    GImage img = TrackTiles.overview(platform, t, widthPx);
+                    GImage img = TrackArt.overview(platform, t, widthPx);
                     synchronized (Game.this) {
                         if (defs[next] == d) thumbs[next] = img;
                     }
@@ -402,7 +393,6 @@ public final class Game {
 
     public void render(Gfx g, int w, int h) {
         if (w != screenW || h != screenH) resize(w, h);
-        fxLevel = g.fxLevel();
         g.save();
         g.scale(scale, scale);
         switch (screen) {
@@ -470,17 +460,8 @@ public final class Game {
         if (curVariant != 0) sub += "  ·  " + Settings.VARIANTS[curVariant];
         if (curWeather != Settings.SUN) sub += "  ·  " + Settings.WEATHER[curWeather];
         Ui.plainText(g, sub, vw / 2, cy + 36, 22, Gfx.ALIGN_CENTER, 0xFFB0BEC5, false);
-        TrackTiles lt = loadingTiles;
         Ground3 lg = loadingGround3;
-        float p = lg != null ? lg.progress() * 0.8f : (lt != null ? lt.progress() * 0.8f : 0.8f);
-        CarSprites[] ps = pendingSprites;
-        if (ps != null) {
-            float sp = 0;
-            for (int i = 0; i < ps.length; i++) sp += ps[i].progress();
-            p += 0.2f * sp / Math.max(1, ps.length);
-        } else {
-            p += 0.2f;
-        }
+        float p = lg != null ? lg.progress() : 1f;
         float w = 360, by = cy + 64;
         g.setColor(0x33FFFFFF);
         g.fillRoundRect(vw / 2 - w / 2, by, vw / 2 + w / 2, by + 14, 7);
@@ -529,15 +510,6 @@ public final class Game {
         curLaps = 99;
         curDifficulty = 2;
         load();
-    }
-
-    /** Frees the 2D pictures of the last track (the 3D world does not use them). */
-    synchronized void dropTiles() {
-        if (tiles != null) {
-            tiles.dispose();
-            tiles = null;
-            tilesKey = -1;
-        }
     }
 
     /** Starts the performance test at once (desktop tools). */
@@ -655,11 +627,11 @@ public final class Game {
         return menu.step;
     }
 
-    private int tilesKeyFor(int track, int variant) {
+    private int groundKey(int track, int variant) {
         return ((track * 4 + variant) * 3 + curWeather) * 10 + effectiveQuality();
     }
 
-    /** Sun and light of the race about to be loaded (the track pictures depend on it). */
+    /** Sun and light of the race about to be loaded (the ground textures depend on it). */
     private void setRaceLight() {
         TrackDef d = defs[curTrack];
         Proj.setSun(curWeather, d != null && Theme.of(d.theme).night);
@@ -673,65 +645,18 @@ public final class Game {
         sfx(Sfx.CLICK, 1f);
         setRaceLight();
         rosterSeed = System.nanoTime();
-        final Race r = createRace(rosterSeed);
-        if (usesGl()) {
-            loadGl(r);
-            return;
-        }
-        final CarSprites[] sp = spritesFor(r);
-        final int key = tilesKeyFor(curTrack, curVariant);
-        final TrackTiles tt;
-        final int gen;
-        synchronized (this) {
-            gen = ++loadGen;
-            pendingRace = r;
-            pendingSprites = sp;
-            loadDone = false;
-            if (tiles != null && tilesKey == key) {
-                tt = null;
-            } else {
-                if (tiles != null) {
-                    tiles.dispose();
-                    tiles = null;
-                    tilesKey = -1;
-                }
-                loadingKey = key;
-                // as sharp as the screen shows the track at normal zoom; TrackTiles caps it by memory
-                float[] qf = {0.6f, 0.8f, 1f};
-                loadingTiles = new TrackTiles(platform, track(curTrack, curVariant), scenery(curTrack, curVariant),
-                        scale * VH / 560f * qf[effectiveQuality()]);
-                loadingTiles.weather = curWeather;
-                tt = loadingTiles;
-            }
-        }
-        Thread th = new Thread(new Runnable() {
-            @Override
-            public void run() {
-                if (tt != null) tt.buildAll(threads());
-                TrackTiles mt = tt != null ? tt : tiles;
-                if (mt != null && shadersWanted() && fxLevel >= Gfx.FX_SHADERS) mt.buildFxMask();
-                bakeAll(sp);
-                synchronized (Game.this) {
-                    if (tt != null && tt.cancelled()) tt.dispose();
-                    else if (gen == loadGen) loadDone = true;
-                }
-            }
-        }, "loader");
-        th.setPriority(Thread.NORM_PRIORITY - 1);
-        th.start();
+        loadGl(createRace(rosterSeed));
     }
 
-    /** Loading for OpenGL: the ground textures and the 3D models instead of pictures. */
+    /** Loading in the background: the ground textures and the 3D models of the track and the cars. */
     private void loadGl(final Race r) {
-        final CarSprites[] sp = spritesFor(r);
-        final int key = tilesKeyFor(curTrack, curVariant);
+        final int key = groundKey(curTrack, curVariant);
         final Ground3 gr;
         final Track tr = track(curTrack, curVariant);
         final int gen;
         synchronized (this) {
             gen = ++loadGen;
             pendingRace = r;
-            pendingSprites = sp;
             loadDone = false;
             if (ground3 != null && ground3Key == key) {
                 gr = null;
@@ -774,67 +699,14 @@ public final class Game {
         th.start();
     }
 
-    /** Bakes the car pictures, one car per thread. */
-    private static void bakeAll(final CarSprites[] sp) {
-        int nt = Math.min(threads(), sp.length);
-        Thread[] helpers = new Thread[Math.max(0, nt - 1)];
-        final java.util.concurrent.atomic.AtomicInteger next = new java.util.concurrent.atomic.AtomicInteger();
-        Runnable work = new Runnable() {
-            @Override
-            public void run() {
-                int i;
-                while ((i = next.getAndIncrement()) < sp.length) sp[i].bakeAll();
-            }
-        };
-        for (int k = 0; k < helpers.length; k++) {
-            helpers[k] = new Thread(work, "bake-" + k);
-            helpers[k].setPriority(Thread.NORM_PRIORITY - 1);
-            helpers[k].start();
-        }
-        work.run();
-        for (int k = 0; k < helpers.length; k++) {
-            try {
-                helpers[k].join();
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
-        }
-    }
-
-    /** What the screen last drawn to can do (Gfx.FX_*): decides whether the shader map is built. */
-    volatile int fxLevel = -1;
-
     /** Whether races use the programmable screen effects (setting on, graphics "Hoch"). */
     boolean shadersWanted() {
         return effectiveQuality() == 2 && settings.shaders;
     }
 
-    /** Size of the pre-rendered car pictures: as sharp as the closest camera shows them. */
-    float carSpriteScale() {
-        float[] cap = {1.6f, 2.2f, 2.6f};
-        return M.clamp(screenH / 390f, 1f, cap[effectiveQuality()]);
-    }
-
-    private CarSprites[] spritesFor(Race r) {
-        int q = effectiveQuality();
-        // normal pictures for the light shader only where it runs
-        boolean normals = !usesGl() && shadersWanted() && fxLevel >= Gfx.FX_SHADERS;
-        CarSprites[] sp = new CarSprites[r.cars.length];
-        for (int i = 0; i < sp.length; i++) {
-            sp[i] = CarSprites.forCar(platform, r.cars[i], q == 0 ? 32 : 48, carSpriteScale(), q == 0 ? 1 : 2,
-                    r.weather == Settings.RAIN, true, normals);
-        }
-        return sp;
-    }
-
     private void cancelLoading() {
         synchronized (this) {
             loadGen++;
-            if (loadingTiles != null) {
-                if (loadDone) loadingTiles.dispose();
-                else loadingTiles.cancel();
-            }
-            loadingTiles = null;
             if (loadingGround3 != null) {
                 if (loadDone) loadingGround3.dispose();
                 else loadingGround3.cancel();
@@ -843,19 +715,12 @@ public final class Game {
             loadingStruct3 = null;
             loadDone = false;
             pendingRace = null;
-            pendingSprites = null;
         }
     }
 
     private void startRaceNow() {
         Race r;
-        CarSprites[] sp;
         synchronized (this) {
-            if (loadingTiles != null) {
-                tiles = loadingTiles;
-                tilesKey = loadingKey;
-                loadingTiles = null;
-            }
             if (loadingGround3 != null && loadingStruct3 != null) {
                 ground3 = loadingGround3;
                 struct3 = loadingStruct3;
@@ -865,15 +730,10 @@ public final class Game {
             loadingStruct3 = null;
             loadDone = false;
             r = pendingRace;
-            sp = pendingSprites;
             pendingRace = null;
-            pendingSprites = null;
         }
-        if (r == null) {
-            r = createRace(rosterSeed);
-            sp = spritesFor(r);
-        }
-        newRace(r, sp);
+        if (r == null) r = createRace(rosterSeed);
+        newRace(r);
         screen = RACE;
         synth.setSong(1 + defs[curTrack].theme);
         applyAudio();
@@ -902,37 +762,21 @@ public final class Game {
         return r;
     }
 
-    private void newRace(Race r, CarSprites[] sp) {
+    private void newRace(Race r) {
         releaseWorld3();
         race = r;
-        boolean gl3 = usesGl() && ground3 != null && struct3 != null;
-        world = new WorldRenderer(race, scenery(curTrack, curVariant), gl3 ? null : tiles);
+        world = new WorldRenderer(race);
         world.quality = effectiveQuality();
         world.tiltShift = settings.tiltShift && effectiveQuality() == 2;
-        world.sprites = sp;
-        if (gl3) {
+        if (ground3 != null && struct3 != null) {
             world.w3 = new World3D(world, race, scenery(curTrack, curVariant), ground3, struct3);
             world.w3.quality = effectiveQuality();
-        }
-        boolean missing = false;
-        for (int i = 0; i < sp.length && !gl3; i++) missing |= !sp[i].complete();
-        if (missing) {
-            final CarSprites[] all = sp;
-            Thread t = new Thread(new Runnable() {
-                @Override
-                public void run() {
-                    bakeAll(all);
-                }
-            }, "bake");
-            t.setPriority(Thread.MIN_PRIORITY);
-            t.start();
         }
         raceScreen.begin();
     }
 
     void restartRace() {
-        Race r = createRace(rosterSeed);
-        newRace(r, spritesFor(r));
+        newRace(createRace(rosterSeed));
         applyAudio();
         clearPointers();
     }
@@ -1206,7 +1050,7 @@ public final class Game {
     /** The app goes to the background. */
     // ------------------------------------------------------------------ OpenGL
 
-    /** The OpenGL renderer while the game runs on it (null on the canvas). */
+    /** The OpenGL renderer once its context exists (null before the first frame and after it failed). */
     de.rccars.flitzer.core.gl.GlGfx glGfx;
     /** Counts OpenGL contexts: GPU objects made for an older one must be made again. */
     int glGeneration;
@@ -1232,12 +1076,11 @@ public final class Game {
         if (struct3 != null) struct3.release(glGfx);
     }
 
-    /** OpenGL failed: from now on the game is drawn on the canvas. */
+    /** OpenGL failed or its context is gone for good: the race stops, the GPU objects are forgotten. */
     public void glLost() {
         glGfx = null;
         glGeneration++;
-        // a race made for the 3D world has neither ground nor car pictures: it starts again from the menu
-        if (screen == LOADING || (screen == RACE && world != null && world.w3 != null)) toMenu();
+        if (screen == LOADING || screen == RACE) toMenu();
         synchronized (this) {
             // their GPU objects went with the context
             ground3 = null;
@@ -1246,7 +1089,7 @@ public final class Game {
         }
     }
 
-    /** True while the game is drawn with OpenGL (3D world and cars). */
+    /** True once the OpenGL context exists (the game is drawn only with it). */
     public boolean usesGl() {
         return glGfx != null;
     }

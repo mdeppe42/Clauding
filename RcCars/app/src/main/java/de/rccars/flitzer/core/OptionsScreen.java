@@ -1,9 +1,9 @@
 package de.rccars.flitzer.core;
 
-/** Settings: sound, music, steering, steering assist, graphics quality, 3D world, shaders, miniature look and battery saver. */
+/** Settings: sound, music, steering, steering assist, graphics quality, screen effects, miniature look and battery saver. */
 final class OptionsScreen {
-    private static final int BACK = 1, SOUND = 10, MUSIC = 11, STEER = 12, ASSIST = 13, QUALITY = 14, BATTERY = 15, TILT = 16, SHADERS = 17, GL3D = 18, DONE = 20, BENCH = 21;
-    private static final int ROWS = 9;
+    private static final int BACK = 1, SOUND = 10, MUSIC = 11, STEER = 12, ASSIST = 13, QUALITY = 14, BATTERY = 15, TILT = 16, SHADERS = 17, DONE = 20, BENCH = 21;
+    private static final int ROWS = 8;
 
     final Ui ui = new Ui();
     private final Game game;
@@ -26,8 +26,8 @@ final class OptionsScreen {
         Ui.backButton(g, ui, BACK);
         Ui.text(g, "OPTIONEN", cx, 74, 48, Gfx.ALIGN_CENTER, 0xFFFFD740);
         float l = cx - 400, r = cx + 400;
-        Ui.panel(g, l, 100, r, 612, 0xE6F5F7FA);
-        float y = 108, step = 56;
+        Ui.panel(g, l, 100, r, 596, 0xE6F5F7FA);
+        float y = 110, step = 60;
         row(g, SOUND, l + 20, y, r - 20, "Geräusche", "Motoren, Treffer, Tiere", st.sound ? "An" : "Aus", st.sound);
         y += step;
         row(g, MUSIC, l + 20, y, r - 20, "Musik", "Eigene Melodie je Strecke", st.music ? "An" : "Aus", st.music);
@@ -42,18 +42,12 @@ final class OptionsScreen {
         String[] qHelp = {"Weniger Effekte, schnellere Grafik", "Ausgewogen", "Alle Effekte, schärfste Bilder"};
         row(g, QUALITY, l + 20, y, r - 20, "Grafik", qHelp[st.quality], Settings.QUALITY[st.quality], true);
         y += step;
-        int g3 = game.platform.graphics3d();
-        String g3Help = g3 < 0 ? "Braucht OpenGL ES 3 – hat dieses Gerät nicht"
-                : (g3 == 1 ? "Echte 3D-Welt auf dem Grafikchip" : "Vorberechnete Bilder (2,5D), schont schwache Geräte");
-        row(g, GL3D, l + 20, y, r - 20, "3D-Grafik", g3Help, g3 == 1 ? "An" : "Aus", g3 == 1);
-        y += step;
         String fxHelp = game.effectiveQuality() != 2 ? "Nur mit Grafik „Hoch“"
-                : (game.fxLevel >= Gfx.FX_SHADERS ? "Wasserwellen, Glühen, Farbstimmung, Tropfen auf der Linse"
-                : "Braucht Android 13 oder neuer");
+                : "Glühen, Farbstimmung, Druckwellen, Tropfen auf der Linse";
         row(g, SHADERS, l + 20, y, r - 20, "Shader-Effekte", fxHelp, st.shaders ? "An" : "Aus", st.shaders);
         y += step;
         String tiltHelp = st.quality == 2 && !st.battery ? "Unschärfe oben und unten wie bei einem Modellfoto"
-                : "Nur mit Grafik „Hoch“ (ab Android 12, sonst ohne Unschärfe)";
+                : "Nur mit Grafik „Hoch“";
         row(g, TILT, l + 20, y, r - 20, "Miniatur-Look", tiltHelp, st.tiltShift ? "An" : "Aus", st.tiltShift);
         y += step;
         row(g, BATTERY, l + 20, y, r - 20, "Akkusparmodus", "30 Bilder pro Sekunde, weniger Effekte", st.battery ? "An" : "Aus",
@@ -117,21 +111,16 @@ final class OptionsScreen {
             case SHADERS:
                 st.shaders = !st.shaders;
                 break;
-            case GL3D: {
-                int g3 = game.platform.graphics3d();
-                if (g3 >= 0) game.platform.setGraphics3d(g3 == 0);
-                break;
-            }
             default:
                 break;
         }
-        if (id >= SOUND && id <= GL3D) focus = focusOf(id);
+        if (id >= SOUND && id <= SHADERS) focus = focusOf(id);
         st.save();
         game.sfx(Sfx.CLICK, 0.8f);
     }
 
     /** Row ids from top to bottom. */
-    private static final int[] ORDER = {SOUND, MUSIC, STEER, ASSIST, QUALITY, GL3D, SHADERS, TILT, BATTERY};
+    private static final int[] ORDER = {SOUND, MUSIC, STEER, ASSIST, QUALITY, SHADERS, TILT, BATTERY};
 
     private static int focusOf(int id) {
         for (int i = 0; i < ORDER.length; i++) if (ORDER[i] == id) return i;

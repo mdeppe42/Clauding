@@ -3,7 +3,9 @@
 #
 #   ./build.sh          -> apk/RcFlitzer.apk
 #   ./build.sh test     -> Strecken-Check + KI-Simulation auf dem Desktop (nur JDK nötig)
-#   ./build.sh shots    -> Screenshots nach build/shots (headless, Java2D)
+#   ./build.sh shots    -> Screenshots nach build/shots (OpenGL über LWJGL, headless mit xvfb-run)
+#   ./build.sh bench    -> Leistungstest auf dem Desktop nach build/bench
+#   ./build.sh play     -> Spiel im Desktop-Fenster (OpenGL, braucht einen Bildschirm)
 #
 # Werkzeuge werden gesucht in $ANDROID_HOME/build-tools/<neueste> oder /usr/lib/android-sdk
 # (Debian/Ubuntu: apt install android-sdk android-sdk-platform-23).
@@ -52,24 +54,25 @@ case "${1:-apk}" in
         java -cp build/desk de.rccars.flitzer.desktop.TrackCheck build/preview
         java -cp build/desk de.rccars.flitzer.desktop.SimTest
         exit 0 ;;
-    shots)
-        desktop_compile
-        java -Djava.awt.headless=true -cp build/desk de.rccars.flitzer.desktop.Screens build/shots "${2:-2400}" "${3:-1080}" all
-        exit 0 ;;
-    glshots)
+    shots|glshots)
         desktop_gl_compile
-        gl_run de.rccars.flitzer.desktop.Screens build/glshots "${2:-2400}" "${3:-1080}" all
+        gl_run de.rccars.flitzer.desktop.Screens build/shots "${2:-2400}" "${3:-1080}" all
+        exit 0 ;;
+    bench)
+        desktop_gl_compile
+        gl_run de.rccars.flitzer.desktop.BenchRun build/bench "${2:-1280}" "${3:-576}"
         exit 0 ;;
     play)
-        desktop_compile
-        java -cp build/desk de.rccars.flitzer.desktop.DesktopMain
+        desktop_gl_compile
+        shift
+        java -cp "build/deskgl:$LWJGL_CP" de.rccars.flitzer.desktopgl.GlWindow "$@"
         exit 0 ;;
     icons)
         desktop_compile
         java -Djava.awt.headless=true -cp build/desk de.rccars.flitzer.desktop.IconGen app/src/main/res build/icon512.png
         exit 0 ;;
     apk) ;;
-    *) die "unbekannter Befehl: $1 (apk | test | shots | glshots | play | icons)" ;;
+    *) die "unbekannter Befehl: $1 (apk | test | shots | bench | play | icons)" ;;
 esac
 
 # ---------------------------------------------------------------- tools
@@ -95,8 +98,8 @@ echo "SDK:       $SDK_DIR"
 echo "Tools:     $BT"
 echo "Plattform: $PLATFORM_JAR"
 
-VERSION_CODE=11
-VERSION_NAME=4.5.1
+VERSION_CODE=12
+VERSION_NAME=5.0.0
 
 rm -rf "$OUT" && mkdir -p "$OUT/classes" "$OUT/dex" apk
 

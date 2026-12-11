@@ -1,110 +1,18 @@
 package de.rccars.flitzer.core;
 
 /**
- * The static part of a track (ground, decorations, shadows, ramps and all static 3D items)
- * pre-rendered in view space into a grid of images. Built tile by tile so a loading screen can
- * show progress.
+ * Pictures painted from a track on the processor: the overview for the menu and the editor, and the
+ * flat things the ground textures of the 3D world are made of (borders, decals, tunnel floors, static
+ * shadows). Also the lock of the shared scratch buffers of the painters.
  */
-public final class TrackTiles {
-    public static final float TILE = 400f;
-    private static final int PAD = 2;
-    private static final float BUDGET = 20_000_000f;
+public final class TrackArt {
     /** Guards the shared scratch buffers of the 3D painters: hold it while drawing 3D things. */
-    public static final Object LOCK = TrackTiles.class;
+    public static final Object LOCK = TrackArt.class;
+    /** View position of the overview image's top left corner (for placing markers on it). */
+    public static final float OVERVIEW_X0 = -30, OVERVIEW_Y0 = -150;
+    private static final int[] QBUF = new int[4096];
 
-    private final Platform platform;
-    private final Track track;
-    private final Scenery scenery;
-    private final GImage[] tiles;
-    private final int cols, rows, px;
-    private final float q, ox, oy;
-    private final java.util.concurrent.atomic.AtomicInteger next = new java.util.concurrent.atomic.AtomicInteger();
-    private final java.util.concurrent.atomic.AtomicInteger built = new java.util.concurrent.atomic.AtomicInteger();
-    private volatile boolean cancelled;
-    /** Weather of the race ({@link Settings#SUN} ...): rain makes the roads wet and glossy. */
-    public int weather;
-
-    public TrackTiles(Platform p, Track t, Scenery sc, float quality) {
-        platform = p;
-        track = t;
-        scenery = sc;
-        ox = -200;
-        oy = -320;
-        float w = t.worldW + 400, h = t.worldH * Proj.K + 520;
-        cols = (int) Math.ceil(w / TILE);
-        rows = (int) Math.ceil(h / TILE);
-        float qq = Math.min(quality, M.sqrt(BUDGET / (cols * rows * TILE * TILE)));
-        qq = M.clamp(qq, 0.4f, 2.2f);
-        px = Math.round(TILE * qq);
-        q = px / TILE;
-        tiles = new GImage[cols * rows];
-    }
-
-    public float quality() {
-        return q;
-    }
-
-    public boolean done() {
-        return built.get() >= tiles.length;
-    }
-
-    public float progress() {
-        return built.get() / (float) tiles.length;
-    }
-
-    /** Stops a build running in other threads; the finished tiles are released. */
-    public void cancel() {
-        cancelled = true;
-    }
-
-    public boolean cancelled() {
-        return cancelled;
-    }
-
-    /** Renders tiles until none is left (or the build is cancelled). Can run in several threads at once. */
-    public void work() {
-        GroundPainter gp = new GroundPainter(track);
-        gp.weather = weather;
-        int size = px + 2 * PAD;
-        int[] buf = new int[size * size];
-        while (!cancelled) {
-            int i = next.getAndIncrement();
-            if (i >= tiles.length) break;
-            int c = i % cols, r = i / cols;
-            GImage img = platform.createImage(size, size, true);
-            float vx0 = ox + c * TILE - PAD / q, vy0 = oy + r * TILE - PAD / q;
-            render(img, track, scenery, gp, vx0, vy0, q, buf);
-            tiles[i] = img;
-            built.incrementAndGet();
-        }
-    }
-
-    /** Builds all tiles with the given number of threads (the calling thread is one of them). */
-    public void buildAll(int threads) {
-        Thread[] helpers = new Thread[Math.max(0, threads - 1)];
-        for (int k = 0; k < helpers.length; k++) {
-            helpers[k] = new Thread(new Runnable() {
-                @Override
-                public void run() {
-                    work();
-                }
-            }, "tiles-" + k);
-            helpers[k].setPriority(Thread.NORM_PRIORITY - 1);
-            helpers[k].start();
-        }
-        work();
-        for (int k = 0; k < helpers.length; k++) {
-            try {
-                helpers[k].join();
-            } catch (InterruptedException e) {
-                cancelled = true;
-                Thread.currentThread().interrupt();
-            }
-        }
-    }
-
-    public void buildAll() {
-        buildAll(1);
+    private TrackArt() {
     }
 
     /** Renders the view rectangle starting at (vx0, vy0) at q pixels per view unit into img. */
@@ -146,8 +54,6 @@ public final class TrackTiles {
         g.restore();
         img.finishDrawing();
     }
-
-    private static final int[] QBUF = new int[4096];
 
     /** Everything static over the ground pixels, for the view rectangle l..b. */
     public static void paintStatic(Gfx g, Track t, Scenery sc, GroundPainter gp, float l, float top, float r,
@@ -274,81 +180,6 @@ public final class TrackTiles {
         }
     }
 
-    public void draw(Gfx g, float l, float t, float r, float b) {
-        int c0 = Math.max(0, (int) Math.floor((l - ox) / TILE)), c1 = Math.min(cols - 1, (int) Math.floor((r - ox) / TILE));
-        int r0 = Math.max(0, (int) Math.floor((t - oy) / TILE)), r1 = Math.min(rows - 1, (int) Math.floor((b - oy) / TILE));
-        for (int rr = r0; rr <= r1; rr++) {
-            for (int cc = c0; cc <= c1; cc++) {
-                GImage img = tiles[rr * cols + cc];
-                if (img == null) continue;
-                g.image(img, PAD, PAD, px, px, ox + cc * TILE, oy + rr * TILE, TILE, TILE);
-            }
-        }
-    }
-
-    // ------------------------------------------------------------------ ground map for the shaders
-
-    /** Pixels per view unit and origin of {@link #fxMask}. */
-    public static final float MASK_Q = 0.5f, MASK_X0 = -100f, MASK_Y0 = -200f;
-    /** Where the ground is water or road (see {@link GroundPainter#fxMask}); null until built. */
-    public volatile GImage fxMask;
-
-    /** Builds {@link #fxMask}: water and road, hidden where something stands on the ground. */
-    public void buildFxMask() {
-        if (cancelled || fxMask != null) return;
-        Track t = track;
-        GroundPainter gp = new GroundPainter(t);
-        int w = Math.round((t.worldW - 2 * MASK_X0) * MASK_Q), h = Math.round((t.worldH * Proj.K - 2 * MASK_Y0) * MASK_Q);
-        int[] buf = new int[w * h];
-        for (int y = 0; y < h && !cancelled; y++) {
-            float wy = (MASK_Y0 + (y + 0.5f) / MASK_Q) / Proj.K;
-            for (int x = 0; x < w; x++) {
-                float wx = MASK_X0 + (x + 0.5f) / MASK_Q;
-                buf[y * w + x] = wx < 0 || wy < 0 || wx > t.worldW || wy > t.worldH ? 0xFF000000 : gp.fxMask(wx, wy);
-            }
-        }
-        if (cancelled) return;
-        // things standing on the ground hide it (their pixels must not ripple)
-        GImage sil = platform.createImage(w, h, false);
-        Gfx g = sil.graphics();
-        g.scale(MASK_Q, MASK_Q);
-        g.translate(-MASK_X0, -MASK_Y0);
-        synchronized (LOCK) {
-            Theme th = scenery.theme;
-            for (int i = 0; i < t.ramps.length; i++) StructurePainter.ramp(g, t.ramps[i], th.theme);
-            int[] idx = new int[Math.max(1, scenery.n)];
-            int n = scenery.query(MASK_X0, MASK_Y0, t.worldW - MASK_X0, t.worldH * Proj.K - MASK_Y0, idx);
-            sortByKey(idx, n, scenery.key);
-            for (int k = 0; k < n; k++) if (!scenery.live[idx[k]]) scenery.draw(g, idx[k], 0);
-        }
-        sil.finishDrawing();
-        int[] a = new int[w * h];
-        sil.getPixels(a, 0, 0, w, h);
-        sil.dispose();
-        for (int i = 0; i < buf.length; i++) {
-            float k = 1f - ((a[i] >>> 24) & 0xFF) / 255f;
-            if (k >= 1f) continue;
-            int c = buf[i];
-            int r = Math.round(((c >> 16) & 0xFF) * k), bl = Math.round((c & 0xFF) * k);
-            buf[i] = (c & 0xFF00FF00) | (r << 16) | bl;
-        }
-        GImage img = platform.createImage(w, h, false);
-        img.setPixels(buf, 0, 0, w, h);
-        img.finishDrawing();
-        fxMask = img;
-    }
-
-    public void dispose() {
-        if (fxMask != null) {
-            fxMask.dispose();
-            fxMask = null;
-        }
-        for (int i = 0; i < tiles.length; i++) {
-            if (tiles[i] != null) tiles[i].dispose();
-            tiles[i] = null;
-        }
-    }
-
     /** A small picture of the whole track (for the menu), widthPx pixels wide. */
     public static GImage overview(Platform p, Track t, int widthPx) {
         Scenery sc = new Scenery(t);
@@ -406,7 +237,4 @@ public final class TrackTiles {
         g.restore();
         img.finishDrawing();
     }
-
-    /** View y offset of the overview image's top edge (for placing markers on it). */
-    public static final float OVERVIEW_X0 = -30, OVERVIEW_Y0 = -150;
 }

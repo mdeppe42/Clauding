@@ -62,15 +62,14 @@ final class GarageScreen {
         float ang = t * 0.5f;
         Ui.turntable(g, ccx, carY + 34, 150, ang, t);
         int mode = locked ? Settings.MODE_CUP : Settings.MODE_RACE;
-        CarSprites sp = CarSprites.get(game.platform, cs.style, cs.length, cs.width, CarSpec.COLORS[game.raceColor(mode)],
-                locked ? game.raceDesign(mode) : game.designs[car], 0, 96, 3.2f * game.scale, 2, false, false);
         g.save();
         g.translate(ccx, carY + 28);
         g.scale(3.2f, 3.2f);
-        synchronized (TrackTiles.LOCK) {
+        synchronized (TrackArt.LOCK) {
             G3.shadowRot(g, 3, 4, ang, cs.length * 0.62f, cs.width * 0.75f, 0.42f);
         }
-        sp.drawStill(g, ang, 0.3f * M.sin(t * 1.7f), t * 6f, t, false);
+        Car3D.still(g, cs.style, cs.length, cs.width, CarSpec.COLORS[game.raceColor(mode)],
+                locked ? game.raceDesign(mode) : game.designs[car], 0, ang, 0.3f * M.sin(t * 1.7f), t * 6f, t);
         g.restore();
         if (!locked) {
             Ui.arrowButton(g, ui, CAR_PREV, l + 40, carY, 30, false);

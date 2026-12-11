@@ -278,6 +278,7 @@ public final class World3D {
         drawItems(gg, mp);
         gl.bindVertexArray(0);
         for (int i = 0; i < race.cars.length; i++) drawCar(gg, i, wet);
+        drawLapGhost(gg, wet);
         if (ghosts) {
             // see-through ghosts over everything solid
             GlProgram gp = scene.beginMeshes(gg);
@@ -572,6 +573,29 @@ public final class World3D {
                 time + c.number * 0.37f, c.speed() / 600f, ga, wet, scene);
         Car3D.dirt = 0f;
         if (ga < 1f) gl.disable(Gl.BLEND);
+    }
+
+    private final float[] ghostModel = new float[16];
+
+    /** Time trial: the best lap as a pale see-through car that fades when the player is right on it. */
+    private void drawLapGhost(GlGfx gg, float wet) {
+        if (!race.ghostVisible || race.player == null) return;
+        Ghost.Sample s = race.ghostNow;
+        Car p = race.player;
+        if (!near(s.x, s.y, 200)) return;
+        float d = M.len(s.x - p.x, s.y - p.y);
+        float a = 0.42f * M.clamp((d - 20f) / 60f, 0.25f, 1f);
+        Mat4.identity(ghostModel);
+        Mat4.translate(ghostModel, s.x, s.y, s.z);
+        Mat4.rotate(ghostModel, s.a, 0, 0, 1);
+        Gl gl = gg.gl;
+        gl.enable(Gl.BLEND);
+        gl.blendFunc(Gl.ONE, Gl.ONE_MINUS_SRC_ALPHA);
+        gl.depthMask(false);
+        CarModel m = CarModel.get(p.spec.style, p.spec.length, p.spec.width, 0xFFB3E5FC, null, 0);
+        Car3D.draw(gg, m, ghostModel, scene.vp, scene.eyeX, scene.eyeY, scene.eyeZ, 0, 0, 1f, 0f, time * 20f, time, 0f, a, wet, scene);
+        gl.depthMask(true);
+        gl.disable(Gl.BLEND);
     }
 
     // ------------------------------------------------------------------ the old painters

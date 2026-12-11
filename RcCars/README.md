@@ -41,18 +41,17 @@ dem Pinsel auf ein Raster, das um das ganze Auto läuft. Dazu Reifen (Standard, 
 Felgen, Spoiler, Antenne (mit Fähnchen, mit Zielflagge oder ganz normal), Helm für den Buggy-Fahrer, Unterbodenlicht, Turboflamme und
 Scheinwerferfarbe.
 
-Alles (Grafik, Musik, Sound, Strecken) wird im Code erzeugt: Boden, Wasser, Schatten, 3D-Autos und
-Requisiten werden beim Laden einer Strecke berechnet und als Bildkacheln vorbereitet. Die Autos werden
-mit einem kleinen Software-Renderer (Z-Puffer, weiche Normalen, Glanzlicht, Umgebungsspiegelung) aus
-48 Blickwinkeln vorgerendert (Drehteller im Menü: 96), Räder inklusive. Es gibt keine Bilddateien
-außer dem App-Icon und keine Bibliotheken.
+Alles (Grafik, Musik, Sound, Strecken) wird im Code erzeugt: Die Rennwelt ist eine echte 3D-Szene auf
+dem Grafikchip (OpenGL ES 3.0) – Boden, Wasser, Bauten, Requisiten, Tiere und Autos sind Modelle, die beim
+Laden einer Strecke aus dem Code gebaut werden, mit Sonnenschatten, Lichtern und Nachbearbeitung. Es gibt
+keine Bilddateien außer dem App-Icon und keine Bibliotheken.
 Alle Strecken, Autos und Grafiken sind eigene Entwürfe.
 
 ![Rennen](docs/race.jpg)
 
 ![Extras als Symbole auf der Strecke, Extra-Knopf mit Stapelzähler und Turbo-Knopf mit Ladering](docs/items.jpg)
 
-![Rakete: Zielmarke vor dem Abschuss, rotes Fadenkreuz auf dem verfolgten Auto](docs/missile.jpg)
+![Rakete mit Fadenkreuz auf dem verfolgten Auto; Explosion](docs/missile.jpg)
 
 ![Menü in Schritten: Modus, Auto, Strecke mit fahrendem Auto, Meisterschaft mit Tabelle](docs/menu.jpg)
 
@@ -62,15 +61,15 @@ Alle Strecken, Autos und Grafiken sind eigene Entwürfe.
 
 ![Regen und Abend](docs/weather.jpg)
 
-![Werkstatt, Editor, Zeitfahren mit Geist, Meisterschaft mit Preisgeld](docs/modes.jpg)
+![Werkstatt, Editor, Zeitfahren mit Geist (blasses Auto), Meisterschaft mit Preisgeld](docs/modes.jpg)
 
 ![Lackiererei: Lackierung, selbst malen, Teile, Sonderdesigns aus Erfolgen](docs/design.jpg)
 
-![Autos von oben nach unten: Monstertruck, Stadium Truck, Baja Bug, Buggy mit Lackierungen und Teilen; unten verschiedene Gegner](docs/cars.jpg)
+![Die vier Autos als 3D-Modelle (Monstertruck, Stadium Truck, Baja Bug, Buggy), von oben nach unten sauber, schlammig, nass](docs/cars.jpg)
 
-![Licht: Abend mit Scheinwerfern, Nacht mit Miniatur-Look, Siegerehrung](docs/light.jpg)
+![Licht: Abend mit Scheinwerfern, Nacht mit Miniatur-Look, Podest nach dem Rennen](docs/light.jpg)
 
-![Shader-Effekte: Wasser, Regen, Abend, Nacht – links ohne, rechts mit](docs/shaders.jpg)
+![Shader-Effekte: Regen, Abend, Nacht, Explosion – links ohne, rechts mit](docs/shaders.jpg)
 
 ![Die acht Strecken: Seerosenteich, Baustelle, Bauernhof, Garten (mit Katze), Kurvenring, Minigolf, Geisterfriedhof, Sprung-Arena](docs/tracks.jpg)
 
@@ -162,15 +161,15 @@ Alle Strecken, Autos und Grafiken sind eigene Entwürfe.
   Bodenwelle automatisch an. Drei Speicherplätze; gespeicherte Strecken stehen im Menü hinter den acht
   festen und lassen sich in allen Modi fahren.
 * **Optionen:** Ton, Musik, Lenkung (Tasten / Joystick / Neigen), Lenkhilfe, Grafikqualität
-  (Niedrig / Mittel / Hoch), **Shader-Effekte** (nur bei Grafik „Hoch“ und ab Android 13),
-  **Miniatur-Look** (Tilt-Shift-Unschärfe oben und unten, nur bei Grafik „Hoch“ und ab Android 12)
-  und Akkusparmodus (30 Bilder pro Sekunde, weniger Effekte); dazu der **Leistungstest** (2D und 3D im
-  Vergleich, siehe unten)
+  (Niedrig / Mittel / Hoch), **Shader-Effekte** (nur bei Grafik „Hoch“),
+  **Miniatur-Look** (Tilt-Shift-Unschärfe oben und unten, nur bei Grafik „Hoch“)
+  und Akkusparmodus (30 Bilder pro Sekunde, weniger Effekte); dazu der **Leistungstest** (Bildrate,
+  CPU- und GPU-Last, siehe unten)
 * **Lackiererei** (Autoauswahl → Gestalten): Lackierung, Akzentfarbe, Startnummer, Zufallsdesign; selbst
   malen mit Pinsel, Radierer und Füllen; Reifen, Felgen, Spoiler, Antenne, Helm, Unterbodenlicht,
   Turboflamme, Scheinwerfer; freigeschaltete Sonderdesigns. Gespeichert pro Auto, die Gegner fahren eigene Lackierungen mit Aufklebern.
 * **Grafik:**
-  * vorgerenderte Autos mit weichem Licht und Glanz, wackelnder Antenne mit Fähnchen, Startnummern,
+  * 3D-Autos mit lenkenden, federnden Rädern, Glanz, wackelnder Antenne mit Fähnchen, Startnummern,
     Fahrer mit Helm; Schlamm bleibt am Auto kleben und wird im Wasser wieder abgewaschen, im Regen
     perlen Tropfen auf dem Lack
   * Sonnenstand je nach Tageszeit (Mittag, Regen ohne harte Schatten, tiefe Abendsonne, Mondlicht),
@@ -198,7 +197,7 @@ Alle Strecken, Autos und Grafiken sind eigene Entwürfe.
   * Autos auf Rampen werden nicht mehr kurz von der Rampe verdeckt
   * Rotes **Fadenkreuz** auf dem Auto, das eine Rakete verfolgt (enger, sobald sie es erfasst hat);
     mit einer Rakete im Gepäck zeigt eine helle Zielmarke, wen sie treffen würde
-  * **Shader-Effekte** (GPU-Programme in AGSL, ab Android 13, Grafik „Hoch“):
+  * **Shader-Effekte** (OpenGL-Shader, Grafik „Hoch“):
     * bewegte Wellen auf dem Wasser, die den Grund brechen, den Himmel spiegeln und in der Sonne
       glitzern
     * im Regen Tropfenringe auf der nassen Fahrbahn und Regentropfen auf der „Kameralinse“
@@ -266,17 +265,22 @@ Der Schlüssel (Passwort `android`) ist nur zum Ausprobieren gedacht, nicht für
 ## Testen ohne Handy
 
 Der Spielkern (`app/src/main/java/de/rccars/flitzer/core`) ist reines Java ohne Android-Abhängigkeiten
-und zeichnet über eine kleine `Gfx`-Schnittstelle. Unter `desktop/` gibt es dafür eine Java2D-Umsetzung:
+und zeichnet über eine kleine `Gfx`-Schnittstelle, die Welt über die GL-Schnittstelle `core/gl/Gl`. Unter
+`desktop/` läuft derselbe Kern mit OpenGL über LWJGL (die Jars lädt `build.sh` beim ersten Aufruf nach
+`build/lwjgl`; ohne Bildschirm über `xvfb-run`):
 
 ```sh
-./build.sh play    # Spiel im Desktop-Fenster (Pfeiltasten, Enter, Esc; Maus = Finger)
+./build.sh play [einstellungen.txt]
+                   # Spiel im Desktop-Fenster (Pfeiltasten, Enter, Esc/Rücktaste; Maus = Finger);
+                   # mit eigener Einstellungsdatei laufen zwei Fenster als zwei Spieler
 ./build.sh test    # prüft alle Strecken in allen vier Varianten und die Startstrecke des Editors
                    # (Kurvenradien, Abstände, Hindernisse) und lässt 4 KI-Autos auf allen Strecken
                    # und Schwierigkeiten komplette Rennen fahren
-./build.sh shots   # Screenshots nach build/shots (Standard 2400x1080): Menü, Rennen, alle Extras,
+./build.sh shots   # Screenshots nach build/shots (1600x720): Menü, Rennen, alle Extras,
                    # Siegerehrung, Wiederholung, Optionen, Garage, Lackiererei, Erfolge, Editor, Regen,
-                   # Abend, Nacht mit Miniatur-Look, Geist, Meisterschaft, alle Strecken; mit
-                   # Shader-Effekten (auf der CPU nachgerechnet), dazu *_plain.png ohne
+                   # Abend, Nacht mit Miniatur-Look, Geist, Meisterschaft; mit Shader-Effekten,
+                   # dazu *_plain.png ohne
+./build.sh bench   # Leistungstest ohne Fenster, Ergebnis nach build/bench
 ./build.sh icons   # App-Icons neu erzeugen
 ```
 
@@ -284,15 +288,14 @@ und zeichnet über eine kleine `Gfx`-Schnittstelle. Unter `desktop/` gibt es daf
 
 ```
 app/src/main/java/de/rccars/flitzer/
-  MainActivity, GameView, AndroidGfx, AndroidImage, AndroidAudio   Android-Anbindung
+  MainActivity, AndroidGfx, AndroidImage, AndroidAudio             Android-Anbindung
   core/Game, MenuScreen, RaceScreen, Ui                            Bildschirme (Menü in Schritten), Preisgeld, Laden
   core/OptionsScreen, GarageScreen, ChallengesScreen               Optionen, Tuning, Erfolge
   core/Bench, Perf; GpuStats, GlTimer                              Leistungstest (Ablauf, Ergebnisseite; Messwerte auf Android)
   core/Backdrop, BackdropArt, ScenePainter, RoomArt, StadiumArt    Menü-Hintergründe in Ebenen (Strecke, Werkstatt, Lackierhalle, Ruhmeshalle, Stadion)
   core/CeremonyScreen                                              Siegerehrung nach der Meisterschaft
   core/Design, DesignScreen, SpecialDesigns                        Lackierungen, Malraster, Teile, Lackiererei, Sonderdesigns
-  core/CarBaker, CarSprites                                        Software-Renderer für die Autos, Sprite-Sätze
-  core/Shaders, Fx                                                 GPU-Programme (AGSL) und ihre Einstellungen je Bild
+  core/CarBaker, Fx                                                Lackierung der Autos (Atlas), Effekt-Einstellungen je Bild
   core/Editor, EditorScreen                                        Streckeneditor (Modell, Prüfung, Bildschirm)
   core/Settings, Challenges, Ghost, Replay, Variants               Speicherstand, Erfolge, Geist, Wiederholung, Varianten
   core/Race, Car, CarSpec, AiDriver, Critter                       Rennen, Fahrphysik (120 Hz), Sprünge, KI, Tiere
@@ -301,16 +304,16 @@ app/src/main/java/de/rccars/flitzer/
   core/GroundPainter                                               Boden pro Pixel (Gras, Erde, Wasser, Schlamm …)
   core/PropPainter, CarRenderer, CritterPainter, StructurePainter  Requisiten, 3D-Autos, Tiere, Brücken/Tunnel
   core/WallPainter, Ambient                                        Streckenbegrenzungen, Animationen (Wasser, Lampen, Wolken, Nebel)
-  core/Scenery, TrackTiles, WorldRenderer                          Tiefensortierung, Bildkacheln, Bildaufbau
+  core/Scenery, TrackArt, WorldRenderer                            Tiefensortierung, Streckenübersicht, Bildaufbau
   core/Items, ItemPainter                                          Extras als Symbole (Turbo, Rakete, Bombe, Blitz, Ölfleck, Schild, Magnet, Feder, Störsender, Geist)
   core/Particles, SkidMarks, Wakes, Synth, Sfx, Music              Effekte, Spuren, Bugwellen, Sound-Synthese, Musik
-  AndroidGl, GlGameView                                            OpenGL-ES-3-Anbindung und GL-Ansicht (3D-Grafik)
+  AndroidGl, GlGameView                                            OpenGL-ES-3-Anbindung und GL-Ansicht
   core/gl/Gl, GlGfx, GlPost, GlProgram, GlMesh, Mat4               GL-Schnittstelle, 2D-Zeichnen auf der GPU, Nachbearbeitung
   core/World3D, Scene3, Ground3, Struct3, Obj3, Mesh3              3D-Welt: Kamera, Licht, Schatten, Boden, Bauten, Hindernisse
   core/Car3D, CarModel, Crit3                                      3D-Autos (Lackatlas, Schlamm, Nässe, Reifenprofil), Tiere
-desktop/src/de/rccars/flitzer/desktop/                             Desktop-Fenster, Tests, Screenshots, Icons,
-                                                                   SoftShaders (Shader auf der CPU für Screenshots)
-desktop/gl/                                                        GL-Anbindung über LWJGL, Testbögen (Autos, Tiere, Requisiten)
+desktop/src/de/rccars/flitzer/desktop/                             Tests, Screenshots, Leistungstest, Icons
+desktop/gl/                                                        GL-Anbindung über LWJGL, Desktop-Fenster (GlWindow),
+                                                                   Testbögen (Autos, Tiere, Requisiten)
 ```
 
 Eine neue Strecke wird in `TrackDefs` wie ein Band um eine Kette frei platzierter Kreise gelegt (`belt(...)`:
@@ -350,11 +353,12 @@ ein paar Einschränkungen. Noch nicht eingebaut.**
   Regel „keine Dateien“ und vergrößern die App; Sprachsynthese im eigenen Code (wie bei der Musik)
   wäre kaum verständlich. Darum: Geräte-Sprachausgabe.
 
-## 3D-Grafik (OpenGL ES 3, Zweig `3d`)
+## 3D-Grafik (OpenGL ES 3)
 
-Auf diesem Zweig wird das Rennen nicht mehr aus vorberechneten Bildern zusammengesetzt, sondern als
-echte 3D-Welt auf dem Grafikchip gezeichnet (OpenGL ES 3.0, ab Android 5 mit passendem Gerät).
-Die Spielmechanik, die Strecken und die feste Schrägansicht bleiben gleich.
+Seit Version 5.0 wird das Rennen nur noch als echte 3D-Welt auf dem Grafikchip gezeichnet (OpenGL ES 3.0,
+ab Android 5 mit passendem Gerät). Die frühere 2D-Grafik aus vorberechneten Bildern ist entfernt; der
+Leistungstest hatte gezeigt, dass die 3D-Grafik flüssiger läuft. Die Spielmechanik, die Strecken und die
+feste Schrägansicht sind gleich geblieben.
 
 * **Welt:** perspektivische Kamera mit flachem Blickwinkel, Boden als Kacheln mit Detailtextur und
   Licht pro Pixel, Sonnenschatten aus einer Schattenkarte (bei „Hoch“ 2048², weich gefiltert),
@@ -374,16 +378,13 @@ Die Spielmechanik, die Strecken und die feste Schrägansicht bleiben gleich.
 * **Qualitätsstufen:** „Niedrig“ ohne Dunst, „Niedrig“ und „Mittel“ mit kleinerer, einfacher
   gefilterter Schattenkarte und gröberen Bodenkacheln, „Hoch“ mit allem. Streckenteile außerhalb
   des Bildes werden nicht gezeichnet.
-* **Optionen → 3D-Grafik An/Aus** schaltet zwischen 3D und den vorberechneten Bildern um. Scheitert
-  OpenGL auf einem Gerät, schaltet sich die 3D-Grafik selbst ab (mit Hinweis), ein laufendes Rennen
-  beginnt dann im Menü neu; über die Option lässt sie sich später wieder einschalten.
+* **Ohne OpenGL ES 3.0** zeigt die App beim Start einen Hinweis, dass das Gerät nicht reicht. Fällt
+  OpenGL im Betrieb aus (Treiberfehler), erscheint ein Hinweis mit der Fehlermeldung und der Bitte,
+  die App neu zu starten.
 
-Getestet ist die 3D-Grafik bisher nur auf dem Desktop (Mesa llvmpipe, OpenGL ES 3.2 über LWJGL),
-**noch nicht auf einem echten Handy** – Bildrate, Wärme und Treiberfehler müssen dort noch geprüft
-werden. Desktop-Test (LWJGL-Jars im Klassenpfad):
+Weitere Testbögen auf dem Desktop (LWJGL-Jars im Klassenpfad):
 
 ```sh
-java -Dgl=1 -cp build/deskgl:<lwjgl-jars> de.rccars.flitzer.desktop.Screens build/gl 1600 720 [tracks]
 java -cp build/deskgl:<lwjgl-jars> de.rccars.flitzer.core.CarGallery build/cars    # Autos sauber, schlammig, nass
 java -cp build/deskgl:<lwjgl-jars> de.rccars.flitzer.core.CritGallery build/crits  # Tiere
 java -cp build/deskgl:<lwjgl-jars> de.rccars.flitzer.core.PropGallery build/props  # Hindernisse und Deko
@@ -391,8 +392,7 @@ java -cp build/deskgl:<lwjgl-jars> de.rccars.flitzer.core.PropGallery build/prop
 
 ## Leistungstest (Optionen → Leistungstest)
 
-Der Test lässt das Spiel ohne Eingriff zweimal laufen, zuerst mit der 2D-Grafik (vorberechnete
-Bilder), dann mit der 3D-Grafik, jeweils in zwei Abschnitten:
+Der Test lässt das Spiel etwa eine Minute ohne Eingriff laufen, in zwei Abschnitten:
 
 1. **Ruhig, 15 s:** Seerosenteich bei Sonne, nur das eigene Auto, keine Extras.
 2. **Aufwändig, 25 s:** Geisterfriedhof bei Nacht und Regen, vier Autos mit Waffen, dazu alle 0,9 s
@@ -400,7 +400,7 @@ Bilder), dann mit der 3D-Grafik, jeweils in zwei Abschnitten:
 
 Das Auto fährt per Autopilot, Startampel und Ladezeit zählen nicht mit (die Ladezeit steht extra in der
 Tabelle). Gemessen wird mit der Grafikstufe aus den Optionen; der Akkusparmodus ist während des Tests aus
-und wird danach wiederhergestellt, ebenso die gewählte Grafik (2D oder 3D). Abbrechen über „Abbrechen“,
+und wird danach wiederhergestellt. Abbrechen über „Abbrechen“,
 die Zurück-Taste oder durch Verlassen der App.
 
 | Wert | Woher |
@@ -409,100 +409,19 @@ die Zurück-Taste oder durch Verlassen der App.
 | Rechenzeit je Bild | Zeit für Spiellogik und Zeichenbefehle eines Bildes |
 | CPU-Last, Kerne belegt | Rechenzeit des ganzen App-Prozesses (alle Threads) je Sekunde, geteilt durch die Kernzahl |
 | Spiel-Thread ausgelastet | Rechenzeit des Threads, der Spiel und Zeichnen ausführt |
-| GPU-Zeit je Bild | 3D: Zeitmessung auf dem Grafikchip (`GL_EXT_disjoint_timer_query`); 2D: Android-Bildstatistik (ab Android 12) |
+| GPU-Zeit je Bild | Zeitmessung auf dem Grafikchip (`GL_EXT_disjoint_timer_query`) |
 | GPU-Last | Auslastungswert des Grafiktreibers, wenn lesbar (Adreno/Qualcomm, viele Mali- und MediaTek-Geräte); sonst geschätzt als GPU-Zeit × Bilder/s (mit „≈“ markiert) |
 
 Die Ergebnisseite zeigt die Tabelle und den Verlauf je halbe Sekunde (Bilder/s, CPU-Last, GPU-Last);
 „Teilen“ schickt die Zusammenfassung mit allen Messpunkten als Text (CSV mit `;`). Nicht jedes Handy
 gibt alle Werte heraus, fehlende Werte stehen als „–“ da. Auf dem Desktop läuft der Test mit
+`./build.sh bench`.
 
-```sh
-java [-Dgl=1] -cp build/deskgl:<lwjgl-jars> de.rccars.flitzer.desktop.BenchRun build/bench 1280 576
-```
+## Frühere 2D-Grafik
 
-## Grafikbeschleunigung (3D): Bewertung
-
-*(Frühere Einschätzung für die Bilder-Grafik; auf diesem Zweig ist der Umbau auf OpenGL umgesetzt, siehe oben.)*
-
-**Kurz: Die Grafikkarte wird bereits genutzt; ein Umbau auf OpenGL lohnt sich nicht. Gezielte
-GPU-Effekte schon, und die sind eingebaut.**
-
-* **Was schon auf der GPU läuft:** Das Spiel zeichnet in eine `View` mit Hardware-Beschleunigung.
-  Android setzt jeden Canvas-Befehl (Bildkacheln, Sprites, Verläufe, Pfade, Ebenen, Blend-Modi) intern
-  in OpenGL ES/Vulkan um. Die teuren Teile – Boden pro Pixel, Requisiten, 3D-Autos – werden einmal beim
-  Laden auf der CPU berechnet und dann nur noch als Bilder gezeichnet. Pro Bild bleiben ein paar Dutzend
-  Kacheln, die Sprites und einige hundert einfache Formen; das schafft die GPU auch auf günstigen
-  Handys mit 60 Bildern pro Sekunde.
-* **Kompletter Umbau auf OpenGL ES / Vulkan (echtes 3D):** würde Kamerafahrten aus beliebigen
-  Winkeln, echte Echtzeit-Schatten und Reflexionen erlauben, hieße aber: Renderer, alle Modelle,
-  Boden, Wasser, Requisiten und Effekte neu schreiben, Shader für alle Materialien, ein eigenes
-  Desktop-Testsystem und deutlich mehr Akku- und Wärmelast. Für die feste Schrägansicht eines
-  RC-Rennspiels gewinnt man wenig, was die vorberechneten Bilder nicht schon zeigen. **Nicht empfohlen.**
-* **Empfohlener Mittelweg (umgesetzt):**
-  * Autos werden mit eigenem Z-Puffer-Renderer aus 48 Winkeln **vorgerendert** (weiches Licht, Glanz,
-    Umgebungsspiegelung) und als Bild gezeichnet – sieht aus wie 3D, kostet wie 2D.
-  * **Ebenen und Blend-Modi** (Canvas `saveLayer`, `PorterDuff` SCREEN / DST_OUT) für die Lichtkarte
-    am Abend und in der Nacht: läuft komplett auf der GPU.
-  * **Miniatur-Look** mit echter GPU-Unschärfe über `RenderNode` + `RenderEffect` (ab Android 12,
-    per Reflection angesprochen, damit die App weiter ab Android 5 läuft). Ältere Geräte zeigen das
-    Bild einfach scharf.
-  * **Shader** (`RuntimeShader`, AGSL, ab Android 13; Quelltext in `core/Shaders`):
-    * Ablauf: Der Boden wird in einen `RenderNode` gezeichnet und durch das Programm GROUND
-      gezeichnet. Dafür gibt es eine beim Laden berechnete Karte (Wasser, Tiefe, Fahrbahn).
-    * Die ganze Szene wird ebenso aufgenommen. BRIGHT, Unschärfe und SCREEN-Blending ergeben das
-      Glühen, GRADE danach Farbstimmung, Druckwellen, Linsentropfen und Vignette.
-    * Alles ist eine `RenderEffect`-Kette auf der GPU. Die Anzeige (HUD) bleibt unberührt.
-    * Kompiliert ein Programm auf einem Gerät nicht, schaltet das Spiel die Shader still ab und
-      zeigt das bisherige Bild.
-    * Auf älteren Android-Versionen gibt es die Effekte nicht; die Option zeigt das an.
-    * Das Desktop-Testsystem rechnet dieselbe Mathematik auf der CPU nach
-      (`desktop/SoftShaders`), damit die Screenshots zeigen, was das Handy zeigt.
-* **Vorgerendert oder live? (Messung, Version 4.0.1)** Gemessen mit dem Desktop-Testsystem, Rennen
-  mit vier Autos:
-
-  | | Live als Vektorgrafik | Vorgerendert |
-  |---|---|---|
-  | Zeichenbefehle pro Auto | ca. 107 Flächen | 1–2 Bilder + Antenne (ca. 9) |
-  | Anteil der Autos an allen Befehlen eines Rennbilds | ca. 15 % | ca. 2 % |
-  | Rechenzeit pro Auto und Bild (Java, PC) | 22 µs | 2 µs |
-  | Speicher | – | ca. 3–4 MB pro Auto im Rennen, ca. 15 MB fürs Drehteller-Auto |
-  | Ladezeit | – | ca. 0,25 s pro Auto am PC (Handy: einige Sekunden, im Hintergrund) |
-  | Lackierung (Muster, Malerei, Nummern) | nur eine Farbe pro Fläche | pixelgenau |
-  | Licht | flach pro Fläche, frei änderbar | weich, Glanz, Spiegelung; Sonnenrichtung eingebacken |
-
-  Ergebnis: Der Geschwindigkeitsgewinn ist spürbar, aber nicht riesig, weil der Rest des Bildes
-  (Requisiten, Effekte) ohnehin die meisten Befehle braucht. Entscheidend ist die Optik: Ohne
-  Vorrendern wären Muster, Malerei und Startnummern aus der Lackiererei kaum zu sehen. Darum bleibt es
-  dabei. Die Fehler aus 4.0 sind behoben:
-  * Die Räder sind jetzt Teil des Bildes, sodass die Karosserie sie richtig verdeckt.
-  * Zwischen zwei Blickwinkeln wird überblendet.
-  * Die Winkelkorrektur sitzt auf halber Höhe; der Rest-Versatz liegt im Menü unter 1 Pixel statt
-    bei ±2,6 Pixeln.
-  * Jedes Bild ist auf seinen Inhalt zugeschnitten, das spart etwa 60 % Speicher.
-  * Seit 4.5.1 zappelt das Auto auf dem Drehteller auch dann nicht mehr, wenn seine Bilder noch im
-    Hintergrund gerechnet werden (nach einem Autowechsel oder einem Rennen): Es wird zwischen den
-    nächsten fertigen Bildern überblendet, neue Bilder werden weich eingeblendet, und gerechnet wird
-    zuerst eine grobe Runde ab dem sichtbaren Winkel, dann die Winkel, zu denen sich das Auto als Nächstes
-    dreht. Gemessen (am PC nachgestellt, ein Bild pro 0,1–0,25 s): Die Räder springen von Bild zu Bild
-    nur noch halb so weit, im Mittel ist die Bewegung etwa doppelt so ruhig.
-
-  Was vorgerenderte Autos nicht von selbst können, ist Licht aus wechselnder Richtung (z. B. eine
-  Explosion, die nur eine Seite anstrahlt). Das löst seit 4.2 die Normalen-Karte (nächster Punkt).
-* **Live-Licht auf den vorgerenderten Autos (Version 4.2, nur Qualität „Hoch“ mit Shadern):**
-  * Beim Vorrendern entsteht pro Winkel zusätzlich eine **Normalen-Karte** in halber Auflösung.
-    Sie speichert, in welche Richtung jeder Pixel zeigt (im Blickrahmen der Kamera) und aus welchem
-    Material er ist: matt, Lack, Glas oder Lampe. Das kostet etwa 20 % mehr Speicher pro Auto,
-    nicht das Doppelte.
-  * Das AGSL-Programm CAR_LIGHT setzt jeden Pixel auf halber Autohöhe in 3D zurück und beleuchtet ihn
-    mit bis zu **vier Lichtern** in der Nähe: weiches Streulicht plus Glanzpunkte je nach Material.
-    Lampen leuchten selbst und bleiben unverändert.
-  * Lichtquellen: Explosionen (orange), Blitze (blauweiß, flackernd), Raketenflammen, Turboflammen;
-    am Abend und in der Nacht auch Scheinwerfer und Rück- bzw. Bremslichter der anderen Autos (nur in
-    ihre Richtung), Laternen und Kürbisse. Pro Auto zählen die vier stärksten.
-  * Die Lichter werden in den Winkel des jeweiligen Bildes gedreht. Darum passt die Beleuchtung auch
-    beim Überblenden zwischen zwei Winkeln.
-  * Ohne Shader-Unterstützung werden keine Normalen-Karten gebacken; die Autos sehen aus wie bisher.
-  * Das Desktop-Testsystem rechnet das Licht auf der CPU nach (`SoftShaders.carLight`). Die Screens
-    erzeugen dafür zusätzlich `*_unlit.png` zum Vergleich.
-
-  ![Live-Licht: oben links ohne, rechts mit (Scheinwerfer am Abend); darunter ohne Licht, dann Licht von links, rechts, vorne und hinten (orange Explosion, blauer Blitz)](docs/carlight.jpg)
+Bis Version 4.5 setzte das Spiel jedes Bild aus vorberechneten Bildern zusammen: Bodenkacheln, auf der
+CPU vorgerenderte Autos aus 48 Blickwinkeln (mit Normalen-Karten für Live-Licht) und AGSL-Shader ab
+Android 13. Version 5.0 hat diesen Weg entfernt. Geblieben sind die Maler für Boden, Requisiten, Bauten,
+Tiere und Lackierung (`GroundPainter`, `PropPainter`, `StructurePainter`, `CritterPainter`, `CarBaker`):
+Sie liefern heute Texturen, Formen und Farben für die 3D-Modelle, die Streckenübersicht und die
+Bodenschicht der 3D-Welt.

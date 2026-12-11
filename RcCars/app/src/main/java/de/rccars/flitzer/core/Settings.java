@@ -35,7 +35,7 @@ public final class Settings {
     public boolean battery;
     /** Miniature look: the top and bottom of the picture are blurred (quality "Hoch" only). */
     public boolean tiltShift;
-    /** Screen shaders (water, glow, color mood; Android 13 and newer, graphics "high"). */
+    /** Screen effects of the 3D world (glow, color mood, shock waves, lens drops; graphics "high"). */
     public boolean shaders = true;
     public int mode;
     public int variant;
