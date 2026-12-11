@@ -137,8 +137,8 @@ Alle Strecken, Autos und Grafiken sind eigene Entwürfe.
     Die Kamera fährt auf die Bühne zu, der Dritte, der Zweite und zuletzt der Sieger landen auf dem
     Podest, dann Konfetti, Feuerwerk und Pokal und zum Schluss Endstand und Preisgeld (Tippen
     überspringt). Der Stand wird gespeichert.
-  * **Mehrspieler** – bis zu vier Handys fahren gegeneinander, dazu wählbar 0–4 Computer-Autos,
-    also bis zu acht Autos am Start (siehe unten)
+  * **Mehrspieler** – bis zu vier Handys fahren gegeneinander, freie Plätze füllen auf Wunsch
+    Computer-Autos (siehe unten)
 * **Streckenvarianten:** normal, rückwärts, gespiegelt oder beides – mit eigenen Rekorden und Geistern
 * **Wetter und Tageszeit:** Sonne; Regen mit Regenschleiern, Pfützen (spritzen und bremsen) und
   weniger Grip; Abendrennen in der Dämmerung mit Scheinwerfern und Rücklichtern
@@ -265,9 +265,9 @@ aussuchen (es fährt ohne Tuning, aber mit der eigenen Gestaltung) und dann eine
   den **Code aus vier Buchstaben**; die anderen tippen auf den Raum in der Liste oder auf **Code eingeben**.
 
 In der **Lobby** sieht man alle Spieler mit Auto und Status (in der Lobby, lädt, bereit, fährt, im Ziel).
-Der Gastgeber wählt Strecke, Variante, Wetter, Runden, Extras an/aus, wie viele **Computer-Autos**
-mitfahren (0–4, zusätzlich zu den Spielern, also bis zu acht Autos am Start) und wie stark sie sind,
-und startet das Rennen. Alle laden die Strecke, und die Ampel springt bei allen im selben Moment an. Über den anderen Autos steht der **Name** des Spielers.
+Der Gastgeber wählt Strecke, Variante, Wetter, Runden, Extras an/aus, wie viele **Computer-Autos** die
+freien Plätze auffüllen und wie stark sie sind, und startet das Rennen. Alle laden die Strecke, und die
+Ampel springt bei allen im selben Moment an. Über den anderen Autos steht der **Name** des Spielers.
 **Pause** hält das Rennen nicht an: Die anderen fahren weiter, das eigene Auto rollt aus. **Aufgeben**
 führt zurück in die Lobby, **Spiel verlassen** ins Hauptmenü. Wer das Spiel verlässt oder die Verbindung
 verliert, scheidet aus: Sein Auto wird durchsichtig und rutscht ans Ende. Kommt eine App nach kurzer Zeit

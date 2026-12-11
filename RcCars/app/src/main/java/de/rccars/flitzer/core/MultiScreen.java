@@ -333,13 +333,14 @@ final class MultiScreen {
             Ui.plainText(g, statusText(p.status), r - 99, y + 35, 16, Gfx.ALIGN_CENTER, 0xFFFFFFFF, true);
             y += 64;
         }
-        int free = Proto.MAX_PLAYERS - humans;
-        g.setColor(0x0A000000);
-        g.fillRoundRect(l + 18, y, r - 18, y + 46, 16);
-        String line = (free > 0 ? free + (free == 1 ? " Platz frei" : " Plätze frei") + "  ·  " : "")
-                + (s.ai == 0 ? "ohne Computer-Autos" : s.ai + (s.ai == 1 ? " Computer-Auto" : " Computer-Autos"))
-                + "  ·  " + (humans + s.ai) + " Autos am Start";
-        Ui.plainText(g, line, l + 36, y + 29, 16, Gfx.ALIGN_LEFT, 0xFF78909C, false);
+        int ais = Math.max(0, Math.min(s.ai, Proto.MAX_PLAYERS - humans));
+        if (humans < Proto.MAX_PLAYERS) {
+            g.setColor(0x0A000000);
+            g.fillRoundRect(l + 18, y, r - 18, y + 46, 16);
+            String free = (Proto.MAX_PLAYERS - humans) + " Plätze frei"
+                    + (ais > 0 ? " – " + ais + (ais == 1 ? " Computer-Auto fährt mit" : " Computer-Autos fahren mit") : "");
+            Ui.plainText(g, free, l + 36, y + 29, 16, Gfx.ALIGN_LEFT, 0xFF78909C, false);
+        }
         joinInfo(g, n, l, r, bottom);
 
         // the race
@@ -386,7 +387,7 @@ final class MultiScreen {
                 s.weather == Settings.RAIN ? 0xFF1E88E5 : (s.weather == Settings.EVENING ? 0xFFEF6C00 : 0xFFF9A825));
         row(g, host, LAPS, c1, ry + rs, cwid, rh, "Runden", String.valueOf(s.laps), 0xFF00897B);
         row(g, host, ITEMS, c2, ry + rs, cwid, rh, "Extras", s.items ? "An" : "Aus", s.items ? 0xFF8E24AA : 0xFF90A4AE);
-        row(g, host, AI, c1, ry + rs * 2, cwid, rh, "Computer", String.valueOf(s.ai),
+        row(g, host, AI, c1, ry + rs * 2, cwid, rh, "Computer", ais == s.ai ? String.valueOf(s.ai) : ais + " (" + s.ai + ")",
                 0xFF5D4037);
         row(g, host, DIFF, c2, ry + rs * 2, cwid, rh, "Stärke", Settings.DIFFICULTY[s.difficulty], 0xFF6A1B9A);
         Ui.plainText(g, "Alle fahren ihr Auto ohne Tuning, mit dem eigenen Design.", (rl + rr) / 2, bottom - 26, 16,
@@ -581,7 +582,7 @@ final class MultiScreen {
                     setup = true;
                     break;
                 case AI:
-                    s.ai = (s.ai + 1) % (NetPlay.MAX_AI + 1);
+                    s.ai = (s.ai + 1) % 4;
                     setup = true;
                     break;
                 case DIFF:
