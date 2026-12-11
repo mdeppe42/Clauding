@@ -105,7 +105,7 @@ public final class NetShots {
         b.net.setup.track = 3;
         b.net.setup.weather = Settings.EVENING;
         b.net.setup.laps = 2;
-        b.net.setup.ai = 1;
+        b.net.setup.ai = 3;
         b.net.setupChanged();
         run(2f, null);
         shot("22_multi_lobby_guest.png");

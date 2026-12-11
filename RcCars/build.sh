@@ -112,8 +112,8 @@ echo "SDK:       $SDK_DIR"
 echo "Tools:     $BT"
 echo "Plattform: $PLATFORM_JAR"
 
-VERSION_CODE=13
-VERSION_NAME=5.1.0
+VERSION_CODE=14
+VERSION_NAME=5.1.1
 
 rm -rf "$OUT" && mkdir -p "$OUT/classes" "$OUT/dex" apk
 

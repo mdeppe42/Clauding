@@ -64,6 +64,9 @@ final class NetPlay implements Race.Link {
         int status;
     }
 
+    /** Computer cars the host can add, on top of the players: up to eight cars in all. */
+    static final int MAX_AI = 4;
+
     /** What the host has chosen for the next race. */
     static final class Setup {
         int track, variant, weather, laps = 3, ai = 2, difficulty = 1;
@@ -81,7 +84,7 @@ final class NetPlay implements Race.Link {
                 variant = M.clamp(in.u8(), 0, 3);
                 weather = M.clamp(in.u8(), 0, 2);
                 laps = M.clamp(in.u8(), 1, 9);
-                ai = M.clamp(in.u8(), 0, 3);
+                ai = M.clamp(in.u8(), 0, MAX_AI);
                 difficulty = M.clamp(in.u8(), 0, 2);
                 items = in.bool();
             } catch (IOException ignored) {
@@ -533,13 +536,13 @@ final class NetPlay implements Race.Link {
 
     // ------------------------------------------------------------------ starting a race
 
-    /** Host: starts the race for everybody in the room (with computer cars to fill up). */
+    /** Host: starts the race for everybody in the room, with as many computer cars as chosen. */
     void hostStart() {
         if (!canStart()) return;
         Random r = new Random();
         long sd = r.nextLong();
         int humans = Math.min(peers.size(), Proto.MAX_PLAYERS);
-        int ais = Math.max(0, Math.min(setup.ai, 4 - humans));
+        int ais = M.clamp(setup.ai, 0, MAX_AI);
         int n = humans + ais;
         // computer cars at the front of the grid, the players behind them in random order
         int[] order = new int[humans];

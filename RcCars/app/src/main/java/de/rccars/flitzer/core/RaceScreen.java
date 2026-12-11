@@ -577,21 +577,24 @@ final class RaceScreen {
 
             // standings
             float sy = 128;
+            // a full multiplayer field (up to eight cars) gets narrower rows, clear of the item button
+            float rh = Math.min(27f, 176f / Math.max(1, r.cars.length));
+            float fs = rh >= 24 ? 18 : 16;
             g.setColor(0x6E000000);
-            g.fillRoundRect(14, sy, 230, sy + r.cars.length * 27 + 10, 14);
+            g.fillRoundRect(14, sy, 230, sy + r.cars.length * rh + 10, 14);
             if (rowY == null || rowY.length != r.cars.length) rowY = new float[r.cars.length];
             float k = 1f - M.exp(-9f * hudDt);
             for (int i = 0; i < r.order.length; i++) {
                 Car c = r.order[i];
                 int ci = indexInCars(r, c);
-                float target = i * 27;
+                float target = i * rh;
                 if (!rowInit) rowY[ci] = target;
                 rowY[ci] += (target - rowY[ci]) * k;
-                float y = sy + 26 + rowY[ci];
+                float y = sy + rh - 1 + rowY[ci];
                 g.setColor(c.color);
-                g.fillCircle(34, y - 6, 8);
+                g.fillCircle(34, y - 6, rh >= 24 ? 8 : 7);
                 int col = c == p ? 0xFFFFD740 : 0xFFFFFFFF;
-                Ui.plainText(g, (i + 1) + "  " + c.name, 50, y, 18, Gfx.ALIGN_LEFT, col, c == p);
+                Ui.plainText(g, (i + 1) + "  " + c.name, 50, y, fs, Gfx.ALIGN_LEFT, col, c == p);
             }
             rowInit = true;
         } else {
@@ -1171,6 +1174,11 @@ final class RaceScreen {
         }
     }
 
+    /** Row height of the results table: more than four cars (multiplayer) need closer rows, eight still fit. */
+    private static float resultRow(int cars) {
+        return cars <= 4 ? 48 : Math.max(32, 48 - (cars - 4) * 4);
+    }
+
     private void resultsOverlay(Gfx g, Race r, float vw, float cx) {
         float a = M.clamp(resultsT * 3f, 0f, 1f);
         g.setColor(M.withAlpha(0xFF000000, (int) (150 * a)));
@@ -1200,25 +1208,28 @@ final class RaceScreen {
             Ui.plainText(g, "Zeit", c3, hy, 17, Gfx.ALIGN_RIGHT, 0xFF90A4AE, true);
             Ui.plainText(g, "Beste Runde", c4, hy, 17, Gfx.ALIGN_RIGHT, 0xFF90A4AE, true);
             if (cup()) Ui.plainText(g, "Punkte", c5, hy, 17, Gfx.ALIGN_RIGHT, 0xFF90A4AE, true);
-            for (int i = 0; i < r.order.length; i++) {
+            int nr = r.order.length;
+            float rowH = resultRow(nr);
+            float fs = rowH >= 44 ? 22 : rowH >= 36 ? 20 : 19;
+            for (int i = 0; i < nr; i++) {
                 Car c = r.order[i];
-                float y = 230 + i * 48;
+                float y = 230 + i * rowH;
                 if (c == p) {
                     g.setColor(0x33FFD740);
-                    g.fillRoundRect(c1 - 16, y - 33, cx + 396, y + 13, 12);
+                    g.fillRoundRect(c1 - 16, y - rowH * 0.69f, cx + 396, y + rowH * 0.27f, 12);
                 }
                 int col = c == p ? 0xFFFFD740 : 0xFFFFFFFF;
-                Ui.plainText(g, (i + 1) + ".", c1, y, 28, Gfx.ALIGN_LEFT, col, true);
+                Ui.plainText(g, (i + 1) + ".", c1, y, fs + 6, Gfx.ALIGN_LEFT, col, true);
                 g.setColor(c.color);
-                g.fillCircle(c2 + 10, y - 9, 10);
+                g.fillCircle(c2 + 10, y - 9 * fs / 22, rowH >= 44 ? 10 : 8);
                 String who = c.name + "  (" + c.spec.name + ")";
                 // long names (driver plus car model) shrink so they stay clear of the time column
-                float ws = 22, room = c3 - 90 - (c2 + 30);
+                float ws = fs, room = c3 - 90 - (c2 + 30);
                 while (ws > 15 && g.textWidth(who, ws, c == p) > room) ws -= 1;
                 Ui.plainText(g, who, c2 + 30, y, ws, Gfx.ALIGN_LEFT, col, c == p);
                 String time = c.finished ? M.time(c.finishMs) : c.netGone ? "ausgeschieden" : "fährt noch ...";
-                Ui.plainText(g, time, c3, y, 22, Gfx.ALIGN_RIGHT, col, false);
-                Ui.plainText(g, c.bestLapMs > 0 ? M.time(c.bestLapMs) : "--", c4, y, 22, Gfx.ALIGN_RIGHT, col, false);
+                Ui.plainText(g, time, c3, y, fs, Gfx.ALIGN_RIGHT, col, false);
+                Ui.plainText(g, c.bestLapMs > 0 ? M.time(c.bestLapMs) : "--", c4, y, fs, Gfx.ALIGN_RIGHT, col, false);
                 if (cup()) {
                     int slot = indexOf(r, c);
                     int pts = slot >= 0 && slot < 4 ? game.settings.cupPoints[slot] : 0;
@@ -1239,7 +1250,7 @@ final class RaceScreen {
         }
 
         // records, coins, challenges, championship info
-        float iy = 438;
+        float iy = tt ? 438 : Math.max(438, 230 + (r.order.length - 1) * resultRow(r.order.length) + 52);
         if (recordText != null) {
             float pulse = 1f + 0.04f * M.sin(game.time * 6f);
             Ui.text(g, recordText, cx, iy, 24 * pulse, Gfx.ALIGN_CENTER, 0xFFFFD740);

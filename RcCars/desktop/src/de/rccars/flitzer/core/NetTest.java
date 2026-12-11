@@ -160,7 +160,7 @@ public final class NetTest {
         check(b.screen == Game.MULTI && !b.net.isHost() && a.net.isHost(), "Lobby: Anna ist Gastgeberin");
         a.net.setup.track = 1;
         a.net.setup.laps = 1;
-        a.net.setup.ai = 1;
+        a.net.setup.ai = NetPlay.MAX_AI; // computer cars on top of the players, not only to fill free places
         a.net.setup.weather = Settings.SUN;
         a.net.setupChanged();
         check(run(a, b, 3, () -> b.net.setup.track == 1 && b.net.setup.laps == 1, null), "Einstellungen kommen beim Gast an");
@@ -172,16 +172,21 @@ public final class NetTest {
         a.net.hostStart();
         check(run(a, b, 30, () -> a.screen == Game.RACE && b.screen == Game.RACE, null), "Beide laden die Strecke");
         Race ra = a.race, rb = b.race;
-        check(ra != null && rb != null && ra.cars.length == 3 && rb.cars.length == 3, "Drei Autos: zwei Spieler, ein Computer");
-        if (ra == null || rb == null) return;
+        int nc = 2 + NetPlay.MAX_AI;
+        check(ra != null && rb != null && ra.cars.length == nc && rb.cars.length == nc,
+                nc + " Autos: zwei Spieler, " + NetPlay.MAX_AI + " Computer");
+        if (ra == null || rb == null || ra.cars.length != nc || rb.cars.length != nc) return;
         int remA = 0, remB = 0;
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < nc; i++) {
             if (ra.cars[i].remote) remA++;
             if (rb.cars[i].remote) remB++;
             check(ra.cars[i].remote != rb.cars[i].remote, "Startplatz " + (i + 1) + ": "
                     + ra.cars[i].name + "/" + rb.cars[i].name + " fährt auf genau einem Handy");
         }
-        check(remA == 1 && remB == 2, "Anna fährt sich und den Computer, Ben nur sich");
+        check(remA == 1 && remB == nc - 1, "Anna fährt sich und die Computer, Ben nur sich");
+        boolean colors = true;
+        for (int i = 0; i < nc; i++) for (int j = i + 1; j < nc; j++) colors &= ra.cars[i].color != ra.cars[j].color;
+        check(colors, "Jedes Auto hat eine eigene Farbe");
         check(ra.player.spec == CarSpec.ALL[0] && rb.player.spec == CarSpec.ALL[3]
                 && ra.cars[rb.player.number - 1].spec == CarSpec.ALL[3], "Autos wie gewählt, auch beim anderen");
         final long[] go = new long[2];
@@ -215,12 +220,12 @@ public final class NetTest {
                 + " daneben (%d Proben)", avg, diffMax[0], diffN[0]));
         check(finished, "Alle im Ziel");
         StringBuilder oa = new StringBuilder(), ob = new StringBuilder();
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < nc; i++) {
             oa.append(ra.order[i].number).append(' ');
             ob.append(rb.order[i].number).append(' ');
         }
         check(oa.toString().equals(ob.toString()), "Gleiche Reihenfolge auf beiden Handys: " + oa + "/ " + ob);
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < nc; i++) {
             check(ra.cars[i].finishMs == rb.cars[i].finishMs, "Zielzeit " + ra.cars[i].name + ": " + M.time(ra.cars[i].finishMs)
                     + " / " + M.time(rb.cars[i].finishMs));
         }
