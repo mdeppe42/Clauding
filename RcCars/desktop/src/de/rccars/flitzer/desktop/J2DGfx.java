@@ -439,6 +439,11 @@ public final class J2DGfx implements Gfx {
     }
 
     /** Screen blending (1 - (1 - a)(1 - b)) with extra opacity, for lights and glows. */
+    @Override
+    public de.rccars.flitzer.core.gl.GlGfx gl() {
+        return null;
+    }
+
     private static final class ScreenComposite implements java.awt.Composite {
         private final float alpha;
 

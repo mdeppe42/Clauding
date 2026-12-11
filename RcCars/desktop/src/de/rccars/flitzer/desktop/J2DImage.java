@@ -10,6 +10,7 @@ import java.awt.image.BufferedImage;
 public final class J2DImage implements GImage {
     final BufferedImage image;
     private Graphics2D g2;
+    private volatile int version;
 
     public J2DImage(int w, int h, boolean opaque) {
         image = new BufferedImage(w, h, opaque ? BufferedImage.TYPE_INT_RGB : BufferedImage.TYPE_INT_ARGB);
@@ -32,6 +33,7 @@ public final class J2DImage implements GImage {
     @Override
     public Gfx graphics() {
         if (g2 != null) g2.dispose();
+        version++;
         g2 = image.createGraphics();
         return new J2DGfx(g2, image.getWidth(), image.getHeight());
     }
@@ -39,6 +41,7 @@ public final class J2DImage implements GImage {
     @Override
     public void setPixels(int[] argb, int x, int y, int w, int h) {
         image.setRGB(x, y, w, h, argb, 0, w);
+        version++;
     }
 
     @Override
@@ -52,6 +55,12 @@ public final class J2DImage implements GImage {
             g2.dispose();
             g2 = null;
         }
+        version++;
+    }
+
+    @Override
+    public int version() {
+        return version;
     }
 
     @Override

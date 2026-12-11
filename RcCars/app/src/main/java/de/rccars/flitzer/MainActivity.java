@@ -1,6 +1,8 @@
 package de.rccars.flitzer;
 
 import android.app.Activity;
+import android.app.ActivityManager;
+import android.widget.Toast;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.hardware.Sensor;
@@ -23,9 +25,12 @@ import de.rccars.flitzer.core.Platform;
 import de.rccars.flitzer.core.Storage;
 
 /** The only activity: hosts the game view and provides platform services. */
-public final class MainActivity extends Activity implements Platform, Storage, SensorEventListener {
+public final class MainActivity extends Activity implements Platform, Storage, SensorEventListener, GlGameView.Failure {
     private Game game;
+    /** The canvas view, or null while the OpenGL one runs. */
     private GameView view;
+    /** The OpenGL view, or null. */
+    private GlGameView glView;
     private SharedPreferences prefs;
     private AndroidAudio audio;
     private SensorManager sensors;
@@ -61,9 +66,57 @@ public final class MainActivity extends Activity implements Platform, Storage, S
 
         game = new Game(this);
         audio = new AndroidAudio(game.synth);
+        if (glWanted()) {
+            glView = new GlGameView(this, game, this);
+            setContentView(glView);
+            glView.requestFocus();
+        } else {
+            view = new GameView(this, game);
+            setContentView(view);
+            view.requestFocus();
+        }
+    }
+
+    /** OpenGL ES 3 unless the device lacks it or it failed here before. */
+    private boolean glWanted() {
+        if (prefs.getInt("gl3d", 1) == 0) return false;
+        ActivityManager am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
+        return am != null && am.getDeviceConfigurationInfo().reqGlEsVersion >= 0x30000;
+    }
+
+    private View currentView() {
+        return glView != null ? glView : view;
+    }
+
+    /** Runs r on the thread that owns the game (the GL thread while the OpenGL view runs). */
+    private void onGame(Runnable r) {
+        if (glView != null) glView.queueEvent(r);
+        else r.run();
+    }
+
+    /** Runs r on the UI thread (platform services can be asked for from the GL thread). */
+    private void onUi(Runnable r) {
+        if (glView != null) runOnUiThread(r);
+        else r.run();
+    }
+
+    @Override
+    public void glFailed(Throwable t) {
+        if (glView == null) return;
+        String msg = t.getClass().getSimpleName() + ": " + t.getMessage();
+        if (msg.length() > 600) msg = msg.substring(0, 600);
+        prefs.edit().putInt("gl3d", 0).putString("gl_error", msg).apply();
+        android.util.Log.e("RcFlitzer", "OpenGL failed", t);
+        Toast.makeText(this, "3D-Grafik ausgeschaltet: " + msg, Toast.LENGTH_LONG).show();
+        GlGameView old = glView;
+        old.pauseGame();
+        glView = null;
+        game.glLost();
         view = new GameView(this, game);
         setContentView(view);
         view.requestFocus();
+        hideSystemUi();
+        if (resumed) view.resume();
     }
 
     @Override
@@ -71,7 +124,8 @@ public final class MainActivity extends Activity implements Platform, Storage, S
         super.onResume();
         resumed = true;
         hideSystemUi();
-        view.resume();
+        if (glView != null) glView.resumeGame();
+        else view.resume();
         if (audioWanted) audio.start();
         updateTilt();
     }
@@ -79,8 +133,18 @@ public final class MainActivity extends Activity implements Platform, Storage, S
     @Override
     protected void onPause() {
         resumed = false;
-        game.onPause();
-        view.pause();
+        if (glView != null) {
+            onGame(new Runnable() {
+                @Override
+                public void run() {
+                    game.onPause();
+                }
+            });
+            glView.pauseGame();
+        } else {
+            game.onPause();
+            view.pause();
+        }
         audio.stop();
         updateTilt();
         super.onPause();
@@ -94,7 +158,7 @@ public final class MainActivity extends Activity implements Platform, Storage, S
 
     @SuppressWarnings("deprecation")
     private void hideSystemUi() {
-        view.setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+        currentView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
                 | View.SYSTEM_UI_FLAG_FULLSCREEN
                 | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                 | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
@@ -105,7 +169,21 @@ public final class MainActivity extends Activity implements Platform, Storage, S
     @SuppressWarnings("deprecation")
     @Override
     public void onBackPressed() {
-        if (!game.back()) super.onBackPressed();
+        if (glView == null) {
+            if (!game.back()) super.onBackPressed();
+            return;
+        }
+        onGame(new Runnable() {
+            @Override
+            public void run() {
+                if (!game.back()) runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        finish();
+                    }
+                });
+            }
+        });
     }
 
     // ------------------------------------------------------------------ keyboard / gamepad
@@ -153,9 +231,14 @@ public final class MainActivity extends Activity implements Platform, Storage, S
 
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
-        int k = mapKey(keyCode);
+        final int k = mapKey(keyCode);
         if (k != 0) {
-            if (event.getRepeatCount() == 0) game.key(k, true);
+            if (event.getRepeatCount() == 0) onGame(new Runnable() {
+                @Override
+                public void run() {
+                    game.key(k, true);
+                }
+            });
             return true;
         }
         return super.onKeyDown(keyCode, event);
@@ -163,9 +246,14 @@ public final class MainActivity extends Activity implements Platform, Storage, S
 
     @Override
     public boolean onKeyUp(int keyCode, KeyEvent event) {
-        int k = mapKey(keyCode);
+        final int k = mapKey(keyCode);
         if (k != 0) {
-            game.key(k, false);
+            onGame(new Runnable() {
+                @Override
+                public void run() {
+                    game.key(k, false);
+                }
+            });
             return true;
         }
         return super.onKeyUp(keyCode, event);
@@ -229,17 +317,27 @@ public final class MainActivity extends Activity implements Platform, Storage, S
     }
 
     @Override
-    public void setAudioEnabled(boolean on) {
-        audioWanted = on;
-        if (audio == null) return;
-        if (on && resumed) audio.start();
-        else if (!on) audio.stop();
+    public void setAudioEnabled(final boolean on) {
+        onUi(new Runnable() {
+            @Override
+            public void run() {
+                audioWanted = on;
+                if (audio == null) return;
+                if (on && resumed) audio.start();
+                else if (!on) audio.stop();
+            }
+        });
     }
 
     @Override
-    public void setTiltEnabled(boolean on) {
-        tiltWanted = on;
-        if (sensors != null) updateTilt();
+    public void setTiltEnabled(final boolean on) {
+        onUi(new Runnable() {
+            @Override
+            public void run() {
+                tiltWanted = on;
+                if (sensors != null) updateTilt();
+            }
+        });
     }
 
     @SuppressWarnings("deprecation")
@@ -254,7 +352,12 @@ public final class MainActivity extends Activity implements Platform, Storage, S
 
     @Override
     public void quit() {
-        finish();
+        onUi(new Runnable() {
+            @Override
+            public void run() {
+                finish();
+            }
+        });
     }
 
     // ------------------------------------------------------------------ Storage

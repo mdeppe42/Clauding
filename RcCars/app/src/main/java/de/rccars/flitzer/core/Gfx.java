@@ -121,4 +121,7 @@ public interface Gfx {
      */
     boolean imageLit(GImage img, float dx, float dy, float dw, float dh, GImage nrm, float nx, float ny, float nw, float nh,
                      CarLights lights);
+
+    /** The OpenGL renderer behind this target (3D scenes can be drawn into it), or null. */
+    de.rccars.flitzer.core.gl.GlGfx gl();
 }

@@ -19,4 +19,7 @@ public interface GImage {
     void finishDrawing();
 
     void dispose();
+
+    /** Changes whenever the pixels may have changed (drawing started or finished, pixels set). */
+    int version();
 }

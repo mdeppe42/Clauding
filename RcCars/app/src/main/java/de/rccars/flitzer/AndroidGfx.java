@@ -605,4 +605,9 @@ final class AndroidGfx implements Gfx {
         c.drawRect(0, top, w, bottom, mask);
         c.restoreToCount(sc);
     }
+
+    @Override
+    public de.rccars.flitzer.core.gl.GlGfx gl() {
+        return null;
+    }
 }

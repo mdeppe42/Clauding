@@ -20,6 +20,32 @@ desktop_compile() {
         $(find app/src/main/java/de/rccars/flitzer/core desktop/src -name '*.java')
 }
 
+# OpenGL tools on the desktop: LWJGL (fetched once from Maven Central) on Mesa, under xvfb-run
+LWJGL_V=3.3.4
+lwjgl_fetch() {
+    mkdir -p build/lwjgl
+    for a in lwjgl lwjgl-glfw lwjgl-opengles; do
+        for c in "" "-natives-linux"; do
+            f=build/lwjgl/$a-$LWJGL_V$c.jar
+            [ -f "$f" ] || curl -sSfL -o "$f" "https://repo1.maven.org/maven2/org/lwjgl/$a/$LWJGL_V/$a-$LWJGL_V$c.jar" \
+                || die "LWJGL konnte nicht geladen werden"
+        done
+    done
+    LWJGL_CP=$(ls build/lwjgl/*.jar | tr '\n' ':')
+}
+
+desktop_gl_compile() {
+    lwjgl_fetch
+    rm -rf build/deskgl && mkdir -p build/deskgl
+    javac -encoding UTF-8 -Xlint:-options -nowarn -cp "$LWJGL_CP" -d build/deskgl \
+        $(find app/src/main/java/de/rccars/flitzer/core desktop/src desktop/gl -name '*.java')
+}
+
+gl_run() {
+    XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/tmp} xvfb-run -a -s "-screen 0 640x480x24" \
+        java -Dgl=1 -Djava.awt.headless=true -cp "build/deskgl:$LWJGL_CP" "$@"
+}
+
 case "${1:-apk}" in
     test)
         desktop_compile
@@ -30,6 +56,10 @@ case "${1:-apk}" in
         desktop_compile
         java -Djava.awt.headless=true -cp build/desk de.rccars.flitzer.desktop.Screens build/shots "${2:-2400}" "${3:-1080}" all
         exit 0 ;;
+    glshots)
+        desktop_gl_compile
+        gl_run de.rccars.flitzer.desktop.Screens build/glshots "${2:-2400}" "${3:-1080}" all
+        exit 0 ;;
     play)
         desktop_compile
         java -cp build/desk de.rccars.flitzer.desktop.DesktopMain
@@ -39,7 +69,7 @@ case "${1:-apk}" in
         java -Djava.awt.headless=true -cp build/desk de.rccars.flitzer.desktop.IconGen app/src/main/res build/icon512.png
         exit 0 ;;
     apk) ;;
-    *) die "unbekannter Befehl: $1 (apk | test | shots | play | icons)" ;;
+    *) die "unbekannter Befehl: $1 (apk | test | shots | glshots | play | icons)" ;;
 esac
 
 # ---------------------------------------------------------------- tools

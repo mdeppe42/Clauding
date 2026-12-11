@@ -1032,6 +1032,30 @@ public final class Game {
     }
 
     /** The app goes to the background. */
+    // ------------------------------------------------------------------ OpenGL
+
+    /** The OpenGL renderer while the game runs on it (null on the canvas). */
+    de.rccars.flitzer.core.gl.GlGfx glGfx;
+    /** Counts OpenGL contexts: GPU objects made for an older one must be made again. */
+    int glGeneration;
+
+    /** A (new) OpenGL context exists; called on the GL thread before the first frame drawn in it. */
+    public void glContextCreated(de.rccars.flitzer.core.gl.GlGfx g) {
+        glGfx = g;
+        glGeneration++;
+    }
+
+    /** OpenGL failed: from now on the game is drawn on the canvas. */
+    public void glLost() {
+        glGfx = null;
+        glGeneration++;
+    }
+
+    /** True while the game is drawn with OpenGL (3D world and cars). */
+    public boolean usesGl() {
+        return glGfx != null;
+    }
+
     public void onPause() {
         if (screen == RACE) raceScreen.autoPause();
         clearPointers();

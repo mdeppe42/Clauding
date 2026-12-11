@@ -15,7 +15,9 @@ public final class Screens {
     private final Game game;
     private final int w, h;
     private final File dir;
-    private J2DImage frame;
+    private java.awt.image.BufferedImage frame;
+    /** OpenGL frames (system property gl), else Java2D. */
+    private final FrameRenderer glFrames = System.getProperty("gl") != null ? FrameRenderer.openGl() : null;
 
     private Screens(int w, int h, File dir) {
         this.w = w;
@@ -31,14 +33,19 @@ public final class Screens {
     }
 
     private void render() {
-        frame = new J2DImage(w, h, true);
-        game.render(frame.graphics(), w, h);
-        frame.finishDrawing();
+        if (glFrames != null) {
+            frame = glFrames.render(game, w, h);
+            return;
+        }
+        J2DImage f = new J2DImage(w, h, true);
+        game.render(f.graphics(), w, h);
+        f.finishDrawing();
+        frame = f.image();
     }
 
     private void shot(String name) throws Exception {
         render();
-        ImageIO.write(frame.image(), "png", new File(dir, name));
+        ImageIO.write(frame, "png", new File(dir, name));
         System.out.println("saved " + name);
     }
 
