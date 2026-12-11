@@ -11,8 +11,10 @@ kommen, mit einer **Turbo-Anzeige**, die sich beim Fahren auflädt, und mit Extr
 **Symbole** auf der Fahrbahn liegen: Turbo, zielsuchende Rakete, Bombe, Blitz, Ölfleck, Schutzschild,
 Magnet, Sprungfeder, Störsender und Geist.
 
-Gefahren wird ein einzelnes Rennen, ein **Zeitfahren gegen den eigenen Geist** oder eine
-von **vier Meisterschaften** (Strecken 1–4, Strecken 5–8, alle acht oder vier zufällige). Jede Strecke gibt es **normal, rückwärts, gespiegelt**
+Gefahren wird ein einzelnes Rennen, ein **Zeitfahren gegen den eigenen Geist**, eine
+von **vier Meisterschaften** (Strecken 1–4, Strecken 5–8, alle acht oder vier zufällige) oder im
+**Mehrspieler** mit bis zu vier Handys gegeneinander – im selben WLAN, ohne Router über ein Netz, das ein
+Handy aufspannt, oder über einen eigenen Server, der im Docker-Container läuft. Jede Strecke gibt es **normal, rückwärts, gespiegelt**
 und gespiegelt-rückwärts, bei **Sonne, Regen** (Pfützen, weniger Grip) oder am **Abend** mit
 Scheinwerfern. Mit dem **Preisgeld aus der Meisterschaft** werden in der **Werkstatt** Reifen, Motor
 und Akku verbessert – auch zwischen den Rennen einer Meisterschaft; Auto und Gestaltung stehen dagegen
@@ -48,6 +50,8 @@ keine Bilddateien außer dem App-Icon und keine Bibliotheken.
 Alle Strecken, Autos und Grafiken sind eigene Entwürfe.
 
 ![Rennen](docs/race.jpg)
+
+![Mehrspieler: Wege zum Mitspielen, Lobby des Gastgebers, Rennen mit Namensschild über dem Auto des anderen, Ergebnis](docs/multiplayer.jpg)
 
 ![Extras als Symbole auf der Strecke, Extra-Knopf mit Stapelzähler und Turbo-Knopf mit Ladering](docs/items.jpg)
 
@@ -115,7 +119,7 @@ Alle Strecken, Autos und Grafiken sind eigene Entwürfe.
   jeweils in 8 Farben
 * **3 computergesteuerte Gegner**, Schwierigkeit Leicht / Mittel / Schwer, 2, 3 oder 5 Runden; auf den
   leichten Strecken fahren die Gegner etwas gemütlicher, und die Begrenzungen bremsen beim Anstreifen weniger
-* **Menü in Schritten:** erst den **Modus** wählen (Meisterschaft, Einzelrennen, Zeitfahren), dann
+* **Menü in Schritten:** erst den **Modus** wählen (Meisterschaft, Einzelrennen, Zeitfahren, Mehrspieler), dann
   das **Auto** (Drehteller, Werte, Farbe, Tuning, Gestalten), dann die **Strecke** mit Variante, Wetter,
   Gegnern und Runden – bzw. in der Meisterschaft die Übersicht mit Streckenauswahl, nächstem Rennen
   und Tabelle. Die Knöpfe Weiter und Zurück reagieren jetzt zuverlässig. Die
@@ -133,6 +137,8 @@ Alle Strecken, Autos und Grafiken sind eigene Entwürfe.
     Die Kamera fährt auf die Bühne zu, der Dritte, der Zweite und zuletzt der Sieger landen auf dem
     Podest, dann Konfetti, Feuerwerk und Pokal und zum Schluss Endstand und Preisgeld (Tippen
     überspringt). Der Stand wird gespeichert.
+  * **Mehrspieler** – bis zu vier Handys fahren gegeneinander, freie Plätze füllen auf Wunsch
+    Computer-Autos (siehe unten)
 * **Streckenvarianten:** normal, rückwärts, gespiegelt oder beides – mit eigenen Rekorden und Geistern
 * **Wetter und Tageszeit:** Sonne; Regen mit Regenschleiern, Pfützen (spritzen und bremsen) und
   weniger Grip; Abendrennen in der Dämmerung mit Scheinwerfern und Rücklichtern
@@ -241,6 +247,75 @@ Alle Strecken, Autos und Grafiken sind eigene Entwürfe.
   Fahrtwind, vorbeifahrende Gegner mit Doppler-Effekt, Raumhall; Vibration bei harten Treffern
 * Runden zählen nur, wenn alle Sektoren durchfahren wurden – die eingebauten Abkürzungen sind erlaubt
 
+## Mehrspieler
+
+Bis zu **vier Handys** fahren dasselbe Rennen. Im Menü die Karte **Mehrspieler** wählen, das Auto
+aussuchen (es fährt ohne Tuning, aber mit der eigenen Gestaltung) und dann einen der drei Wege:
+
+* **Im selben WLAN:** Ein Handy tippt auf **Spiel eröffnen**. Die anderen sehen das Spiel unter
+  „Offene Spiele in der Nähe“ und tippen auf **Beitreten**. Taucht es nicht auf (manche Router lassen die
+  Suche nicht durch), steht beim Gastgeber die Adresse, die man mit **Adresse eingeben** eintippt.
+* **Ohne Router (Wi-Fi Direct):** Ein Handy tippt auf **WLAN aufspannen**. Es macht ein eigenes WLAN auf
+  und zeigt dessen Namen und Passwort an; das Spiel ist darin schon eröffnet. Die anderen verbinden sich in
+  den WLAN-Einstellungen des Handys mit diesem Netz und tippen dann auf das gefundene Spiel. Dafür fragt
+  Android einmal nach der Erlaubnis für Geräte in der Nähe und den Standort (Wi-Fi Direct braucht sie). Genauso
+  geht es mit dem **Hotspot** eines Handys: Hotspot an, die anderen verbinden sich, dann wie im WLAN.
+* **Über einen Server:** Adresse des Servers eingeben (z. B. `rennen.example.de` oder `1.2.3.4:47800`) und
+  **Verbinden**. Auf dem Server gibt es **Räume**: Einer tippt auf **Raum eröffnen** und sagt den anderen
+  den **Code aus vier Buchstaben**; die anderen tippen auf den Raum in der Liste oder auf **Code eingeben**.
+
+In der **Lobby** sieht man alle Spieler mit Auto und Status (in der Lobby, lädt, bereit, fährt, im Ziel).
+Der Gastgeber wählt Strecke, Variante, Wetter, Runden, Extras an/aus, wie viele **Computer-Autos** die
+freien Plätze auffüllen und wie stark sie sind, und startet das Rennen. Alle laden die Strecke, und die
+Ampel springt bei allen im selben Moment an. Über den anderen Autos steht der **Name** des Spielers.
+**Pause** hält das Rennen nicht an: Die anderen fahren weiter, das eigene Auto rollt aus. **Aufgeben**
+führt zurück in die Lobby, **Spiel verlassen** ins Hauptmenü. Wer das Spiel verlässt oder die Verbindung
+verliert, scheidet aus: Sein Auto wird durchsichtig und rutscht ans Ende. Kommt eine App nach kurzer Zeit
+aus dem Hintergrund zurück, fährt ihr Auto wieder mit. Nach dem Ziel zeigt die Ergebnisliste, wer noch
+fährt; mit **Zur Lobby** geht es zum nächsten Rennen. Preisgeld und Erfolge gibt es im Mehrspieler nicht,
+der eigene Rundenrekord zählt aber.
+
+**So funktioniert es:** Jedes Handy rechnet sein eigenes Auto (der Gastgeber auch die Computer-Autos)
+und schickt 30-mal pro Sekunde Ort, Tempo und Zustand. Die anderen zeigen es eine Zehntelsekunde
+verzögert und gleiten weich zwischen den Meldungen; fehlt eine, fährt das Auto kurz in seiner Richtung
+weiter. Benutzte Extras werden als Ereignis geschickt: Jedes Handy lässt die Rakete, die Bombe oder den
+Blitz selbst fliegen, und **ob ein Auto getroffen wird, entscheidet das Handy, das es fährt** – so
+fühlt sich das eigene Auto nie verzögert an. Zusammenstöße schieben nur das eigene Auto (das andere
+Handy rechnet den Stoß für sein Auto selbst). Eine gemeinsame Uhr (vom Gastgeber bzw. Server, mit dem
+schnellsten Ping abgeglichen) legt den Start fest, und die Rennzeit aller Handys läuft nach ihr – deshalb
+stimmen Zielzeiten und Reihenfolge überall überein.
+
+Im WLAN läuft der „Server“ unsichtbar auf dem Handy des Gastgebers (TCP-Port 47800, die Suche über
+UDP-Port 47801). Der eigenständige Server ist derselbe Programmteil (`core/net`), nur ohne Spiel.
+
+## Mehrspieler-Server (Docker)
+
+Der Server kennt nur Räume und reicht die Daten der Spieler weiter; gerechnet wird auf den Handys. Er
+braucht kaum Leistung (etwa 25 MB Speicher) und nur **einen offenen TCP-Port, 47800**.
+
+```sh
+cd RcCars
+docker compose -f server/docker-compose.yml up -d     # bauen und starten
+docker compose -f server/docker-compose.yml logs -f   # Protokoll: wer kommt, welche Räume
+```
+
+oder ohne Compose:
+
+```sh
+docker build -f server/Dockerfile -t rcflitzer-server .
+docker run -d --name rcflitzer -p 47800:47800 --restart unless-stopped rcflitzer-server
+```
+
+Einstellungen über Umgebungsvariablen: `SERVER_NAME` (steht in der App über der Raumliste),
+`PORT` (Standard 47800), `MAX_ROOMS` (200), `MAX_CONNECTIONS` (400) und `LAN_DISCOVERY=1`, wenn der Server
+im selben Netz wie die Handys steht und von deren Suche gefunden werden soll (dann mit
+`--network host`, weil die Suche über UDP-Rundruf läuft). Der Container läuft als normaler Benutzer und
+meldet seinen Zustand über einen eingebauten Healthcheck. Für Spiele übers Internet muss Port 47800 am
+Router bzw. in der Firewall freigegeben sein; die Verbindung ist nicht verschlüsselt (es werden nur
+Spielernamen und Fahrdaten übertragen).
+
+Ohne Docker startet `./build.sh server` denselben Server direkt mit Java.
+
 ## Bauen
 
 ### Variante 1: `build.sh` (ohne Gradle)
@@ -279,7 +354,13 @@ und zeichnet über eine kleine `Gfx`-Schnittstelle, die Welt über die GL-Schnit
 ./build.sh shots   # Screenshots nach build/shots (1600x720): Menü, Rennen, alle Extras,
                    # Siegerehrung, Wiederholung, Optionen, Garage, Lackiererei, Erfolge, Editor, Regen,
                    # Abend, Nacht mit Miniatur-Look, Geist, Meisterschaft; mit Shader-Effekten,
-                   # dazu *_plain.png ohne
+                   # dazu *_plain.png ohne; zum Schluss der Mehrspieler (20_… bis 24_…)
+./build.sh nettest # Mehrspieler: Server und zwei Spiele im selben Prozess – Suche im WLAN, Beitritt,
+                   # Einstellungen, gemeinsamer Start, Fahrzeuge am richtigen Ort, Extras, gleiche
+                   # Zielzeiten und Reihenfolge auf beiden Seiten, ein Spieler fällt aus, Räume und Codes
+./build.sh nettest rennen.example.de:47800
+                   # dasselbe Rennen über einen laufenden Server, z. B. den Docker-Container
+./build.sh server  # Mehrspieler-Server ohne Docker starten
 ./build.sh bench   # Leistungstest ohne Fenster, Ergebnis nach build/bench
 ./build.sh icons   # App-Icons neu erzeugen
 ```
@@ -311,7 +392,12 @@ app/src/main/java/de/rccars/flitzer/
   core/gl/Gl, GlGfx, GlPost, GlProgram, GlMesh, Mat4               GL-Schnittstelle, 2D-Zeichnen auf der GPU, Nachbearbeitung
   core/World3D, Scene3, Ground3, Struct3, Obj3, Mesh3              3D-Welt: Kamera, Licht, Schatten, Boden, Bauten, Hindernisse
   core/Car3D, CarModel, Crit3                                      3D-Autos (Lackatlas, Schlamm, Nässe, Reifenprofil), Tiere
+  core/NetPlay, MultiScreen                                        Mehrspieler: Raum, Rennstart, Abgleich der Autos und Extras; Bildschirm
+  core/net/Proto, Relay, RelayMain, NetClient, Discovery           Protokoll, Server (auch auf dem Handy), Verbindung, Suche im WLAN
+  AndroidNet                                                       WLAN-Sperren, Texteingabe, Wi-Fi Direct
+server/Dockerfile, docker-compose.yml                              Mehrspieler-Server als Container
 desktop/src/de/rccars/flitzer/desktop/                             Tests, Screenshots, Leistungstest, Icons
+desktop/src/de/rccars/flitzer/core/NetTest, NetShots               Mehrspieler-Test und -Screenshots
 desktop/gl/                                                        GL-Anbindung über LWJGL, Desktop-Fenster (GlWindow),
                                                                    Testbögen (Autos, Tiere, Requisiten)
 ```

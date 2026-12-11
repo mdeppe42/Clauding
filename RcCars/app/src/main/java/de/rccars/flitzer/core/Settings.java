@@ -7,14 +7,14 @@ public final class Settings {
     public static final String[] STEER = {"Tasten", "Joystick", "Neigen"};
     public static final String[] ASSIST = {"Aus", "Leicht", "Stark"};
     public static final String[] QUALITY = {"Niedrig", "Mittel", "Hoch"};
-    public static final String[] MODES = {"Rennen", "Zeitfahren", "Meisterschaft"};
+    public static final String[] MODES = {"Rennen", "Zeitfahren", "Meisterschaft", "Mehrspieler"};
     public static final String[] VARIANTS = {"Normal", "Rückwärts", "Gespiegelt", "Gesp. rückw."};
     public static final String[] WEATHER = {"Sonnig", "Regen", "Abend"};
     /** The four championships: tracks 1 to 4, tracks 5 to 8, all tracks, four tracks drawn at random. */
     public static final String[] CUPS = {"Strecken 1–4", "Strecken 5–8", "Alle Strecken", "4 zufällige"};
     public static final int CUP_EASY = 0, CUP_HARD = 1, CUP_ALL = 2, CUP_RANDOM = 3;
 
-    public static final int MODE_RACE = 0, MODE_TRIAL = 1, MODE_CUP = 2;
+    public static final int MODE_RACE = 0, MODE_TRIAL = 1, MODE_CUP = 2, MODE_MULTI = 3;
     public static final int STEER_KEYS = 0, STEER_STICK = 1, STEER_TILT = 2;
     public static final int SUN = 0, RAIN = 1, EVENING = 2;
     /** Upgrade kinds and their highest level. */
@@ -41,6 +41,9 @@ public final class Settings {
     public int variant;
     public int weather;
     public int coins;
+    /** Multiplayer: the name the others see and the last server address. */
+    public String netName;
+    public String netServer;
 
     // championship: kind and its tracks, race index (-1 = none running), difficulty, seed of the field
     // and the points per grid slot
@@ -77,6 +80,8 @@ public final class Settings {
         variant = storage.getInt("variant", 0);
         weather = storage.getInt("weather", 0);
         coins = storage.getInt("coins", 0);
+        netName = storage.getString("net_name", "");
+        netServer = storage.getString("net_server", "");
         cupType = M.clamp(storage.getInt("cup_type", CUP_EASY), 0, CUPS.length - 1);
         cupTracks = parseTracks(storage.getString("cup_tracks", ""));
         if (cupTracks == null) cupTracks = cupList(cupType, System.nanoTime());
@@ -95,7 +100,7 @@ public final class Settings {
         steer = M.clamp(steer, 0, 2);
         assist = M.clamp(assist, 0, 2);
         quality = M.clamp(quality, 0, 2);
-        mode = M.clamp(mode, 0, 2);
+        mode = M.clamp(mode, 0, 3);
         variant = M.clamp(variant, 0, 3);
         weather = M.clamp(weather, 0, 2);
         cupRace = M.clamp(cupRace, -1, cupTracks.length - 1);
@@ -273,6 +278,8 @@ public final class Settings {
         storage.putInt("variant", variant);
         storage.putInt("weather", weather);
         storage.putInt("coins", coins);
+        storage.putString("net_name", netName == null ? "" : netName);
+        storage.putString("net_server", netServer == null ? "" : netServer);
         saveCup();
     }
 

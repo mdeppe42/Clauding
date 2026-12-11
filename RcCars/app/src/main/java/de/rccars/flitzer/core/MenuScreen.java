@@ -15,12 +15,12 @@ final class MenuScreen {
     private static final int MODE_CARD = 30;
     private static final int COLOR = 100;
     /** The modes in the order of the cards on the first screen. */
-    private static final int[] CARD_MODES = {Settings.MODE_CUP, Settings.MODE_RACE, Settings.MODE_TRIAL};
-    private static final String[] CARD_TITLE = {"Meisterschaft", "Einzelrennen", "Zeitfahren"};
-    private static final int[] CARD_COLOR = {0xFF6A1B9A, 0xFF1565C0, 0xFF00838F};
+    private static final int[] CARD_MODES = {Settings.MODE_CUP, Settings.MODE_RACE, Settings.MODE_TRIAL, Settings.MODE_MULTI};
+    private static final String[] CARD_TITLE = {"Meisterschaft", "Einzelrennen", "Zeitfahren", "Mehrspieler"};
+    private static final int[] CARD_COLOR = {0xFF6A1B9A, 0xFF1565C0, 0xFF00838F, 0xFFD84315};
     private static final float THUMB_W = 480, THUMB_H = 300;
     /** The menu picture is rendered this much sharper so the camera can fly close over the track. */
-    private static final float FLIGHT_ZOOM = 2f;
+    static final float FLIGHT_ZOOM = 2f;
     /** Panels of the car and track steps. */
     private static final float TOP = 118, BOTTOM = 578;
 
@@ -67,7 +67,8 @@ final class MenuScreen {
     /** Where the player is: mode, car, track (or championship). */
     private void crumbs(Gfx g, Settings st, float cx, float y) {
         String[] parts = {CARD_TITLE[cardOf(st.mode)], CarSpec.ALL[game.raceCar(st.mode)].name,
-                st.mode == Settings.MODE_CUP ? "Rennen " + (Math.max(0, st.cupRace) + 1) : "Strecke"};
+                st.mode == Settings.MODE_CUP ? "Rennen " + (Math.max(0, st.cupRace) + 1)
+                        : st.mode == Settings.MODE_MULTI ? "Mitspieler" : "Strecke"};
         float w = 210, gap = 26;
         float x = cx - (w * 3 + gap * 2) / 2;
         for (int i = 0; i < 3; i++) {
@@ -97,11 +98,20 @@ final class MenuScreen {
     private void modePage(Gfx g, Settings st, float cx) {
         Ui.text(g, "RC FLITZER", cx, 70, 60, Gfx.ALIGN_CENTER, 0xFFFFD740);
         Ui.plainText(g, "Was willst du fahren?", cx, 106, 20, Gfx.ALIGN_CENTER, 0xFFE3F2FD, true);
-        float w = 290, gap = 22, top = 128, bottom = 570;
-        float x = cx - (w * 3 + gap * 2) / 2;
-        for (int i = 0; i < 3; i++) {
-            modeCard(g, st, i, x, top, x + w, bottom);
-            x += w + gap;
+        // four cards of 290 wide side by side; on narrow screens they shrink as a whole
+        int n = CARD_MODES.length;
+        float w = 290, gap = 20, top = 128, bottom = 570;
+        float k = Math.min(1f, (game.vw - 40) / (w * n + gap * (n - 1)));
+        float x = cx - (w * n + gap * (n - 1)) * k / 2;
+        float y0 = top + (bottom - top) * (1f - k) / 2;
+        for (int i = 0; i < n; i++) {
+            ui.add(MODE_CARD + i, x, y0, x + w * k, y0 + (bottom - top) * k);
+            g.save();
+            g.translate(x, y0);
+            g.scale(k, k);
+            modeCard(g, st, i, 0, 0, w, bottom - top);
+            g.restore();
+            x += (w + gap) * k;
         }
         float by = 598, bh = 56, pw = 210, pg = 20;
         float px = cx - (pw * 3 + pg * 2) / 2;
@@ -119,7 +129,6 @@ final class MenuScreen {
     private void modeCard(Gfx g, Settings st, int i, float l, float top, float r, float bottom) {
         int mode = CARD_MODES[i];
         int col = CARD_COLOR[i];
-        ui.add(MODE_CARD + i, l, top, r, bottom);
         boolean down = ui.pressed() == MODE_CARD + i;
         boolean sel = st.mode == mode;
         float o = down ? 4 : 0;
@@ -140,11 +149,13 @@ final class MenuScreen {
         float iy = top + 96 + o;
         if (mode == Settings.MODE_CUP) Ui.trophy(g, ccx, iy - 46, 0.78f, t);
         else if (mode == Settings.MODE_RACE) flag(g, ccx, iy);
+        else if (mode == Settings.MODE_MULTI) waves(g, ccx, iy);
         else stopwatch(g, ccx, iy);
         Ui.plainText(g, CARD_TITLE[i], ccx, top + 232 + o, 29, Gfx.ALIGN_CENTER, 0xFF263238, true);
         String[] lines;
         if (mode == Settings.MODE_CUP) lines = new String[]{"Vier Meisterschaften zur Wahl.", "Platz 1–3 bringt Preisgeld", "fürs Tuning."};
         else if (mode == Settings.MODE_RACE) lines = new String[]{"Ein Rennen gegen drei Gegner.", "Strecke, Variante und Wetter", "frei wählbar."};
+        else if (mode == Settings.MODE_MULTI) lines = new String[]{"Bis zu vier Handys", "im WLAN, ohne Router", "oder über einen Server."};
         else lines = new String[]{"Allein gegen die Uhr", "und gegen deinen Geist,", "der deine beste Runde fährt."};
         for (int k = 0; k < lines.length; k++) {
             Ui.plainText(g, lines[k], ccx, top + 266 + k * 24 + o, 17, Gfx.ALIGN_CENTER, 0xFF607D8B, false);
@@ -161,6 +172,15 @@ final class MenuScreen {
                 s1 = "Neue Meisterschaft";
                 int best = st.stat("cup_best_" + st.difficulty);
                 s2 = best > 0 ? "Bestes Ergebnis: Platz " + best : "Noch nicht gefahren";
+            }
+        } else if (mode == Settings.MODE_MULTI) {
+            NetPlay np = game.net;
+            if (np.inRoom) {
+                s1 = "Im Spiel von " + np.hostName();
+                s2 = np.peers.size() + " Spieler";
+            } else {
+                s1 = "Als " + np.playerName();
+                s2 = "Alle fahren ohne Tuning";
             }
         } else if (mode == Settings.MODE_RACE) {
             int won = 0;
@@ -200,6 +220,50 @@ final class MenuScreen {
                 q[7] = fy + (r + 1) * ch + w0;
                 g.setColor(((r + c) & 1) == 0 ? 0xFFFFFFFF : 0xFF212121);
                 g.fillPoly(q, 4);
+            }
+        }
+    }
+
+    private final float[] wavePts = new float[2 * 24];
+
+    /** Two cars sending each other radio waves. */
+    private void waves(Gfx g, float x, float y) {
+        for (int side = -1; side <= 1; side += 2) {
+            float cx = x + side * 66, cy = y + 30;
+            g.setColor(0x33000000);
+            g.fillOval(cx, cy + 22, 34, 8);
+            g.setColor(side < 0 ? 0xFFFFD740 : 0xFF40C4FF);
+            g.fillRoundRect(cx - 32, cy - 6, cx + 32, cy + 16, 8);
+            g.fillRoundRect(cx - 18, cy - 20, cx + 14, cy - 2, 7);
+            g.setColor(0xCC263238);
+            g.fillRoundRect(cx - 13, cy - 16, cx + 9, cy - 5, 4);
+            g.setColor(0xFF263238);
+            g.fillCircle(cx - 19, cy + 17, 8);
+            g.fillCircle(cx + 19, cy + 17, 8);
+            g.setColor(0xFF90A4AE);
+            g.fillCircle(cx - 19, cy + 17, 3);
+            g.fillCircle(cx + 19, cy + 17, 3);
+            // the antenna, and the waves going out from it
+            float ax = cx + side * 20, ay = cy - 8;
+            g.setColor(0xFF37474F);
+            g.setStrokeWidth(2.4f);
+            g.line(ax, ay, ax - side * 6, ay - 40);
+            float ox = ax - side * 6, oy = ay - 40;
+            g.setColor(0xFFFFFFFF);
+            g.fillCircle(ox, oy, 4);
+            for (int k = 0; k < 3; k++) {
+                float ph = (t * 1.4f + k / 3f) % 1f;
+                float rad = 10 + ph * 34;
+                float from = side < 0 ? -0.8f : M.PI - 0.8f;
+                int n = 12;
+                for (int q = 0; q < n; q++) {
+                    float a = from + 1.6f * q / (n - 1);
+                    wavePts[q * 2] = ox + M.cos(a) * rad;
+                    wavePts[q * 2 + 1] = oy + M.sin(a) * rad;
+                }
+                g.setColor(M.alpha(0xFFFFFFFF, (1f - ph) * 0.95f));
+                g.setStrokeWidth(3.2f);
+                g.strokePoly(wavePts, n, false);
             }
         }
     }
@@ -288,7 +352,8 @@ final class MenuScreen {
         float pulse = 1f + 0.025f * M.sin(t * 4f);
         float bw = 130 * pulse;
         Ui.pill(g, ui, NEXT, cx - bw, 596, cx + bw, 672, "Weiter", 0xFF43A047, 0xFFFFFFFF, 34);
-        Ui.plainText(g, "Tuning kostet Preisgeld aus der Meisterschaft – Gestalten ist frei.", cx, 702, 16, Gfx.ALIGN_CENTER,
+        Ui.plainText(g, st.mode == Settings.MODE_MULTI ? "Im Mehrspieler fahren alle Autos ohne Tuning – dein Design sehen die anderen."
+                : "Tuning kostet Preisgeld aus der Meisterschaft – Gestalten ist frei.", cx, 702, 16, Gfx.ALIGN_CENTER,
                 0xFF90A4AE, false);
     }
 
@@ -643,6 +708,14 @@ final class MenuScreen {
                 back();
                 return;
             case NEXT:
+                if (st.mode == Settings.MODE_MULTI) {
+                    // the race itself is set up in the room
+                    st.save();
+                    game.net.profileChanged();
+                    game.show(Game.MULTI);
+                    game.sfx(Sfx.CLICK, 0.8f);
+                    return;
+                }
                 step = STEP_TRACK;
                 break;
             case TRACK_PREV:
@@ -732,8 +805,9 @@ final class MenuScreen {
         switch (step) {
             case STEP_MODE: {
                 int c = cardOf(st.mode);
-                if (code == Game.KEY_LEFT || code == Game.KEY_UP) st.mode = CARD_MODES[(c + 2) % 3];
-                else if (code == Game.KEY_RIGHT || code == Game.KEY_DOWN) st.mode = CARD_MODES[(c + 1) % 3];
+                int n = CARD_MODES.length;
+                if (code == Game.KEY_LEFT || code == Game.KEY_UP) st.mode = CARD_MODES[(c + n - 1) % n];
+                else if (code == Game.KEY_RIGHT || code == Game.KEY_DOWN) st.mode = CARD_MODES[(c + 1) % n];
                 else if (code == Game.KEY_ENTER) click(MODE_CARD + c);
                 break;
             }

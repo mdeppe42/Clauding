@@ -1,0 +1,17 @@
+# RC Flitzer – Mehrspieler-Server
+#   docker compose -f server/docker-compose.yml up -d      (aus dem Ordner RcCars)
+name: rcflitzer
+services:
+  relay:
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+    image: rcflitzer-server
+    container_name: rcflitzer
+    restart: unless-stopped
+    ports:
+      - "47800:47800/tcp"
+    environment:
+      SERVER_NAME: "RC Flitzer Server"
+      MAX_ROOMS: "200"
+      MAX_CONNECTIONS: "400"

@@ -13,6 +13,12 @@ public final class Car {
     public Design design;
     /** Mud on the body (0..1): grows on soft ground, washed off in water. */
     public float dirt;
+    /** Multiplayer: driven on another device; this one only shows where it is. */
+    public boolean remote;
+    /** Multiplayer: its player left the race (the car stays as a see-through wreck). */
+    public boolean netGone;
+    /** Multiplayer: the name shown above the car (another player's), or null. */
+    public String tag;
 
     // physics state
     public float x, y, a;

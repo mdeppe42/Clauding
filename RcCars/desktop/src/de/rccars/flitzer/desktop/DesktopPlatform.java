@@ -167,6 +167,33 @@ public final class DesktopPlatform implements Platform, Storage {
     }
 
     @Override
+    public void netLock(boolean on) {
+    }
+
+    /** Answers for {@link #askText} in tests and headless runs (null: keep the initial text). */
+    public final java.util.ArrayDeque<String> textAnswers = new java.util.ArrayDeque<String>();
+
+    @Override
+    public void askText(String title, String hint, String initial, TextReply reply) {
+        if (!textAnswers.isEmpty()) {
+            reply.text(textAnswers.poll());
+            return;
+        }
+        if (java.awt.GraphicsEnvironment.isHeadless()) {
+            reply.text(initial);
+            return;
+        }
+        Object s = javax.swing.JOptionPane.showInputDialog(null, hint == null ? title : hint, title,
+                javax.swing.JOptionPane.QUESTION_MESSAGE, null, null, initial);
+        reply.text(s == null ? null : s.toString());
+    }
+
+    @Override
+    public void wifiDirect(boolean on, WifiReply reply) {
+        if (on && reply != null) reply.group(null, null, "Wi-Fi Direct gibt es nur auf dem Handy.");
+    }
+
+    @Override
     public void share(String subject, String text) {
         try (FileOutputStream out = new FileOutputStream(shareFile)) {
             out.write(text.getBytes("UTF-8"));

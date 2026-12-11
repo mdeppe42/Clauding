@@ -7,7 +7,8 @@ import java.util.ArrayList;
  * minimap, countdown, pause menu, results with championship points, prize money and challenges, and the replay.
  */
 final class RaceScreen {
-    private static final int PAUSE = 1, RESUME = 2, RESTART = 3, MENU = 4, AGAIN = 5, REPLAY = 6, NEXT = 7, SKIP = 8, PODIUM = 9;
+    private static final int PAUSE = 1, RESUME = 2, RESTART = 3, MENU = 4, AGAIN = 5, REPLAY = 6, NEXT = 7, SKIP = 8, PODIUM = 9,
+            LOBBY = 10;
     /** Award ceremony before the result table (not in time trials). */
     private boolean podium;
     private float podiumT;
@@ -80,6 +81,11 @@ final class RaceScreen {
         return game.curMode == Settings.MODE_CUP && !game.testDrive;
     }
 
+    /** A race with other players: it never stops for one of them, and there is no restart. */
+    private boolean multi() {
+        return game.curMode == Settings.MODE_MULTI;
+    }
+
     // ------------------------------------------------------------------ layout
 
     private float gasX() {
@@ -121,7 +127,15 @@ final class RaceScreen {
             return;
         }
         readControls(r);
-        if (!paused) r.update(dt);
+        if (paused && multi()) {
+            // the others drive on: this car rolls out
+            r.inSteer = 0;
+            r.inThrottle = 0;
+            r.inBrake = 0;
+            r.fire = false;
+            r.turboFire = false;
+        }
+        if (!paused || multi()) r.update(dt);
         Car p = r.player;
         if (p != null && p.laps > lastLaps && p.laps >= 1) {
             lapFeedback(r, p);
@@ -132,7 +146,8 @@ final class RaceScreen {
             if (!results && r.stateTime > 2.8f) {
                 results = true;
                 resultsT = 0;
-                podium = !trial() && r.cars.length >= 2;
+                // with other players the order is not final yet when this phone's player is in
+                podium = !trial() && !multi() && r.cars.length >= 2;
                 podiumT = 0;
             }
         }
@@ -296,6 +311,20 @@ final class RaceScreen {
         int ti = game.curTrack, va = game.curVariant;
         StringBuilder sb = new StringBuilder();
         boolean record = false;
+        if (multi()) {
+            // against friends: no prize money and no challenges, only the own lap record counts
+            game.net.finishedRace();
+            if (p.bestLapMs > 0) {
+                int old = st.bestLap(ti, va);
+                if (old < 0 || p.bestLapMs < old) {
+                    st.setBestLap(ti, va, p.bestLapMs);
+                    recordText = "Neuer Rundenrekord: " + M.time(p.bestLapMs) + "!";
+                    game.sfx(Sfx.RECORD, 1f);
+                }
+            }
+            st.save();
+            return;
+        }
         if (p.bestLapMs > 0) {
             int old = st.bestLap(ti, va);
             if (old < 0 || p.bestLapMs < old) {
@@ -406,14 +435,24 @@ final class RaceScreen {
                 break;
             case RESTART:
             case AGAIN:
+                if (multi()) return;
                 if (r != null) r.stopReplay();
                 game.restartRace();
                 break;
             case MENU:
                 if (r != null) r.stopReplay();
-                game.toMainMenu();
+                if (multi()) {
+                    game.net.leaveRoom();
+                    game.toMainMenu();
+                } else {
+                    game.toMainMenu();
+                }
+                break;
+            case LOBBY:
+                game.toLobby();
                 break;
             case REPLAY:
+                if (multi()) return;
                 if (r != null) r.startReplay();
                 break;
             case SKIP:
@@ -437,7 +476,7 @@ final class RaceScreen {
         }
         if (code == Game.KEY_PAUSE || code == Game.KEY_BACK) back();
         else if (code == Game.KEY_ENTER) {
-            if (results) click(cup() && cupAdvanced ? NEXT : AGAIN);
+            if (results) click(multi() ? LOBBY : cup() && cupAdvanced ? NEXT : AGAIN);
             else if (paused) click(RESUME);
             else if (r != null) r.fire = true;
         } else if (code == Game.KEY_FIRE && !paused && !results && r != null) {
@@ -449,7 +488,8 @@ final class RaceScreen {
         Race r = game.race;
         if (r != null && r.replaying) r.stopReplay();
         else if (results) {
-            if (cup() && cupAdvanced && !cupFinished) game.toCupOverview();
+            if (multi()) game.toLobby();
+            else if (cup() && cupAdvanced && !cupFinished) game.toCupOverview();
             else game.toMainMenu();
         }
         else paused = !paused;
@@ -492,6 +532,7 @@ final class RaceScreen {
             hud(g, r, vw);
             if (!paused) drawControls(g);
             countdown(g, r, cx);
+            if (multi()) netLine(g, r, cx);
             Car p = r.player;
             if (r.bannerTime > 0 && r.banner != null) {
                 float a = M.clamp(r.bannerTime * 3f, 0f, 1f);
@@ -595,6 +636,8 @@ final class RaceScreen {
 
     /** The big place number; a change slides the new number in, green when gained, red when lost. */
     private void placeNumber(Gfx g, Race r, Car p) {
+        // before the first step of the race the order is not known yet
+        if (p.place == 0) return;
         if (shownPlace == 0) shownPlace = p.place;
         if (p.place != shownPlace) {
             placeFrom = shownPlace;
@@ -961,7 +1004,37 @@ final class RaceScreen {
         }
     }
 
+    /** Multiplayer: waiting for the others before the start, or the connection is gone. */
+    private void netLine(Gfx g, Race r, float cx) {
+        NetPlay n = game.net;
+        String t = null;
+        int col = 0xFFFFFFFF;
+        if (n.client == null) {
+            t = "Keine Verbindung mehr – du fährst allein weiter";
+            col = 0xFFFF8A80;
+        } else if (r.state == Race.COUNTDOWN && r.hold) {
+            t = n.waitText();
+            if ((int) (game.time * 2f) % 2 == 0) t += " ...";
+        }
+        if (t == null) return;
+        float w = g.textWidth(t, 24, true) + 48;
+        g.setColor(0xB0000000);
+        g.fillRoundRect(cx - w / 2, 226, cx + w / 2, 272, 23);
+        Ui.plainText(g, t, cx, 258, 24, Gfx.ALIGN_CENTER, col, true);
+    }
+
     private void pauseOverlay(Gfx g, float vw, float cx) {
+        if (multi()) {
+            g.setColor(0x80000000);
+            g.fillRect(0, 0, vw, Game.VH);
+            Ui.panel(g, cx - 250, 130, cx + 250, 590, 0xF0263238);
+            Ui.text(g, "PAUSE", cx, 206, 52, Gfx.ALIGN_CENTER, 0xFFFFFFFF);
+            Ui.plainText(g, "Die anderen fahren weiter!", cx, 244, 22, Gfx.ALIGN_CENTER, 0xFFFFCC80, true);
+            Ui.pill(g, ui, RESUME, cx - 170, 284, cx + 170, 350, "Weiter", 0xFF43A047, 0xFFFFFFFF, 30);
+            Ui.pill(g, ui, LOBBY, cx - 170, 372, cx + 170, 438, "Aufgeben", 0xFFFB8C00, 0xFFFFFFFF, 30);
+            Ui.pill(g, ui, MENU, cx - 170, 460, cx + 170, 526, "Spiel verlassen", 0xFF1E88E5, 0xFFFFFFFF, 28);
+            return;
+        }
         g.setColor(0x99000000);
         g.fillRect(0, 0, vw, Game.VH);
         Ui.panel(g, cx - 230, 150, cx + 230, 570, 0xF0263238);
@@ -1116,6 +1189,7 @@ final class RaceScreen {
         if (!tt) sub.append("  ·  ").append(Settings.DIFFICULTY[game.curDifficulty]);
         if (game.curWeather != Settings.SUN) sub.append("  ·  ").append(Settings.WEATHER[game.curWeather]);
         if (cup()) sub.insert(0, "Meisterschaft, Rennen " + cupRaceNo + "/" + cupRaceCount + "  ·  ");
+        if (multi()) sub.insert(0, "Mehrspieler  ·  ");
         Ui.plainText(g, sub.toString(), cx, 144, 19, Gfx.ALIGN_CENTER, 0xFFB0BEC5, true);
 
         float c1 = cx - 370, c2 = cx - 310, c3 = cx + 90, c4 = cx + 250, c5 = cx + 380;
@@ -1142,7 +1216,7 @@ final class RaceScreen {
                 float ws = 22, room = c3 - 90 - (c2 + 30);
                 while (ws > 15 && g.textWidth(who, ws, c == p) > room) ws -= 1;
                 Ui.plainText(g, who, c2 + 30, y, ws, Gfx.ALIGN_LEFT, col, c == p);
-                String time = c.finished ? M.time(c.finishMs) : "fährt noch ...";
+                String time = c.finished ? M.time(c.finishMs) : c.netGone ? "ausgeschieden" : "fährt noch ...";
                 Ui.plainText(g, time, c3, y, 22, Gfx.ALIGN_RIGHT, col, false);
                 Ui.plainText(g, c.bestLapMs > 0 ? M.time(c.bestLapMs) : "--", c4, y, 22, Gfx.ALIGN_RIGHT, col, false);
                 if (cup()) {
@@ -1200,6 +1274,16 @@ final class RaceScreen {
 
         float by = 590, bh = 66;
         boolean next = cup() && cupAdvanced;
+        if (multi()) {
+            if (!r.allFinished()) {
+                Ui.plainText(g, "Die Liste ändert sich noch, bis alle im Ziel sind.", cx, by - 24, 18, Gfx.ALIGN_CENTER,
+                        0xFF90A4AE, false);
+            }
+            Ui.pill(g, ui, LOBBY, cx - 330, by, cx - 20, by + bh, "Zur Lobby", 0xFF43A047, 0xFFFFFFFF, 28);
+            Ui.pill(g, ui, MENU, cx + 20, by, cx + 330, by + bh, "Spiel verlassen", 0xFF1E88E5, 0xFFFFFFFF, 26);
+            g.restore();
+            return;
+        }
         if (next) {
             Ui.pill(g, ui, NEXT, cx - 390, by, cx - 140, by + bh, cupFinished ? "Siegerehrung" : "Weiter", 0xFF43A047, 0xFFFFFFFF, 28);
         } else {

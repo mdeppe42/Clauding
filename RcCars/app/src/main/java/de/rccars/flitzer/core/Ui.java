@@ -22,13 +22,16 @@ public final class Ui {
         buttons.clear();
     }
 
+    /** Where the screen draws its buttons: shifted by (ox, oy) and scaled by k (a screen drawn smaller to fit). */
+    public float ox, oy, k = 1f;
+
     public Button add(int id, float l, float t, float r, float b) {
         Button bt = pool.isEmpty() ? new Button() : pool.remove(pool.size() - 1);
         bt.id = id;
-        bt.l = l;
-        bt.t = t;
-        bt.r = r;
-        bt.b = b;
+        bt.l = ox + l * k;
+        bt.t = oy + t * k;
+        bt.r = ox + r * k;
+        bt.b = oy + b * k;
         buttons.add(bt);
         return bt;
     }

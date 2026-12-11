@@ -225,6 +225,8 @@ public final class Items {
 
     /** Car c takes an item: a new kind replaces the one it holds, the same kind stacks up to three. */
     void collect(Car c, int kind) {
+        // the device of a remote car hands out its items itself
+        if (c.remote) return;
         if (c.item == kind) {
             if (c.itemCount < MAX_STACK) c.itemCount++;
         } else {
@@ -298,6 +300,45 @@ public final class Items {
         c.itemT = 0;
         c.itemFireWait = 0.3f;
         used[it]++;
+        lastTarget = null;
+        effect(c, it, null);
+        if (race.link != null && !c.remote) race.link.itemUsed(race, c, it, lastTarget);
+        return true;
+    }
+
+    /** The car a missile was sent after by the last {@link #use}. */
+    private Car lastTarget;
+
+    /**
+     * Multiplayer: car c of another player used an item. Projectiles, oil and the pulses are made here
+     * as well; what they do to the cars of this device happens here, their own effects on c over there.
+     */
+    void useRemote(Car c, int kind, Car target) {
+        if (kind <= NONE || kind >= KINDS) return;
+        used[kind]++;
+        effect(c, kind, target);
+    }
+
+    private void effect(Car c, int it, Car target) {
+        if (c.remote) {
+            switch (it) {
+                case TURBO:
+                    race.event(Sfx.TURBO, race.volumeFor(c, 1f));
+                    return;
+                case GHOST:
+                case SHIELD:
+                    race.event(Sfx.SHIELD, race.volumeFor(c, 0.8f));
+                    return;
+                case MAGNET:
+                    race.event(Sfx.MAGNET, race.volumeFor(c, 1f));
+                    return;
+                case SPRING:
+                    race.event(Sfx.SPRING, race.volumeFor(c, 1f));
+                    return;
+                default:
+                    break;
+            }
+        }
         switch (it) {
             case TURBO:
                 // full strength, like the built-in turbo with the best charger; the meter keeps its charge
@@ -312,7 +353,7 @@ public final class Items {
                 if (c == race.player) race.showBanner("Geist!", 0.9f, 0xFFE1F5FE);
                 break;
             case MISSILE:
-                launchMissile(c);
+                launchMissile(c, target);
                 break;
             case BOMB:
                 dropBomb(c);
@@ -344,7 +385,6 @@ public final class Items {
             default:
                 break;
         }
-        return true;
     }
 
     private void spring(Car c) {
@@ -380,7 +420,7 @@ public final class Items {
                 deflect(o);
                 continue;
             }
-            o.jammed = Math.max(o.jammed, 2.8f);
+            if (!o.remote) o.jammed = Math.max(o.jammed, 2.8f);
             hits++;
         }
         jamT = 0.6f;
@@ -395,7 +435,7 @@ public final class Items {
 
     /** A shield takes the hit: it is used up with a flash. */
     private void deflect(Car c) {
-        c.shield = 0;
+        if (!c.remote) c.shield = 0;
         race.event(Sfx.DEFLECT, race.volumeFor(c, 1f));
         for (int k = 0; k < 14; k++) {
             float a = race.rndF() * M.TAU;
@@ -413,7 +453,7 @@ public final class Items {
         return best;
     }
 
-    private void launchMissile(Car c) {
+    private void launchMissile(Car c, Car aim) {
         int i = freeSlot();
         pType[i] = MISSILE;
         pOwner[i] = c;
@@ -421,7 +461,8 @@ public final class Items {
         pLife[i] = 7f;
         pFree[i] = false;
         pLevel[i] = c.level;
-        Car target = aimFor(c);
+        Car target = c.remote ? aim : aimFor(c);
+        lastTarget = target;
         pTarget[i] = target;
         if (target == null) pLife[i] = 2.6f;
         int s;
@@ -700,6 +741,11 @@ public final class Items {
                 continue;
             }
             float f = 1f - d / LIGHTNING_R;
+            if (o.remote) {
+                bolt(o.x, o.y, o.z + 14);
+                hits++;
+                continue;
+            }
             o.shock = Math.max(o.shock, 2.2f + 1.3f * f);
             o.vx *= 0.55f;
             o.vy *= 0.55f;
@@ -768,6 +814,7 @@ public final class Items {
             }
             float f = c == direct ? 1f : 1f - d / radius;
             if (owner != null && owner == race.player && c != owner) playerHits++;
+            if (c.remote) continue;
             blast(c, d > 1e-3f ? dx / d : M.cos(c.a), d > 1e-3f ? dy / d : M.sin(c.a), f);
         }
         // light objects fly away too

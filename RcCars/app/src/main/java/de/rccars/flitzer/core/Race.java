@@ -82,7 +82,40 @@ public final class Race {
         public Ghost ghost;
         /** Time trial: the ghost is shown and replaced by every faster lap. */
         public boolean trial;
+        /** Multiplayer: the field in grid order (replaces the computer cars of {@link #opponents}). */
+        public Entry[] roster;
+        /** Multiplayer: the connection to the other players. */
+        public Link link;
     }
+
+    /** One car of a multiplayer field. */
+    public static final class Entry {
+        public CarSpec spec;
+        public int color;
+        public String name;
+        public Design design;
+        /** Driven on this device (the player's car, or a computer car of the host). */
+        public boolean local;
+        /** A computer driver (on the host's device). */
+        public boolean ai;
+    }
+
+    /**
+     * Multiplayer: the race's connection to the other players. Each device drives its own cars; the
+     * others are moved by what arrives ({@link Car#remote}).
+     */
+    public interface Link {
+        /** Before every simulation step: move the remote cars, apply what the others did. */
+        void step(Race r, float dt);
+
+        /** A car of this device used an item (its effect has started here). */
+        void itemUsed(Race r, Car c, int kind, Car target);
+    }
+
+    /** Multiplayer: the connection, or null. */
+    public final Link link;
+    /** Multiplayer: the countdown waits until all players have loaded the track. */
+    public boolean hold;
 
     public final Options options;
     public final int weather;
@@ -121,10 +154,14 @@ public final class Race {
         this.options = opt;
         this.weather = opt.weather;
         this.gripFactor = weather == Settings.RAIN ? 0.8f : 1f;
+        this.link = opt.link;
+        this.hold = opt.link != null;
         Random r = new Random(opt.rosterSeed != 0 ? opt.rosterSeed : seed);
         int nOpp = M.clamp(opt.opponents, 0, 3);
         int total = nOpp + (withPlayer ? 1 : 0);
         if (total == 0) total = nOpp = 1;
+        Entry[] roster = opt.roster;
+        if (roster != null) total = roster.length;
         cars = new Car[total];
         ai = new AiDriver[total];
         progMark = new float[total];
@@ -142,9 +179,21 @@ public final class Race {
         int d = M.clamp(difficulty, 0, 2);
         Car pl = null;
         for (int i = 0; i < total; i++) {
-            boolean isPlayer = withPlayer && i == total - 1;
+            boolean isPlayer = roster != null ? roster[i].local && !roster[i].ai : withPlayer && i == total - 1;
             Car c;
-            if (isPlayer) {
+            if (roster != null) {
+                Entry e = roster[i];
+                c = new Car(e.spec, e.color, isPlayer ? "Du" : e.name, isPlayer, i + 1);
+                c.design = e.design;
+                c.remote = !e.local;
+                if (c.remote && !e.ai) c.tag = e.name;
+                if (isPlayer) pl = c;
+                if (e.local && e.ai) {
+                    float var = (i - 1) * 0.012f;
+                    float pace = track.def.aiPace;
+                    ai[i] = new AiDriver((SKILL[d] + var) * pace, (CORNER[d] + var) * pace, bias[i % bias.length], seed + i * 31);
+                }
+            } else if (isPlayer) {
                 c = new Car(playerSpec, playerColor, "Du", true, i + 1);
                 pl = c;
             } else {
@@ -160,7 +209,7 @@ public final class Race {
             c.safeIdx = c.idx;
             c.sector = Track.SECTORS - 1;
             c.laps = -1;
-            c.speedMul = isPlayer ? 1f : ai[i].skill;
+            c.speedMul = ai[i] != null ? ai[i].skill : 1f;
             c.weatherGrip = gripFactor;
             cars[i] = c;
         }
@@ -376,9 +425,10 @@ public final class Race {
     public void step(float dt) {
         simTime += dt;
         stateTime += dt;
+        if (link != null) link.step(this, dt);
         if (state == COUNTDOWN) {
             float before = countdown;
-            countdown -= dt;
+            if (!hold) countdown -= dt;
             for (int k = 3; k >= 1; k--) {
                 if (before > k && countdown <= k) event(Sfx.COUNT, 1f);
             }
@@ -401,6 +451,7 @@ public final class Race {
         boolean playerRacing = player != null && !player.finished;
         for (int i = 0; i < cars.length; i++) {
             Car c = cars[i];
+            if (c.remote) continue;
             if (state == COUNTDOWN || c.respawn > 0) {
                 c.inThrottle = 0;
                 c.inBrake = 0;
@@ -417,7 +468,7 @@ public final class Race {
             if (d == null) d = ai[i] = new AiDriver(0.8f, 0.9f, 0f, 99 + i);
             float mul = d.skill;
             if (c.finished) mul *= 0.65f;
-            else if (playerRacing) {
+            else if (playerRacing && link == null) {
                 float diff = c.progress - player.progress;
                 mul *= 1f - M.clamp(diff / 1700f, -1f, 1f) * 0.06f;
             }
@@ -439,12 +490,12 @@ public final class Race {
             }
         }
 
-        for (int i = 0; i < cars.length; i++) physics(cars[i], dt);
+        for (int i = 0; i < cars.length; i++) if (!cars[i].remote) physics(cars[i], dt);
         stepDynamics(dt);
         for (int i = 0; i < critters.length; i++) critters[i].update(dt, this);
         collisions();
 
-        for (int i = 0; i < cars.length; i++) track(cars[i]);
+        for (int i = 0; i < cars.length; i++) if (!cars[i].remote) track(cars[i]);
         if (options.trial && player != null && state != COUNTDOWN && !player.finished) lapRec.track(timeMs() - player.lapStartMs, player);
         items.update(dt);
         rank();
@@ -841,11 +892,16 @@ public final class Race {
     private void collisions() {
         for (int i = 0; i < cars.length; i++) {
             Car c = cars[i];
-            if (c.respawn > 0) continue;
+            if (c.respawn > 0 || c.netGone) continue;
             float fx = M.cos(c.a), fy = M.sin(c.a);
             float off = c.circleOffset(), rad = c.radius();
             for (int k = -1; k <= 1; k += 2) {
                 float cx = c.x + fx * off * k, cy = c.y + fy * off * k;
+                if (c.remote) {
+                    // a car of another player only pushes the loose objects here; its own device moves it
+                    remotePush(c, cx, cy, rad);
+                    continue;
+                }
                 float w = Track.WALL;
                 if (cx - rad < w) hitStatic(c, cx, cy, 1, 0, w - (cx - rad), rad);
                 else if (cx + rad > track.worldW - w) hitStatic(c, cx, cy, -1, 0, cx + rad - (track.worldW - w), rad);
@@ -900,6 +956,26 @@ public final class Race {
         }
         for (int i = 0; i < cars.length; i++) {
             for (int j = i + 1; j < cars.length; j++) carCar(cars[i], cars[j]);
+        }
+    }
+
+    /** A remote car shoves the loose objects it drives into (the car itself is not moved here). */
+    private void remotePush(Car c, float cx, float cy, float rad) {
+        if (c.level != 0) return;
+        for (int j = 0; j < dynamics.size(); j++) {
+            Obstacle o = dynamics.get(j);
+            if (c.z > o.height || !contact(cx, cy, rad, o)) continue;
+            float nx = cn[0], ny = cn[1];
+            o.x -= nx * cn[2];
+            o.y -= ny * cn[2];
+            float rv = (c.vx - o.vx) * nx + (c.vy - o.vy) * ny;
+            if (rv < 0) {
+                float e = o.kind == Obstacle.BALL || o.kind == Obstacle.GOLFBALL ? 0.7f : 0.3f;
+                float im1 = 1f / c.spec.mass, im2 = 1f / o.mass;
+                float jj = -(1 + e) * rv / (im1 + im2);
+                o.vx -= jj * im2 * nx;
+                o.vy -= jj * im2 * ny;
+            }
         }
     }
 
@@ -1003,6 +1079,8 @@ public final class Race {
 
     private void carCar(Car a, Car b) {
         if (a.respawn > 0 || b.respawn > 0 || a.ghost > 0 || b.ghost > 0 || a.phantom > 0 || b.phantom > 0) return;
+        // two cars of other players: their devices sort it out
+        if (a.remote && b.remote || a.netGone || b.netGone) return;
         if (Math.abs(a.z - b.z) > 22 || a.level != b.level) return;
         float fax = M.cos(a.a), fay = M.sin(a.a), fbx = M.cos(b.a), fby = M.sin(b.a);
         float oa = a.circleOffset(), ob = b.circleOffset();
@@ -1018,20 +1096,22 @@ public final class Race {
                 float d = M.sqrt(d2);
                 float nx = dx / d, ny = dy / d, pen = rr - d;
                 float ima = 1f / a.spec.mass, imb = 1f / b.spec.mass;
-                a.x += nx * pen * ima / (ima + imb);
-                a.y += ny * pen * ima / (ima + imb);
-                b.x -= nx * pen * imb / (ima + imb);
-                b.y -= ny * pen * imb / (ima + imb);
+                // a remote car takes its share of the knock on its own device: here only the local one moves
+                float ka = a.remote ? 0f : 1f, kb = b.remote ? 0f : 1f;
+                a.x += nx * pen * ima / (ima + imb) * ka;
+                a.y += ny * pen * ima / (ima + imb) * ka;
+                b.x -= nx * pen * imb / (ima + imb) * kb;
+                b.y -= ny * pen * imb / (ima + imb) * kb;
                 float rv = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
                 if (rv < 0) {
                     float jj = -1.3f * rv / (ima + imb);
-                    a.vx += jj * ima * nx;
-                    a.vy += jj * ima * ny;
-                    b.vx -= jj * imb * nx;
-                    b.vy -= jj * imb * ny;
+                    a.vx += jj * ima * nx * ka;
+                    a.vy += jj * ima * ny * ka;
+                    b.vx -= jj * imb * nx * kb;
+                    b.vy -= jj * imb * ny * kb;
                     float rax = ax - a.x, ray = ay - a.y, rbx = bx - b.x, rby = by - b.y;
-                    a.spin += (rax * ny - ray * nx) * jj * ima * 0.0005f;
-                    b.spin -= (rbx * ny - rby * nx) * jj * imb * 0.0005f;
+                    a.spin += (rax * ny - ray * nx) * jj * ima * 0.0005f * ka;
+                    b.spin -= (rbx * ny - rby * nx) * jj * imb * 0.0005f * kb;
                     if (-rv > 110 && a.hitCooldown <= 0 && b.hitCooldown <= 0) {
                         a.hitCooldown = b.hitCooldown = 0.25f;
                         float vol = Math.max(volumeFor(a, -rv / 450f), volumeFor(b, -rv / 450f));

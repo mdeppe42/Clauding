@@ -1,0 +1,3 @@
+# Der Server braucht nur die Netzwerk-Klassen
+*
+!app/src/main/java/de/rccars/flitzer/core/net/

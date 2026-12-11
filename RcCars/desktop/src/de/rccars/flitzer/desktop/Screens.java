@@ -128,10 +128,17 @@ public final class Screens {
         while (r.state != Race.PLAYER_DONE && guard++ < 60 * 400) game.update(1f / 60f);
     }
 
-    /** Center x of the mode card for mode (cards: championship, single race, time trial). */
+    /** Center x of the mode card for mode (cards: championship, single race, time trial, multiplayer). */
     private float modeX(int mode) {
-        float cx = game.virtualWidth() / 2;
-        return mode == Settings.MODE_CUP ? cx - 312 : (mode == Settings.MODE_TRIAL ? cx + 312 : cx);
+        return modeX(game.virtualWidth(), mode);
+    }
+
+    /** The same for any screen width (the four cards shrink together on narrow screens). */
+    public static float modeX(float vw, int mode) {
+        int idx = mode == Settings.MODE_CUP ? 0 : mode == Settings.MODE_RACE ? 1 : mode == Settings.MODE_TRIAL ? 2 : 3;
+        float w = 290, gap = 20, total = w * 4 + gap * 3;
+        float k = Math.min(1f, (vw - 40) / total);
+        return vw / 2 - total * k / 2 + (idx * (w + gap) + w / 2) * k;
     }
 
     /** From any menu step to the last one (track or championship) of the mode in the settings. */

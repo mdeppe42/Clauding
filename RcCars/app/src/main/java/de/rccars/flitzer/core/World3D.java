@@ -339,6 +339,7 @@ public final class World3D {
         halos(g, sw, sh);
         atmosphere(g, sw, sh);
         missileMarks(g, gg, sw, sh);
+        nameTags(g, sw, sh);
     }
 
     /** The writing on the billboards, on their front faces. */
@@ -822,6 +823,26 @@ public final class World3D {
         if (p != null && p.item == Items.MISSILE && !p.finished && race.state == Race.RUNNING) {
             Car tg = it.aimFor(p);
             if (tg != null && wr.carVisible(tg)) crosshair(g, tg, sw, sh, 0f, 1f, false);
+        }
+    }
+
+    /** Multiplayer: the names of the other players above their cars. */
+    private void nameTags(Gfx g, float sw, float sh) {
+        float s = sh / race.viewH;
+        for (int i = 0; i < race.cars.length; i++) {
+            Car c = race.cars[i];
+            if (c.tag == null || !wr.carVisible(c) || !scene.project(c.x, c.y, c.z + 34, pr)) continue;
+            float px = (pr[0] + 1) * 0.5f * sw, py = (1 - pr[1]) * 0.5f * sh;
+            if (px < -100 || px > sw + 100 || py < -60 || py > sh + 60) continue;
+            float size = M.clamp(15f * s, 11f, 26f);
+            float w = g.textWidth(c.tag, size, true) + size * 1.1f, h = size * 1.45f;
+            float a = c.netGone ? 0.45f : 1f;
+            g.setColor(M.alpha(0xCC1B2333, a));
+            g.fillRoundRect(px - w / 2, py - h, px + w / 2, py, h / 2);
+            g.setColor(M.alpha(c.color, a));
+            g.fillRoundRect(px - w / 2, py - h * 0.18f, px + w / 2, py, h * 0.09f);
+            g.setColor(M.alpha(0xFFFFFFFF, a));
+            g.text(c.tag, px, py - h * 0.32f, size, Gfx.ALIGN_CENTER, true);
         }
     }
 

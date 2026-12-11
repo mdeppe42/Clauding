@@ -19,6 +19,7 @@ public final class Game {
     static final int DESIGN = 7;
     static final int CEREMONY = 8;
     static final int BENCH = 9;
+    static final int MULTI = 10;
 
     public static final int KEY_LEFT = 1;
     public static final int KEY_RIGHT = 2;
@@ -100,6 +101,9 @@ public final class Game {
     final ChallengesScreen challenges;
     final EditorScreen editor;
     final DesignScreen design;
+    /** Multiplayer: the connection, the room and the link of a race with others. */
+    final NetPlay net = new NetPlay(this);
+    final MultiScreen multi;
     /** Where the editor's test drive returns to. */
     boolean testDrive;
 
@@ -138,6 +142,7 @@ public final class Game {
         challenges = new ChallengesScreen(this);
         editor = new EditorScreen(this);
         design = new DesignScreen(this);
+        multi = new MultiScreen(this);
         applyAudio();
         applyQuality();
         synth.setSong(Music.MENU);
@@ -334,6 +339,7 @@ public final class Game {
         dt = Math.min(dt, 0.1f);
         time += dt;
         bench.tick(dt);
+        net.update(dt);
         switch (screen) {
             case BENCH:
                 break;
@@ -365,6 +371,9 @@ public final class Game {
                 break;
             case CEREMONY:
                 ceremony.update(dt);
+                break;
+            case MULTI:
+                multi.update(dt);
                 break;
             default:
                 menu.update(dt);
@@ -423,6 +432,9 @@ public final class Game {
             case BENCH:
                 bench.render(g);
                 break;
+            case MULTI:
+                multi.render(g);
+                break;
             default:
                 menu.render(g);
                 break;
@@ -456,7 +468,7 @@ public final class Game {
         Ui.text(g, d.name, vw / 2, cy, 50, Gfx.ALIGN_CENTER, 0xFFFFFFFF);
         String sub = curMode == Settings.MODE_CUP
                 ? "Meisterschaft · Rennen " + (Math.max(0, settings.cupRace) + 1) + " von " + settings.cupTracks.length
-                : d.subtitle;
+                : curMode == Settings.MODE_MULTI ? "Mehrspieler · " + net.peers.size() + " Spieler" : d.subtitle;
         if (curVariant != 0) sub += "  ·  " + Settings.VARIANTS[curVariant];
         if (curWeather != Settings.SUN) sub += "  ·  " + Settings.WEATHER[curWeather];
         Ui.plainText(g, sub, vw / 2, cy + 36, 22, Gfx.ALIGN_CENTER, 0xFFB0BEC5, false);
@@ -476,10 +488,57 @@ public final class Game {
         screen = s;
         clearPointers();
         if (s == MENU) menu.ui.press(-1);
+        if (s == MULTI) multi.open();
+    }
+
+    /** Multiplayer: the host started a race; this phone loads it with the common seed. */
+    void startNetRace(int track, int variant, int weather, int laps, int difficulty, long seed) {
+        if (screen == LOADING) cancelLoading();
+        if (screen == RACE && race != null) {
+            race.stopReplay();
+            releaseWorld3();
+        }
+        settings.save();
+        testDrive = false;
+        curMode = Settings.MODE_MULTI;
+        curTrack = hasTrack(track) ? track : 0;
+        curVariant = variant;
+        curWeather = weather;
+        curLaps = laps;
+        curDifficulty = difficulty;
+        screen = LOADING;
+        loadT = 0;
+        backdrop.trim();
+        sfx(Sfx.CLICK, 1f);
+        setRaceLight();
+        rosterSeed = seed;
+        loadGl(createRace(rosterSeed));
+    }
+
+    /** Multiplayer: the room was entered (from the car choice or a reconnect): the lobby shows. */
+    void netRoomEntered() {
+        if (screen != RACE && screen != LOADING && screen != MULTI) show(MULTI);
+    }
+
+    /** The app closes: leave a multiplayer game and close an own one. */
+    public void netShutdown() {
+        net.disconnect();
+    }
+
+    /** Multiplayer: from the race back to the room. */
+    void toLobby() {
+        if (screen != RACE && screen != LOADING) net.raceLeft();
+        toMenu();
+        show(MULTI);
     }
 
     /** Takes the race setup from the menu (or the championship) and loads the track. */
     void startRace() {
+        if (settings.mode == Settings.MODE_MULTI) {
+            // races with others are started by the host in the room
+            show(MULTI);
+            return;
+        }
         settings.save();
         testDrive = false;
         curMode = settings.mode;
@@ -734,6 +793,7 @@ public final class Game {
         }
         if (r == null) r = createRace(rosterSeed);
         newRace(r);
+        if (curMode == Settings.MODE_MULTI) net.raceLoaded(r);
         screen = RACE;
         synth.setSong(1 + defs[curTrack].theme);
         applyAudio();
@@ -743,6 +803,7 @@ public final class Game {
 
     private Race createRace(long seed) {
         if (bench.running()) return bench.createRace();
+        if (curMode == Settings.MODE_MULTI) return net.createRace(track(curTrack, curVariant));
         Race.Options o = new Race.Options();
         o.weather = curWeather;
         o.assist = settings.assist;
@@ -783,6 +844,7 @@ public final class Game {
 
     void toMenu() {
         if (screen == LOADING) cancelLoading();
+        if (curMode == Settings.MODE_MULTI && (screen == RACE || screen == LOADING)) net.raceLeft();
         boolean fromTest = testDrive;
         testDrive = false;
         screen = fromTest ? EDITOR : MENU;
@@ -845,6 +907,8 @@ public final class Game {
                 return design.ui;
             case CEREMONY:
                 return ceremony.ui;
+            case MULTI:
+                return multi.ui;
             default:
                 return menu.ui;
         }
@@ -876,6 +940,9 @@ public final class Game {
                 break;
             case CEREMONY:
                 ceremony.click(b);
+                break;
+            case MULTI:
+                multi.click(b);
                 break;
             default:
                 menu.click(b);
@@ -950,6 +1017,7 @@ public final class Game {
         design.ui.press(-1);
         design.cancelPointers();
         ceremony.ui.press(-1);
+        multi.ui.press(-1);
         bench.ui.press(-1);
     }
 
@@ -1007,6 +1075,9 @@ public final class Game {
             case CEREMONY:
                 ceremony.key(code);
                 break;
+            case MULTI:
+                multi.key(code);
+                break;
             default:
                 break;
         }
@@ -1030,7 +1101,8 @@ public final class Game {
                 raceScreen.back();
                 return true;
             case LOADING:
-                toMenu();
+                if (curMode == Settings.MODE_MULTI) toLobby();
+                else toMenu();
                 return true;
             case EDITOR:
                 editor.back();
@@ -1040,6 +1112,9 @@ public final class Game {
                 return true;
             case CEREMONY:
                 ceremony.key(KEY_BACK);
+                return true;
+            case MULTI:
+                multi.back();
                 return true;
             default:
                 show(MENU);
@@ -1080,7 +1155,10 @@ public final class Game {
     public void glLost() {
         glGfx = null;
         glGeneration++;
-        if (screen == LOADING || screen == RACE) toMenu();
+        if (screen == LOADING || screen == RACE) {
+            if (curMode == Settings.MODE_MULTI) toLobby();
+            else toMenu();
+        }
         synchronized (this) {
             // their GPU objects went with the context
             ground3 = null;
@@ -1097,7 +1175,8 @@ public final class Game {
     public void onPause() {
         // measurements with the app in the background mean nothing: the test stops, the results so far stay
         bench.cancel("unterbrochen (App im Hintergrund)");
-        if (screen == RACE) raceScreen.autoPause();
+        // a race with others goes on without this phone: its car stands still until it comes back
+        if (screen == RACE && curMode != Settings.MODE_MULTI) raceScreen.autoPause();
         clearPointers();
         settings.save();
     }

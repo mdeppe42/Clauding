@@ -6,6 +6,9 @@
 #   ./build.sh shots    -> Screenshots nach build/shots (OpenGL über LWJGL, headless mit xvfb-run)
 #   ./build.sh bench    -> Leistungstest auf dem Desktop nach build/bench
 #   ./build.sh play     -> Spiel im Desktop-Fenster (OpenGL, braucht einen Bildschirm)
+#   ./build.sh nettest  -> Mehrspieler-Test: Relay und zwei Spiele fahren im selben Prozess gegeneinander
+#   ./build.sh nettest host:port -> dasselbe über einen laufenden Server (z. B. den Docker-Container)
+#   ./build.sh server   -> Mehrspieler-Server (Relay) ohne Docker starten, Port 47800 oder ./build.sh server <port>
 #
 # Werkzeuge werden gesucht in $ANDROID_HOME/build-tools/<neueste> oder /usr/lib/android-sdk
 # (Debian/Ubuntu: apt install android-sdk android-sdk-platform-23).
@@ -57,6 +60,7 @@ case "${1:-apk}" in
     shots|glshots)
         desktop_gl_compile
         gl_run de.rccars.flitzer.desktop.Screens build/shots "${2:-2400}" "${3:-1080}" all
+        gl_run de.rccars.flitzer.core.NetShots build/shots "${2:-2400}" "${3:-1080}"
         exit 0 ;;
     bench)
         desktop_gl_compile
@@ -67,12 +71,22 @@ case "${1:-apk}" in
         shift
         java -cp "build/deskgl:$LWJGL_CP" de.rccars.flitzer.desktopgl.GlWindow "$@"
         exit 0 ;;
+    nettest)
+        desktop_compile
+        shift
+        java -Dstdout.encoding=UTF-8 -cp build/desk de.rccars.flitzer.core.NetTest "$@"
+        exit 0 ;;
+    server)
+        rm -rf build/server && mkdir -p build/server
+        javac -encoding UTF-8 -Xlint:-options -d build/server app/src/main/java/de/rccars/flitzer/core/net/*.java
+        shift
+        exec java -Dstdout.encoding=UTF-8 -cp build/server de.rccars.flitzer.core.net.RelayMain "$@" ;;
     icons)
         desktop_compile
         java -Djava.awt.headless=true -cp build/desk de.rccars.flitzer.desktop.IconGen app/src/main/res build/icon512.png
         exit 0 ;;
     apk) ;;
-    *) die "unbekannter Befehl: $1 (apk | test | shots | bench | play | icons)" ;;
+    *) die "unbekannter Befehl: $1 (apk | test | nettest | server | shots | bench | play | icons)" ;;
 esac
 
 # ---------------------------------------------------------------- tools
@@ -98,8 +112,8 @@ echo "SDK:       $SDK_DIR"
 echo "Tools:     $BT"
 echo "Plattform: $PLATFORM_JAR"
 
-VERSION_CODE=12
-VERSION_NAME=5.0.0
+VERSION_CODE=13
+VERSION_NAME=5.1.0
 
 rm -rf "$OUT" && mkdir -p "$OUT/classes" "$OUT/dex" apk
 

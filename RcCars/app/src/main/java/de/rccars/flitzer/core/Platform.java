@@ -29,4 +29,29 @@ public interface Platform {
 
     /** Hands a text to the system's share sheet (the desktop saves it to a file). */
     void share(String subject, String text);
+
+    /**
+     * Multiplayer in the local network: keeps Wi-Fi awake at full speed and lets the broadcasts of the game
+     * search through while on.
+     */
+    void netLock(boolean on);
+
+    /** The answer to {@link #askText}: the text, or null if the player cancelled. Comes on the game thread. */
+    interface TextReply {
+        void text(String s);
+    }
+
+    /** Asks the player for a line of text (name, server address, room code) with the system keyboard. */
+    void askText(String title, String hint, String initial, TextReply reply);
+
+    /** The answer to {@link #wifiDirect}: the network's name and password, or an error text. Comes on the game thread. */
+    interface WifiReply {
+        void group(String name, String password, String error);
+    }
+
+    /**
+     * Wi-Fi Direct: on opens a network this phone hosts (the others join it like a hotspot), off closes it.
+     * Platforms without it reply with an error.
+     */
+    void wifiDirect(boolean on, WifiReply reply);
 }

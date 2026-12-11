@@ -52,6 +52,7 @@ public final class MainActivity extends Activity implements Platform, Storage, S
     /** True while the OpenGL view runs (read by the game thread). */
     private volatile boolean glActive;
     private volatile float refreshHz = 60f;
+    private AndroidNet net;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -75,6 +76,12 @@ public final class MainActivity extends Activity implements Platform, Storage, S
         accelerometer = sensors != null ? sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) : null;
         vibrator = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
 
+        net = new AndroidNet(this, new Runnable() {
+            @Override
+            public void run() {
+                hideSystemUi();
+            }
+        });
         game = new Game(this);
         audio = new AndroidAudio(game.synth);
         if (!glSupported()) {
@@ -168,6 +175,20 @@ public final class MainActivity extends Activity implements Platform, Storage, S
         audio.stop();
         updateTilt();
         super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (net != null) net.destroy();
+        // the game thread is paused by now: the connection and an own game are closed from here
+        if (game != null) game.netShutdown();
+        super.onDestroy();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        if (requestCode == AndroidNet.PERMISSION_REQUEST) net.permissionsAnswered();
+        hideSystemUi();
     }
 
     @Override
@@ -441,6 +462,43 @@ public final class MainActivity extends Activity implements Platform, Storage, S
                 } catch (RuntimeException e) {
                     Toast.makeText(MainActivity.this, "Teilen geht hier nicht: " + e.getMessage(), Toast.LENGTH_LONG).show();
                 }
+            }
+        });
+    }
+
+    // ------------------------------------------------------------------ multiplayer
+
+    @Override
+    public void netLock(boolean on) {
+        net.lock(on);
+    }
+
+    @Override
+    public void askText(String title, String hint, String initial, final TextReply reply) {
+        net.askText(title, hint, initial, new TextReply() {
+            @Override
+            public void text(final String s) {
+                onGame(new Runnable() {
+                    @Override
+                    public void run() {
+                        reply.text(s);
+                    }
+                });
+            }
+        });
+    }
+
+    @Override
+    public void wifiDirect(boolean on, final WifiReply reply) {
+        net.wifiDirect(on, reply == null ? null : new WifiReply() {
+            @Override
+            public void group(final String name, final String password, final String error) {
+                onGame(new Runnable() {
+                    @Override
+                    public void run() {
+                        reply.group(name, password, error);
+                    }
+                });
             }
         });
     }
