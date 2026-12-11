@@ -400,6 +400,12 @@ GPU-Effekte schon, und die sind eingebaut.**
   * Die Winkelkorrektur sitzt auf halber Höhe; der Rest-Versatz liegt im Menü unter 1 Pixel statt
     bei ±2,6 Pixeln.
   * Jedes Bild ist auf seinen Inhalt zugeschnitten, das spart etwa 60 % Speicher.
+  * Seit 4.5.1 zappelt das Auto auf dem Drehteller auch dann nicht mehr, wenn seine Bilder noch im
+    Hintergrund gerechnet werden (nach einem Autowechsel oder einem Rennen): Es wird zwischen den
+    nächsten fertigen Bildern überblendet, neue Bilder werden weich eingeblendet, und gerechnet wird
+    zuerst eine grobe Runde ab dem sichtbaren Winkel, dann die Winkel, zu denen sich das Auto als Nächstes
+    dreht. Gemessen (am PC nachgestellt, ein Bild pro 0,1–0,25 s): Die Räder springen von Bild zu Bild
+    nur noch halb so weit, im Mittel ist die Bewegung etwa doppelt so ruhig.
 
   Was vorgerenderte Autos nicht von selbst können, ist Licht aus wechselnder Richtung (z. B. eine
   Explosion, die nur eine Seite anstrahlt). Das löst seit 4.2 die Normalen-Karte (nächster Punkt).

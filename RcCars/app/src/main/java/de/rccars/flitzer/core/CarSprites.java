@@ -19,6 +19,8 @@ public final class CarSprites {
     private final GImage[] body, mud, nrm;
     /** Where each (cropped) picture starts inside the full frame, in its own pixels. */
     private final int[] bodyX, bodyY, mudX, mudY, nrmX, nrmY;
+    /** When the background baker finished each picture (System.nanoTime), 0 for pictures baked otherwise. */
+    private final long[] born;
     private final int w, h, ox, oy;
     private final String key;
     private int baked;
@@ -46,6 +48,7 @@ public final class CarSprites {
         ox = fr[2];
         oy = fr[3];
         body = new GImage[angles];
+        born = new long[angles];
         mud = new GImage[angles];
         bodyX = new int[angles];
         bodyY = new int[angles];
@@ -148,7 +151,8 @@ public final class CarSprites {
                     }
                 }
             }, "bake-preview");
-            worker.setPriority(Thread.MIN_PRIORITY);
+            // a little below normal: fast enough for the turning car, the screen still comes first
+            worker.setPriority(Thread.NORM_PRIORITY - 1);
             worker.start();
         }
     }
@@ -162,15 +166,46 @@ public final class CarSprites {
     }
 
     /**
-     * Bakes the missing angles from coarse to fine: first every eighth or so, so the whole turn is
-     * covered after a few pictures (a turning car shows the nearest one meanwhile), then the rest.
+     * Bakes the missing angles: first a coarse turn (about twelve pictures), so every angle has
+     * pictures nearby to cross-fade, then the angles the car turns to next, a little ahead of the
+     * one on the screen, so the exact pictures are ready when the car gets there.
      */
     private void bakeCoarseFirst(CarBaker baker) {
         int step = 1;
         while (angles / (step * 2) >= 12) step *= 2;
-        for (; step >= 1 && !cancelled; step /= 2) {
-            for (int k = 0; k < angles && !cancelled; k += step) bakeAngle(baker, k);
+        int n = angles / step, c0, dir;
+        synchronized (this) {
+            // the coarse turn starts at the angle on the screen and runs the way the car turns
+            dir = shownDir;
+            c0 = shown == shown ? (dir > 0 ? (int) Math.ceil(shown / step) : (int) Math.floor(shown / step)) : 0;
         }
+        for (int i = 0; i < n && !cancelled; i++) bakeAngle(baker, (((c0 + i * dir) % n + n) % n) * step, true);
+        while (!cancelled) {
+            int k = nextMissing();
+            if (k < 0) break;
+            bakeAngle(baker, k, true);
+        }
+    }
+
+    /** Fractional picture index last drawn and the direction it moves in (for the bake order). */
+    private float shown = Float.NaN;
+    private int shownDir = 1;
+
+    private synchronized void noteShown(float fa) {
+        if (baked >= angles) return;
+        if (shown == shown && Math.abs(fa - shown) > 1e-4f) shownDir = fa > shown ? 1 : -1;
+        shown = fa;
+    }
+
+    /** The missing angle the car reaches next (two pictures ahead of the screen), or -1. */
+    private synchronized int nextMissing() {
+        if (baked >= angles) return -1;
+        int start = shown == shown ? (int) Math.floor(shown) + (shownDir > 0 ? 2 : -1) : 0;
+        for (int d = 0; d < angles; d++) {
+            int k = ((start + d * shownDir) % angles + angles) % angles;
+            if (body[k] == null) return k;
+        }
+        return -1;
     }
 
     /** Bakes every angle that is still missing (call from a worker thread or while loading). */
@@ -182,6 +217,11 @@ public final class CarSprites {
     private final Object bakeLock = new Object();
 
     private void bakeAngle(CarBaker baker, int k) {
+        bakeAngle(baker, k, false);
+    }
+
+    /** Bakes picture k; fadeIn marks it as new, so it is faded in instead of popping up. */
+    private void bakeAngle(CarBaker baker, int k, boolean fadeIn) {
         synchronized (bakeLock) {
             if (body[k] != null || cancelled) return;
             int[] px = new int[w * h];
@@ -205,6 +245,7 @@ public final class CarSprites {
                 body[k] = img;
                 bodyX[k] = box[0];
                 bodyY[k] = box[1];
+                born[k] = fadeIn ? Math.max(1L, now()) : 0L;
                 baked++;
             }
         }
@@ -341,25 +382,27 @@ public final class CarSprites {
         k0 %= angles;
         if (k0 < 0) k0 += angles;
         int k1 = (k0 + 1) % angles;
-        int near = t < 0.5f ? k0 : k1;
-        GImage img = picture(near, bakeNow);
-        boolean exact = img != null;
-        if (img == null) {
-            // still baking: the nearest picture there is, bent to this angle
-            near = nearestBaked(near);
-            if (near < 0) return false;
-            img = picture(near, false);
-            if (img == null) return false;
+        noteShown(fa);
+        if (bakeNow) {
+            picture(t < 0.5f ? k0 : k1, true);
+            if (blend) picture(t < 0.5f ? k1 : k0, true);
         }
+        // the nearest finished picture at or before the angle and the one at or after it; while
+        // baking these can be a few steps apart, they are cross-faded all the same, so the car
+        // turns smoothly instead of jumping from one stand-in to the next
+        long now = now();
+        float fade = pair(k0, k1, t, now, false, pairB);
+        if (fade < 0) return false;
         float zm = zMid();
         float alpha = g.alpha();
-        // the nearer picture fully, the other one faded in on top: (1 - t) * k0 + t * k1 inside the car
-        place(g, near, img, false, 1f, x, y, z, a, pitch, roll, zm, alpha, lights);
-        float other = Math.min(t, 1f - t);
-        if (blend && exact && other > 0.01f) {
-            int ko = near == k0 ? k1 : k0;
-            GImage io = picture(ko, bakeNow);
-            if (io != null) place(g, ko, io, false, other, x, y, z, a, pitch, roll, zm, alpha, lights);
+        int near;
+        if (fade >= 1f || pair(k0, k1, t, now, true, pairA) < 0) {
+            near = drawPair(g, pairB, 1f, blend, x, y, z, a, pitch, roll, zm, alpha, lights);
+        } else {
+            // a picture that was just baked is faded in over the pictures there were before
+            int nearA = drawPair(g, pairA, 1f, blend, x, y, z, a, pitch, roll, zm, alpha, lights);
+            int nearB = drawPair(g, pairB, fade, blend, x, y, z, a, pitch, roll, zm, alpha, lights);
+            near = fade >= 0.5f ? nearB : nearA;
         }
         if (dirt > 0.02f) {
             GImage mi;
@@ -372,15 +415,74 @@ public final class CarSprites {
         return true;
     }
 
-    /** The baked angle closest to k, or -1 if none is baked yet. */
-    private synchronized int nearestBaked(int k) {
-        if (body[k] != null) return k;
-        for (int d = 1; d <= angles / 2; d++) {
-            int a = (k + d) % angles, b = ((k - d) % angles + angles) % angles;
-            if (body[a] != null) return a;
-            if (body[b] != null) return b;
+    /** Clock for the fade-in; tests set testNow to run on simulated time. */
+    static long testNow;
+
+    private static long now() {
+        return testNow != 0 ? testNow : System.nanoTime();
+    }
+
+    /** Seconds over which a picture from the background baker is faded in. */
+    private static final float FADE_IN = 0.3f;
+    // scratch for the two picture pairs of a frame: lo, hi (indices), dlo, dhi (steps away)
+    private final float[] pairA = new float[4], pairB = new float[4];
+
+    /**
+     * The finished pictures around the angle (k0 + t steps): the nearest at or before it and the
+     * nearest at or after it, into out. With matureOnly, pictures still fading in are skipped.
+     * Returns how far the pair has faded in (1 = fully), or -1 if there is no picture.
+     */
+    private synchronized float pair(int k0, int k1, float t, long now, boolean matureOnly, float[] out) {
+        long young = (long) (FADE_IN * 1e9f);
+        int lo = -1, hi = -1;
+        float dlo = 0, dhi = 0;
+        for (int d = 0; d < angles; d++) {
+            int k = (k0 - d + angles) % angles;
+            if (body[k] != null && !(matureOnly && born[k] != 0 && now - born[k] < young)) {
+                lo = k;
+                dlo = t + d;
+                break;
+            }
         }
-        return -1;
+        for (int d = 0; d < angles; d++) {
+            int k = (k1 + d) % angles;
+            if (body[k] != null && !(matureOnly && born[k] != 0 && now - born[k] < young)) {
+                hi = k;
+                dhi = 1f - t + d;
+                break;
+            }
+        }
+        if (lo < 0 || hi < 0) return -1f;
+        out[0] = lo;
+        out[1] = hi;
+        out[2] = dlo;
+        out[3] = dhi;
+        return Math.min(fadeOf(lo, now), fadeOf(hi, now));
+    }
+
+    private float fadeOf(int k, long now) {
+        if (born[k] == 0) return 1f;
+        return M.clamp((now - born[k]) / (FADE_IN * 1e9f), 0f, 1f);
+    }
+
+    /** Draws a pair from {@link #pair}: the nearer picture fully, the other faded in on top by its share. */
+    private int drawPair(Gfx g, float[] pr, float opacity, boolean blend, float x, float y, float z, float a, float pitch,
+                         float roll, float zm, float alpha, CarLights lights) {
+        int lo = (int) pr[0], hi = (int) pr[1];
+        float dlo = pr[2], dhi = pr[3];
+        boolean loNear = dlo <= dhi;
+        int near = loNear ? lo : hi, ko = loNear ? hi : lo;
+        GImage in, io;
+        synchronized (this) {
+            in = body[near];
+            io = body[ko];
+        }
+        if (in == null) return near;
+        place(g, near, in, false, opacity, x, y, z, a, pitch, roll, zm, alpha, lights);
+        float other = Math.min(dlo, dhi) / (dlo + dhi);
+        if (blend && lo != hi && other > 0.01f && io != null)
+            place(g, ko, io, false, opacity * other, x, y, z, a, pitch, roll, zm, alpha, lights);
+        return near;
     }
 
     /**

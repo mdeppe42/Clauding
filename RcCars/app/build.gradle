@@ -10,8 +10,8 @@ android {
         applicationId 'de.rccars.flitzer'
         minSdk 21
         targetSdk 34
-        versionCode 10
-        versionName '4.5'
+        versionCode 11
+        versionName '4.5.1'
     }
 
     // same key as build.sh, so both builds can update each other on the phone
