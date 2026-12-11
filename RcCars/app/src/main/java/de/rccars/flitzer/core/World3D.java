@@ -760,7 +760,8 @@ public final class World3D {
             g.setColor(M.alpha(0xFFE3F2FD, 0.45f * race.items.flash));
             g.fillRect(0, 0, sw, sh);
         }
-        if (quality > 0) {
+        // the scene shader has its own vignette
+        if (quality > 0 && !wr.shaders) {
             float rad = Math.max(sw, sh) * 0.75f;
             g.radialGradient(sw / 2, sh / 2, rad, 0x00000000, th.night || wr.evening ? 0x70000000 : 0x38000000);
             g.fillRect(0, 0, sw, sh);
@@ -769,6 +770,18 @@ public final class World3D {
     }
 
     private final float[] pr = new float[3], arc = new float[18];
+
+    /** Shock waves of the explosions for the scene shader, at their place in the 3D picture of size sw x sh. */
+    void shocks(Fx fx, float sw, float sh) {
+        float s = sh / race.viewH;
+        Items it = race.items;
+        for (int i = 0; i < Items.MAXE && fx.shocks < 4; i++) {
+            if (it.eT[i] <= 0 || !scene.project(it.eX[i], it.eY[i], it.eZ[i], pr)) continue;
+            float age = 1f - it.eT[i] / 0.45f;
+            float k = 1f - age;
+            fx.addShock((pr[0] + 1) * 0.5f * sw, (1 - pr[1]) * 0.5f * sh, (12f + age * 150f) * s, 7f * s * k * k);
+        }
+    }
 
     /** Crosshairs on the cars that missiles are after (and on the target of the player's own missile). */
     private void missileMarks(Gfx g, GlGfx gg, float sw, float sh) {

@@ -78,10 +78,13 @@ public final class WorldRenderer {
 
     /** The 3D renderer that draws the race instead while OpenGL is on (null: pictures). */
     public World3D w3;
+    /** The last picture came from the 3D renderer. */
+    private boolean drew3;
 
     public void draw(Gfx g, float sw, float sh, float dt) {
         de.rccars.flitzer.core.gl.GlGfx gg = g.gl();
-        if (w3 != null && gg != null) {
+        drew3 = w3 != null && gg != null;
+        if (drew3) {
             w3.draw(g, gg, sw, sh, dt);
             return;
         }
@@ -813,6 +816,10 @@ public final class WorldRenderer {
             Fx.tint(fx.lightTint, 1.04f, 1.01f, 0.95f);
         }
         // shock waves: a ring of displaced picture racing outwards from each explosion
+        if (drew3) {
+            w3.shocks(fx, sw, sh);
+            return;
+        }
         float s = sh / race.viewH;
         Items it = race.items;
         for (int i = 0; i < Items.MAXE && fx.shocks < 4; i++) {

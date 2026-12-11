@@ -123,6 +123,7 @@ public final class GlGfx implements Gfx {
         atlas = 0;
         layerPool.clear();
         layerDepth = 0;
+        sceneOpen = false;
     }
 
     /** Starts a frame drawn into framebuffer fbo (0: the screen) of the given size. */
@@ -142,6 +143,7 @@ public final class GlGfx implements Gfx {
         strokeW = 1f;
         blend = BLEND_NORMAL;
         layerDepth = 0;
+        sceneOpen = false;
         gl.bindFramebuffer(Gl.FRAMEBUFFER, fbo);
         gl.viewport(0, 0, w, h);
         gl.disable(Gl.SCISSOR_TEST);
@@ -1301,18 +1303,48 @@ public final class GlGfx implements Gfx {
 
     // ------------------------------------------------------------------ effects the canvas path has (done in 3D here)
 
+    private GlPost post;
+    /** The scene effect is open: its picture goes into a layer until endFx. */
+    private boolean sceneOpen;
+    /** Transform when the scene effect began (maps the positions of shock waves to pixels). */
+    private float fxA, fxD, fxE, fxF;
+
     @Override
     public int fxLevel() {
-        return FX_NONE;
+        return FX_SHADERS;
     }
 
     @Override
     public boolean beginFx(int layer) {
-        return false;
+        // the ground of the 3D world has its own water shader; only the whole picture is done here
+        if (layer != Fx.SCENE || sceneOpen) return false;
+        if (post == null) post = new GlPost(gl);
+        if (!post.prepare(generation)) return false;
+        beginLayer();
+        sceneOpen = true;
+        fxA = ma;
+        fxD = md;
+        fxE = me;
+        fxF = mf;
+        return true;
     }
 
     @Override
     public void endFx(int layer, Fx fx) {
+        if (layer != Fx.SCENE || !sceneOpen || layerDepth <= 0) return;
+        sceneOpen = false;
+        flush();
+        layerDepth--;
+        Layer l = layerPool.get(layerDepth);
+        if (layerDepth < strokeIds.length) strokeId = strokeIds[layerDepth];
+        gl.disable(Gl.SCISSOR_TEST);
+        if (l.msFbo != 0) {
+            gl.bindFramebuffer(Gl.READ_FRAMEBUFFER, l.msFbo);
+            gl.bindFramebuffer(Gl.DRAW_FRAMEBUFFER, l.resolveFbo);
+            gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, Gl.COLOR_BUFFER_BIT, Gl.NEAREST);
+        }
+        post.run(l.tex, currentFbo(), width, height, fx, fx.shaders, fxA, fxD, fxE, fxF);
+        resetState();
     }
 
     @Override
