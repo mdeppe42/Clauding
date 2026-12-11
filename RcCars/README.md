@@ -164,7 +164,8 @@ Alle Strecken, Autos und Grafiken sind eigene Entwürfe.
 * **Optionen:** Ton, Musik, Lenkung (Tasten / Joystick / Neigen), Lenkhilfe, Grafikqualität
   (Niedrig / Mittel / Hoch), **Shader-Effekte** (nur bei Grafik „Hoch“ und ab Android 13),
   **Miniatur-Look** (Tilt-Shift-Unschärfe oben und unten, nur bei Grafik „Hoch“ und ab Android 12)
-  und Akkusparmodus (30 Bilder pro Sekunde, weniger Effekte)
+  und Akkusparmodus (30 Bilder pro Sekunde, weniger Effekte); dazu der **Leistungstest** (2D und 3D im
+  Vergleich, siehe unten)
 * **Lackiererei** (Autoauswahl → Gestalten): Lackierung, Akzentfarbe, Startnummer, Zufallsdesign; selbst
   malen mit Pinsel, Radierer und Füllen; Reifen, Felgen, Spoiler, Antenne, Helm, Unterbodenlicht,
   Turboflamme, Scheinwerfer; freigeschaltete Sonderdesigns. Gespeichert pro Auto, die Gegner fahren eigene Lackierungen mit Aufklebern.
@@ -286,6 +287,7 @@ app/src/main/java/de/rccars/flitzer/
   MainActivity, GameView, AndroidGfx, AndroidImage, AndroidAudio   Android-Anbindung
   core/Game, MenuScreen, RaceScreen, Ui                            Bildschirme (Menü in Schritten), Preisgeld, Laden
   core/OptionsScreen, GarageScreen, ChallengesScreen               Optionen, Tuning, Erfolge
+  core/Bench, Perf; GpuStats, GlTimer                              Leistungstest (Ablauf, Ergebnisseite; Messwerte auf Android)
   core/Backdrop, BackdropArt, ScenePainter, RoomArt, StadiumArt    Menü-Hintergründe in Ebenen (Strecke, Werkstatt, Lackierhalle, Ruhmeshalle, Stadion)
   core/CeremonyScreen                                              Siegerehrung nach der Meisterschaft
   core/Design, DesignScreen, SpecialDesigns                        Lackierungen, Malraster, Teile, Lackiererei, Sonderdesigns
@@ -385,6 +387,37 @@ java -Dgl=1 -cp build/deskgl:<lwjgl-jars> de.rccars.flitzer.desktop.Screens buil
 java -cp build/deskgl:<lwjgl-jars> de.rccars.flitzer.core.CarGallery build/cars    # Autos sauber, schlammig, nass
 java -cp build/deskgl:<lwjgl-jars> de.rccars.flitzer.core.CritGallery build/crits  # Tiere
 java -cp build/deskgl:<lwjgl-jars> de.rccars.flitzer.core.PropGallery build/props  # Hindernisse und Deko
+```
+
+## Leistungstest (Optionen → Leistungstest)
+
+Der Test lässt das Spiel ohne Eingriff zweimal laufen, zuerst mit der 2D-Grafik (vorberechnete
+Bilder), dann mit der 3D-Grafik, jeweils in zwei Abschnitten:
+
+1. **Ruhig, 15 s:** Seerosenteich bei Sonne, nur das eigene Auto, keine Extras.
+2. **Aufwändig, 25 s:** Geisterfriedhof bei Nacht und Regen, vier Autos mit Waffen, dazu alle 0,9 s
+   eine Explosion neben der Fahrbahn, alle 1,7 s ein Blitz und laufend neue Raketen und Bomben.
+
+Das Auto fährt per Autopilot, Startampel und Ladezeit zählen nicht mit (die Ladezeit steht extra in der
+Tabelle). Gemessen wird mit der Grafikstufe aus den Optionen; der Akkusparmodus ist während des Tests aus
+und wird danach wiederhergestellt, ebenso die gewählte Grafik (2D oder 3D). Abbrechen über „Abbrechen“,
+die Zurück-Taste oder durch Verlassen der App.
+
+| Wert | Woher |
+|---|---|
+| Bilder/s, langsamste 1 % | Abstand zwischen zwei Bildern des Spiels |
+| Rechenzeit je Bild | Zeit für Spiellogik und Zeichenbefehle eines Bildes |
+| CPU-Last, Kerne belegt | Rechenzeit des ganzen App-Prozesses (alle Threads) je Sekunde, geteilt durch die Kernzahl |
+| Spiel-Thread ausgelastet | Rechenzeit des Threads, der Spiel und Zeichnen ausführt |
+| GPU-Zeit je Bild | 3D: Zeitmessung auf dem Grafikchip (`GL_EXT_disjoint_timer_query`); 2D: Android-Bildstatistik (ab Android 12) |
+| GPU-Last | Auslastungswert des Grafiktreibers, wenn lesbar (Adreno/Qualcomm, viele Mali- und MediaTek-Geräte); sonst geschätzt als GPU-Zeit × Bilder/s (mit „≈“ markiert) |
+
+Die Ergebnisseite zeigt die Tabelle und den Verlauf je halbe Sekunde (Bilder/s, CPU-Last, GPU-Last);
+„Teilen“ schickt die Zusammenfassung mit allen Messpunkten als Text (CSV mit `;`). Nicht jedes Handy
+gibt alle Werte heraus, fehlende Werte stehen als „–“ da. Auf dem Desktop läuft der Test mit
+
+```sh
+java [-Dgl=1] -cp build/deskgl:<lwjgl-jars> de.rccars.flitzer.desktop.BenchRun build/bench 1280 576
 ```
 
 ## Grafikbeschleunigung (3D): Bewertung

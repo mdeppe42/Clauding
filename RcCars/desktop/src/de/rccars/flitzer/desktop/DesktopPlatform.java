@@ -1,6 +1,7 @@
 package de.rccars.flitzer.desktop;
 
 import de.rccars.flitzer.core.GImage;
+import de.rccars.flitzer.core.Perf;
 import de.rccars.flitzer.core.Platform;
 import de.rccars.flitzer.core.Storage;
 import de.rccars.flitzer.core.Synth;
@@ -129,13 +130,63 @@ public final class DesktopPlatform implements Platform, Storage {
         }
     }
 
-    /** The desktop window picks the renderer at start (-Dgl=1): it cannot switch while running. */
+    /** 1 while the game is drawn with OpenGL; the desktop window picks it at start (-Dgl=1). */
+    public volatile int gl3d = System.getProperty("gl") != null ? 1 : 0;
+    /** Tools that can draw both ways (the benchmark run) let the game switch; the window cannot. */
+    public boolean switchable;
+    /** Where {@link #share} saves the text. */
+    public File shareFile = new File("bench-ergebnis.txt");
+
     @Override
     public int graphics3d() {
-        return System.getProperty("gl") != null ? 1 : 0;
+        return gl3d;
     }
 
     @Override
     public void setGraphics3d(boolean on) {
+        if (switchable) gl3d = on ? 1 : 0;
+    }
+
+    @Override
+    public void perf(Perf p) {
+        try {
+            java.lang.management.OperatingSystemMXBean os = java.lang.management.ManagementFactory.getOperatingSystemMXBean();
+            p.cpuNs = os instanceof com.sun.management.OperatingSystemMXBean
+                    ? ((com.sun.management.OperatingSystemMXBean) os).getProcessCpuTime() : -1;
+        } catch (Throwable t) {
+            p.cpuNs = -1;
+        }
+        java.lang.management.ThreadMXBean tm = java.lang.management.ManagementFactory.getThreadMXBean();
+        p.threadNs = tm.isCurrentThreadCpuTimeSupported() ? tm.getCurrentThreadCpuTime() : -1;
+        p.cores = Runtime.getRuntime().availableProcessors();
+        p.gpuNs = -1;
+        p.gpuFrames = 0;
+        p.gpuTimeSource = "";
+        p.gpuBusy = -1;
+        p.gpuBusySource = "";
+        p.refreshHz = 60f;
+    }
+
+    @Override
+    public void perfTiming(boolean on) {
+    }
+
+    /** Name of the OpenGL renderer, set by tools that draw with it. */
+    public String renderer;
+
+    @Override
+    public String deviceInfo() {
+        return "Desktop · " + System.getProperty("os.name") + " · Java " + System.getProperty("java.version") + " · "
+                + Runtime.getRuntime().availableProcessors() + " Kerne" + (renderer != null ? " · " + renderer : "");
+    }
+
+    @Override
+    public void share(String subject, String text) {
+        try (FileOutputStream out = new FileOutputStream(shareFile)) {
+            out.write(text.getBytes("UTF-8"));
+            System.out.println("shared to " + shareFile.getAbsolutePath());
+        } catch (Exception e) {
+            System.err.println("share failed: " + e);
+        }
     }
 }

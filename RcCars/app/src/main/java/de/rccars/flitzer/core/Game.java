@@ -18,6 +18,7 @@ public final class Game {
     static final int EDITOR = 6;
     static final int DESIGN = 7;
     static final int CEREMONY = 8;
+    static final int BENCH = 9;
 
     public static final int KEY_LEFT = 1;
     public static final int KEY_RIGHT = 2;
@@ -98,6 +99,8 @@ public final class Game {
     /** The painted scenes behind the menus. */
     final Backdrop backdrop = new Backdrop(this);
     final CeremonyScreen ceremony = new CeremonyScreen(this);
+    /** The performance test (options). */
+    final Bench bench = new Bench(this);
     final ChallengesScreen challenges;
     final EditorScreen editor;
     final DesignScreen design;
@@ -336,9 +339,13 @@ public final class Game {
     // ------------------------------------------------------------------ loop
 
     public void update(float dt) {
+        bench.frameBegin();
         dt = Math.min(dt, 0.1f);
         time += dt;
+        bench.tick(dt);
         switch (screen) {
+            case BENCH:
+                break;
             case LOADING:
                 loadT += dt;
                 boolean ready;
@@ -423,11 +430,16 @@ public final class Game {
             case CEREMONY:
                 ceremony.render(g);
                 break;
+            case BENCH:
+                bench.render(g);
+                break;
             default:
                 menu.render(g);
                 break;
         }
+        bench.overlay(g);
         g.restore();
+        bench.frameEnd();
     }
 
     private void renderLoading(Gfx g) {
@@ -505,6 +517,47 @@ public final class Game {
             curDifficulty = settings.difficulty;
         }
         load();
+    }
+
+    /** Loads a race for the performance test (its setup comes from {@link Bench#createRace}). */
+    void loadBench(int track, int weather) {
+        testDrive = false;
+        curMode = Settings.MODE_RACE;
+        curTrack = track;
+        curVariant = 0;
+        curWeather = weather;
+        curLaps = 99;
+        curDifficulty = 2;
+        load();
+    }
+
+    /** Frees the 2D pictures of the last track (the 3D world does not use them). */
+    synchronized void dropTiles() {
+        if (tiles != null) {
+            tiles.dispose();
+            tiles = null;
+            tilesKey = -1;
+        }
+    }
+
+    /** Starts the performance test at once (desktop tools). */
+    public void startBenchmark() {
+        bench.start();
+    }
+
+    /** While the performance test drives. */
+    public boolean benchmarkRunning() {
+        return bench.running();
+    }
+
+    /** The performance test is done and shows its results. */
+    public boolean benchmarkDone() {
+        return bench.showsResults();
+    }
+
+    /** The results of the performance test as text. */
+    public String benchmarkText() {
+        return bench.shareText();
     }
 
     /** Test drive of the editor's track (slot). */
@@ -829,6 +882,7 @@ public final class Game {
     }
 
     private Race createRace(long seed) {
+        if (bench.running()) return bench.createRace();
         Race.Options o = new Race.Options();
         o.weather = curWeather;
         o.assist = settings.assist;
@@ -931,6 +985,7 @@ public final class Game {
     }
 
     Ui activeUi() {
+        if (screen == BENCH || bench.running()) return bench.ui;
         switch (screen) {
             case RACE:
                 return raceScreen.ui;
@@ -952,6 +1007,10 @@ public final class Game {
     }
 
     private void click(int b) {
+        if (screen == BENCH || bench.running()) {
+            bench.click(b);
+            return;
+        }
         switch (screen) {
             case RACE:
                 raceScreen.click(b);
@@ -985,6 +1044,14 @@ public final class Game {
         pDown[id] = true;
         pX[id] = x / scale;
         pY[id] = y / scale;
+        if (bench.running()) {
+            // the test drives on its own: only its cancel button reacts
+            int b = bench.ui.hit(pX[id], pY[id]);
+            pButton[id] = b;
+            if (b >= 0) bench.ui.press(b);
+            else pDown[id] = false;
+            return;
+        }
         if (screen == LOADING) {
             pButton[id] = -1;
             return;
@@ -1021,7 +1088,7 @@ public final class Game {
             else if (screen == DESIGN) design.pointerUp(id, pX[id], pY[id]);
             return;
         }
-        if (screen == LOADING) return;
+        if (screen == LOADING && !bench.running()) return;
         Ui ui = activeUi();
         ui.press(-1);
         if (ui.hit(pX[id], pY[id]) == b) click(b);
@@ -1039,9 +1106,18 @@ public final class Game {
         design.ui.press(-1);
         design.cancelPointers();
         ceremony.ui.press(-1);
+        bench.ui.press(-1);
     }
 
     public void key(int code, boolean down) {
+        if (bench.running()) {
+            if (down && (code == KEY_BACK || code == KEY_PAUSE)) bench.cancel("abgebrochen");
+            return;
+        }
+        if (screen == BENCH) {
+            if (down) bench.key(code);
+            return;
+        }
         switch (code) {
             case KEY_LEFT:
                 kLeft = down;
@@ -1099,6 +1175,10 @@ public final class Game {
 
     /** Back button. Returns false if the app should close. */
     public boolean back() {
+        if (screen == BENCH || bench.running()) {
+            bench.back();
+            return true;
+        }
         switch (screen) {
             case MENU:
                 return menu.back();
@@ -1172,6 +1252,8 @@ public final class Game {
     }
 
     public void onPause() {
+        // measurements with the app in the background mean nothing: the test stops, the results so far stay
+        bench.cancel("unterbrochen (App im Hintergrund)");
         if (screen == RACE) raceScreen.autoPause();
         clearPointers();
         settings.save();

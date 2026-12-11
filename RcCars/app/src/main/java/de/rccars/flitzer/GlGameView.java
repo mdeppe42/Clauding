@@ -2,6 +2,7 @@ package de.rccars.flitzer;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
+import android.opengl.GLES20;
 import android.opengl.GLSurfaceView;
 import android.view.MotionEvent;
 
@@ -29,6 +30,7 @@ final class GlGameView extends GLSurfaceView implements GLSurfaceView.Renderer {
     private final Game game;
     private final Failure failure;
     private final AndroidGl gl = new AndroidGl();
+    private final GlTimer timer = new GlTimer();
     private GlGfx gfx;
     private int width, height;
     private long last;
@@ -74,6 +76,8 @@ final class GlGameView extends GLSurfaceView implements GLSurfaceView.Renderer {
             if (gfx == null) gfx = new GlGfx(gl);
             gfx.samples = Math.max(1, gl.getInteger(Gl.SAMPLES));
             gfx.contextCreated();
+            timer.init();
+            GpuStats.renderer = GLES20.glGetString(GLES20.GL_RENDERER);
             game.glContextCreated(gfx);
         } catch (Throwable t) {
             fail(t);
@@ -94,9 +98,12 @@ final class GlGameView extends GLSurfaceView implements GLSurfaceView.Renderer {
             float dt = last == 0 ? 1f / 60f : (now - last) / 1e9f;
             last = now;
             if (running) game.update(dt);
+            // the performance test times the GPU work of each frame
+            if (GpuStats.timing) timer.begin();
             gfx.beginFrame(0, width, height);
             game.render(gfx, width, height);
             gfx.endFrame();
+            timer.end();
             int interval = game.frameIntervalMs();
             if (interval > 0) {
                 long spent = (System.nanoTime() - now) / 1000000L;

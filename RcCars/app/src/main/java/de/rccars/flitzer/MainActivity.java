@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.app.ActivityManager;
 import android.widget.Toast;
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.hardware.Sensor;
 import android.hardware.SensorEvent;
@@ -12,6 +13,10 @@ import android.hardware.SensorManager;
 import android.media.AudioManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Debug;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.Looper;
 import android.os.Vibrator;
 import android.view.KeyEvent;
 import android.view.Surface;
@@ -21,8 +26,13 @@ import android.view.WindowManager;
 
 import de.rccars.flitzer.core.GImage;
 import de.rccars.flitzer.core.Game;
+import de.rccars.flitzer.core.Perf;
 import de.rccars.flitzer.core.Platform;
 import de.rccars.flitzer.core.Storage;
+
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 
 /** The only activity: hosts the game view and provides platform services. */
 public final class MainActivity extends Activity implements Platform, Storage, SensorEventListener, GlGameView.Failure {
@@ -41,6 +51,12 @@ public final class MainActivity extends Activity implements Platform, Storage, S
     private boolean tiltWanted;
     private boolean tiltRegistered;
     private float tilt;
+    private final Handler uiHandler = new Handler(Looper.getMainLooper());
+    /** True while the OpenGL view runs (read by the game thread). */
+    private volatile boolean glActive;
+    private volatile float refreshHz = 60f;
+    private Object frameListener;
+    private HandlerThread metricsThread;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -68,6 +84,7 @@ public final class MainActivity extends Activity implements Platform, Storage, S
         audio = new AndroidAudio(game.synth);
         if (glWanted()) {
             glView = new GlGameView(this, game, this);
+            glActive = true;
             setContentView(glView);
             glView.requestFocus();
         } else {
@@ -95,7 +112,8 @@ public final class MainActivity extends Activity implements Platform, Storage, S
 
     @Override
     public void setGraphics3d(final boolean on) {
-        onUi(new Runnable() {
+        // always after the current frame: the game may ask for it in the middle of drawing
+        uiHandler.post(new Runnable() {
             @Override
             public void run() {
                 prefs.edit().putInt("gl3d", on ? 1 : 0).apply();
@@ -104,6 +122,7 @@ public final class MainActivity extends Activity implements Platform, Storage, S
                     view.pause();
                     view = null;
                     glView = new GlGameView(MainActivity.this, game, MainActivity.this);
+                    glActive = true;
                     setContentView(glView);
                     glView.requestFocus();
                     hideSystemUi();
@@ -112,6 +131,7 @@ public final class MainActivity extends Activity implements Platform, Storage, S
                     GlGameView old = glView;
                     old.pauseGame();
                     glView = null;
+                    glActive = false;
                     game.glLost();
                     view = new GameView(MainActivity.this, game);
                     setContentView(view);
@@ -150,6 +170,7 @@ public final class MainActivity extends Activity implements Platform, Storage, S
         GlGameView old = glView;
         old.pauseGame();
         glView = null;
+        glActive = false;
         game.glLost();
         view = new GameView(this, game);
         setContentView(view);
@@ -158,10 +179,16 @@ public final class MainActivity extends Activity implements Platform, Storage, S
         if (resumed) view.resume();
     }
 
+    @SuppressWarnings("deprecation")
     @Override
     protected void onResume() {
         super.onResume();
         resumed = true;
+        try {
+            refreshHz = getWindowManager().getDefaultDisplay().getRefreshRate();
+        } catch (RuntimeException ignored) {
+            // keep 60
+        }
         hideSystemUi();
         if (glView != null) glView.resumeGame();
         else view.resume();
@@ -395,6 +422,130 @@ public final class MainActivity extends Activity implements Platform, Storage, S
             @Override
             public void run() {
                 finish();
+            }
+        });
+    }
+
+    // ------------------------------------------------------------------ performance test
+
+    @Override
+    public void perf(Perf p) {
+        p.cpuNs = android.os.Process.getElapsedCpuTime() * 1000000L;
+        long th = Debug.threadCpuTimeNanos();
+        p.threadNs = th > 0 ? th : -1;
+        p.cores = Runtime.getRuntime().availableProcessors();
+        p.refreshHz = refreshHz;
+        if (glActive) {
+            p.gpuNs = GpuStats.glTimer ? GpuStats.glNs.get() : -1;
+            p.gpuFrames = GpuStats.glFrames.get();
+            p.gpuTimeSource = GpuStats.glTimer ? "OpenGL-Zeitabfrage" : "";
+        } else {
+            p.gpuNs = GpuStats.hwuiGpu ? GpuStats.hwuiNs.get() : -1;
+            p.gpuFrames = GpuStats.hwuiFrames.get();
+            p.gpuTimeSource = GpuStats.hwuiGpu ? "FrameMetrics" : "";
+        }
+        p.gpuBusy = GpuStats.busy();
+        p.gpuBusySource = GpuStats.busySource();
+    }
+
+    @Override
+    public void perfTiming(final boolean on) {
+        GpuStats.timing = on;
+        uiHandler.post(new Runnable() {
+            @Override
+            public void run() {
+                frameMetrics(on);
+            }
+        });
+    }
+
+    /**
+     * GPU time of the canvas view's frames (Android 12+), through reflection because the build
+     * compiles against an older Android.
+     */
+    private void frameMetrics(boolean on) {
+        if (Build.VERSION.SDK_INT < 24) return;
+        try {
+            Class<?> lc = Class.forName("android.view.Window$OnFrameMetricsAvailableListener");
+            if (on && frameListener == null) {
+                if (metricsThread == null) {
+                    metricsThread = new HandlerThread("frame-metrics");
+                    metricsThread.start();
+                }
+                final boolean gpu = Build.VERSION.SDK_INT >= 31;
+                final Method get = Class.forName("android.view.FrameMetrics").getMethod("getMetric", int.class);
+                frameListener = Proxy.newProxyInstance(lc.getClassLoader(), new Class<?>[]{lc}, new InvocationHandler() {
+                    @Override
+                    public Object invoke(Object proxy, Method m, Object[] args) throws Throwable {
+                        String n = m.getName();
+                        if (n.equals("onFrameMetricsAvailable")) {
+                            if (gpu && !glActive && args != null && args.length > 1) {
+                                Object v = get.invoke(args[1], 12); // FrameMetrics.GPU_DURATION
+                                long ns = v instanceof Long ? (Long) v : -1;
+                                if (ns > 0) {
+                                    GpuStats.hwuiNs.addAndGet(ns);
+                                    GpuStats.hwuiFrames.incrementAndGet();
+                                }
+                            }
+                            return null;
+                        }
+                        if (n.equals("hashCode")) return System.identityHashCode(proxy);
+                        if (n.equals("equals")) return args != null && proxy == args[0];
+                        if (n.equals("toString")) return "frame metrics";
+                        return null;
+                    }
+                });
+                Window.class.getMethod("addOnFrameMetricsAvailableListener", lc, Handler.class)
+                        .invoke(getWindow(), frameListener, new Handler(metricsThread.getLooper()));
+                GpuStats.hwuiGpu = gpu;
+            } else if (!on && frameListener != null) {
+                Window.class.getMethod("removeOnFrameMetricsAvailableListener", lc).invoke(getWindow(), frameListener);
+                frameListener = null;
+            }
+        } catch (Throwable t) {
+            frameListener = null;
+            GpuStats.hwuiGpu = false;
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    @Override
+    public String deviceInfo() {
+        StringBuilder sb = new StringBuilder();
+        String maker = Build.MANUFACTURER == null ? "" : Build.MANUFACTURER;
+        String model = Build.MODEL == null ? "" : Build.MODEL;
+        if (maker.length() > 0 && !model.toLowerCase().startsWith(maker.toLowerCase())) {
+            sb.append(Character.toUpperCase(maker.charAt(0))).append(maker.substring(1)).append(' ');
+        }
+        sb.append(model).append(" · Android ").append(Build.VERSION.RELEASE);
+        if (Build.VERSION.SDK_INT >= 31) {
+            try {
+                Object soc = Build.class.getField("SOC_MODEL").get(null);
+                if (soc != null && soc.toString().length() > 0 && !soc.toString().equals("unknown")) sb.append(" · ").append(soc);
+            } catch (Throwable ignored) {
+                // not reported
+            }
+        }
+        sb.append(" · ").append(Runtime.getRuntime().availableProcessors()).append(" Kerne");
+        String r = GpuStats.renderer;
+        if (r != null && r.length() > 0) sb.append(" · ").append(r);
+        return sb.toString();
+    }
+
+    @Override
+    public void share(final String subject, final String text) {
+        uiHandler.post(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    Intent send = new Intent(Intent.ACTION_SEND);
+                    send.setType("text/plain");
+                    send.putExtra(Intent.EXTRA_SUBJECT, subject);
+                    send.putExtra(Intent.EXTRA_TEXT, text);
+                    startActivity(Intent.createChooser(send, "Ergebnis teilen"));
+                } catch (RuntimeException e) {
+                    Toast.makeText(MainActivity.this, "Teilen geht hier nicht: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                }
             }
         });
     }

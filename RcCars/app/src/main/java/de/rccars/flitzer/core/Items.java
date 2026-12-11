@@ -717,6 +717,13 @@ public final class Items {
         else if (race.player != null && race.player.shock > 2f) race.showBanner("Geblitzt!", 0.9f, 0xFF80D8FF);
     }
 
+    /** A lightning bolt striking (x, y, z) with a flash of the screen, without hitting anyone. */
+    void boltFx(float x, float y, float z) {
+        race.event(Sfx.ZAP, 0.7f);
+        flash = Math.max(flash, 0.6f);
+        bolt(x, y, z);
+    }
+
     private void bolt(float x, float y, float z) {
         int i = lNext;
         lNext = (lNext + 1) % MAXL;
@@ -746,6 +753,36 @@ public final class Items {
     }
 
     void explode(float x, float y, float z, Car direct, float power, Car spare, Car owner) {
+        blastFx(x, y, z, power);
+        Car[] cars = race.cars;
+        float radius = BLAST_R * (0.6f + 0.4f * power);
+        for (int k = 0; k < cars.length; k++) {
+            Car c = cars[k];
+            if (c.respawn > 0 || c.ghost > 0 || c.phantom > 0 || c == spare) continue;
+            if (Math.abs(c.z - z) > 60) continue;
+            float dx = c.x - x, dy = c.y - y, d = M.len(dx, dy);
+            if (c != direct && d > radius) continue;
+            if (c.shield > 0) {
+                deflect(c);
+                continue;
+            }
+            float f = c == direct ? 1f : 1f - d / radius;
+            if (owner != null && owner == race.player && c != owner) playerHits++;
+            blast(c, d > 1e-3f ? dx / d : M.cos(c.a), d > 1e-3f ? dy / d : M.sin(c.a), f);
+        }
+        // light objects fly away too
+        for (int k = 0; k < race.dynamics.size(); k++) {
+            Obstacle o = race.dynamics.get(k);
+            float dx = o.x - x, dy = o.y - y, d = M.len(dx, dy);
+            if (d > radius * 1.3f || d < 1e-3f) continue;
+            float f = (1f - d / (radius * 1.3f)) * 420f / Math.max(0.5f, o.mass);
+            o.vx += dx / d * f;
+            o.vy += dy / d * f;
+        }
+    }
+
+    /** What an explosion looks and sounds like (fireball, smoke, debris, scorch mark, shake), without its push. */
+    void blastFx(float x, float y, float z, float power) {
         int e = eNext;
         eNext = (eNext + 1) % MAXE;
         eX[e] = x;
@@ -784,31 +821,6 @@ public final class Items {
             float a = race.rndF() * M.TAU, sp = (100 + race.rndF() * 220) * power;
             pt.spawn(x, y, z + 6, M.cos(a) * sp, M.sin(a) * sp, 200 + race.rndF() * 260, 0.9f, 2f, 0f,
                     k % 2 == 0 ? 0xFF3E2723 : 0xFF212121, Particles.GRAVITY);
-        }
-        Car[] cars = race.cars;
-        float radius = BLAST_R * (0.6f + 0.4f * power);
-        for (int k = 0; k < cars.length; k++) {
-            Car c = cars[k];
-            if (c.respawn > 0 || c.ghost > 0 || c.phantom > 0 || c == spare) continue;
-            if (Math.abs(c.z - z) > 60) continue;
-            float dx = c.x - x, dy = c.y - y, d = M.len(dx, dy);
-            if (c != direct && d > radius) continue;
-            if (c.shield > 0) {
-                deflect(c);
-                continue;
-            }
-            float f = c == direct ? 1f : 1f - d / radius;
-            if (owner != null && owner == race.player && c != owner) playerHits++;
-            blast(c, d > 1e-3f ? dx / d : M.cos(c.a), d > 1e-3f ? dy / d : M.sin(c.a), f);
-        }
-        // light objects fly away too
-        for (int k = 0; k < race.dynamics.size(); k++) {
-            Obstacle o = race.dynamics.get(k);
-            float dx = o.x - x, dy = o.y - y, d = M.len(dx, dy);
-            if (d > radius * 1.3f || d < 1e-3f) continue;
-            float f = (1f - d / (radius * 1.3f)) * 420f / Math.max(0.5f, o.mass);
-            o.vx += dx / d * f;
-            o.vy += dy / d * f;
         }
     }
 

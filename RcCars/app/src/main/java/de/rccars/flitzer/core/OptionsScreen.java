@@ -2,7 +2,7 @@ package de.rccars.flitzer.core;
 
 /** Settings: sound, music, steering, steering assist, graphics quality, 3D world, shaders, miniature look and battery saver. */
 final class OptionsScreen {
-    private static final int BACK = 1, SOUND = 10, MUSIC = 11, STEER = 12, ASSIST = 13, QUALITY = 14, BATTERY = 15, TILT = 16, SHADERS = 17, GL3D = 18, DONE = 20;
+    private static final int BACK = 1, SOUND = 10, MUSIC = 11, STEER = 12, ASSIST = 13, QUALITY = 14, BATTERY = 15, TILT = 16, SHADERS = 17, GL3D = 18, DONE = 20, BENCH = 21;
     private static final int ROWS = 9;
 
     final Ui ui = new Ui();
@@ -58,7 +58,8 @@ final class OptionsScreen {
         y += step;
         row(g, BATTERY, l + 20, y, r - 20, "Akkusparmodus", "30 Bilder pro Sekunde, weniger Effekte", st.battery ? "An" : "Aus",
                 st.battery);
-        Ui.pill(g, ui, DONE, cx - 130, 626, cx + 130, 690, "Fertig", 0xFF43A047, 0xFFFFFFFF, 30);
+        Ui.pill(g, ui, BENCH, cx - 290, 626, cx - 20, 690, "Leistungstest", 0xFF546E7A, 0xFFFFFFFF, 26);
+        Ui.pill(g, ui, DONE, cx + 20, 626, cx + 290, 690, "Fertig", 0xFF43A047, 0xFFFFFFFF, 30);
     }
 
     private void row(Gfx g, int id, float l, float y, float r, String label, String help, String value, boolean on) {
@@ -85,6 +86,10 @@ final class OptionsScreen {
             case DONE:
                 st.save();
                 game.show(Game.MENU);
+                break;
+            case BENCH:
+                st.save();
+                game.bench.open();
                 break;
             case SOUND:
                 game.setSound(!st.sound);
