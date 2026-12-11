@@ -151,4 +151,16 @@ public final class Mat4 {
         out[2] = rz;
         out[3] = rw;
     }
+
+    /** out = m * (x, y, z, w). */
+    public static void apply4(float[] m, float x, float y, float z, float w, float[] out) {
+        float rx = m[0] * x + m[4] * y + m[8] * z + m[12] * w;
+        float ry = m[1] * x + m[5] * y + m[9] * z + m[13] * w;
+        float rz = m[2] * x + m[6] * y + m[10] * z + m[14] * w;
+        float rw = m[3] * x + m[7] * y + m[11] * z + m[15] * w;
+        out[0] = rx;
+        out[1] = ry;
+        out[2] = rz;
+        out[3] = rw;
+    }
 }

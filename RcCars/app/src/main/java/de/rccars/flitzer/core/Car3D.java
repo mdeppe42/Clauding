@@ -37,10 +37,12 @@ public final class Car3D {
                     + "}\n";
 
     static final String FS =
-            "uniform sampler2D uPaint;\n"
+            "precision highp float;\n"
+                    + Scene3.LIGHT
+                    + "uniform sampler2D uPaint;\n"
                     + "uniform vec4 uMap;\n"
-                    + "uniform vec3 uLight, uSun, uHorizon, uZenith, uGround;\n"
-                    + "uniform vec4 uEye;\n"
+                    + "uniform vec3 uHorizon, uZenith, uGround;\n"
+                    + "uniform vec4 uEyeC;\n"
                     + "uniform float uWet, uAlpha;\n"
                     + "in highp vec3 vWorld; in vec3 vN; in highp vec3 vLocal; in vec3 vLN; in vec4 vCol; in vec4 vMat;\n"
                     + "out vec4 o;\n"
@@ -68,12 +70,11 @@ public final class Car3D {
                     + "  }\n"
                     + "  return c;\n"
                     + "}\n"
-                    + "vec3 light(vec3 col, int kind, vec3 n, vec3 V, float ao) {\n"
-                    + "  float diff = max(dot(n, uLight), 0.0);\n"
-                    + "  float hemi = 0.5 + 0.5 * n.z;\n"
-                    + "  float amb = (0.36 + 0.24 * hemi) * ao;\n"
+                    + "vec3 light(vec3 col, int kind, vec3 n, vec3 V, float ao, float sv) {\n"
+                    + "  float diff = max(dot(n, uLight), 0.0) * sv;\n"
+                    + "  vec3 amb = mix(uBounce, uSky, 0.5 + 0.5 * n.z) * ao;\n"
                     + "  float kd = kind == 2 ? 0.35 : 0.62;\n"
-                    + "  vec3 c = col * (amb * vec3(0.97, 0.99, 1.05) + kd * diff * uSun);\n"
+                    + "  vec3 c = col * (amb + kd * diff * uSun);\n"
                     + "  float nv = max(dot(n, V), 0.0);\n"
                     + "  vec3 H = normalize(uLight + V);\n"
                     + "  float nh = max(dot(n, H), 0.0);\n"
@@ -91,6 +92,7 @@ public final class Car3D {
                     + "    fres = 0.03 + 0.09 * uWet;\n"
                     + "  }\n"
                     + "  if (diff <= 0.0) spec *= 0.2;\n"
+                    + "  spec *= sv;\n"
                     + "  vec3 R = 2.0 * nv * n - V;\n"
                     + "  vec3 env;\n"
                     + "  if (R.z >= 0.0) {\n"
@@ -100,7 +102,7 @@ public final class Car3D {
                     + "  } else {\n"
                     + "    env = mix(uGround * 1.25, uGround, min(1.0, -R.z * 2.5));\n"
                     + "  }\n"
-                    + "  return c * (1.0 - fres) + env * fres + spec * uSun;\n"
+                    + "  return c * (1.0 - fres) + env * fres + spec * uSun + pointLights(col, n, vWorld);\n"
                     + "}\n"
                     + "void main() {\n"
                     + "  int kind = int(vMat.x * 255.0 + 0.5);\n"
@@ -113,10 +115,10 @@ public final class Car3D {
                     + "    if (!gl_FrontFacing) n = -n;\n"
                     + "    if (vMat.y > 0.5) col = min(paintColor(normalize(vLN)) * (vMat.z * 2.0), vec3(1.0));\n"
                     + "    float ao = 0.7 + 0.3 * clamp(vLocal.z / 9.0, 0.0, 1.0);\n"
-                    + "    vec3 V = uEye.w > 0.5 ? normalize(uEye.xyz - vWorld) : uEye.xyz;\n"
-                    + "    res = light(col, kind, n, V, ao);\n"
+                    + "    vec3 V = uEyeC.w > 0.5 ? normalize(uEyeC.xyz - vWorld) : uEyeC.xyz;\n"
+                    + "    res = light(col, kind, n, V, ao, sunShadow(vWorld, n));\n"
                     + "  }\n"
-                    + "  o = vec4(min(res, vec3(1.0)) * uAlpha, uAlpha);\n"
+                    + "  o = vec4(haze(min(res, vec3(1.0)), vWorld) * uAlpha, uAlpha);\n"
                     + "}\n";
 
     private static GlProgram prog;
@@ -252,12 +254,34 @@ public final class Car3D {
      */
     static void draw(GlGfx g, CarModel m, float[] carToWorld, float[] worldToClip, float ex, float ey, float ez, float ey2, float ez2,
                      float ew, float steer, float spin, float time, float bend, float alpha, float wet) {
+        draw(g, m, carToWorld, worldToClip, ex, ey, ez, ey2, ez2, ew, steer, spin, time, bend, alpha, wet, null);
+    }
+
+    /** As above; in the 3D world the scene adds its shadows, lamps and haze. */
+    static void draw(GlGfx g, CarModel m, float[] carToWorld, float[] worldToClip, float ex, float ey, float ez, float ey2, float ez2,
+                     float ew, float steer, float spin, float time, float bend, float alpha, float wet, Scene3 scene) {
         Gl gl = g.gl;
         GlProgram p = program(g);
         p.use();
+        if (scene != null) {
+            scene.applyLight(gl, p);
+        } else {
+            Scene3.applyNoWorld(gl, p);
+            gl.uniform4f(p.loc("uFog"), 0f, 0f, 0f, 0f);
+            gl.uniform2f(p.loc("uFogRange"), 0f, 0f);
+        }
         gl.uniform3f(p.loc("uLight"), Proj.LX, Proj.LY, Proj.LZ);
-        rgb(Proj.sunColor, SUN);
-        gl.uniform3f(p.loc("uSun"), SUN[0], SUN[1], SUN[2]);
+        if (scene != null) {
+            // the scene's sun is weaker at night and in the rain; the car shader's own scale is the menu's
+            gl.uniform3f(p.loc("uSun"), scene.sun[0] / 0.55f, scene.sun[1] / 0.55f, scene.sun[2] / 0.55f);
+            gl.uniform3f(p.loc("uSky"), scene.sky[0] * 1.15f, scene.sky[1] * 1.15f, scene.sky[2] * 1.15f);
+            gl.uniform3f(p.loc("uBounce"), scene.bounce[0] * 0.95f, scene.bounce[1] * 0.95f, scene.bounce[2] * 0.95f);
+        } else {
+            rgb(Proj.sunColor, SUN);
+            gl.uniform3f(p.loc("uSun"), SUN[0], SUN[1], SUN[2]);
+            gl.uniform3f(p.loc("uSky"), 0.6f * 0.97f, 0.6f * 0.99f, 0.6f * 1.05f);
+            gl.uniform3f(p.loc("uBounce"), 0.36f * 0.97f, 0.36f * 0.99f, 0.36f * 1.05f);
+        }
         int hor, zen, grd;
         switch (Proj.sunKind()) {
             case 2:
@@ -287,8 +311,8 @@ public final class Car3D {
         gl.uniform3f(p.loc("uHorizon"), HOR[0], HOR[1], HOR[2]);
         gl.uniform3f(p.loc("uZenith"), ZEN[0], ZEN[1], ZEN[2]);
         gl.uniform3f(p.loc("uGround"), GRD[0], GRD[1], GRD[2]);
-        if (ew > 0.5f) gl.uniform4f(p.loc("uEye"), ex, ey, ez, 1f);
-        else gl.uniform4f(p.loc("uEye"), 0f, ey2, ez2, 0f);
+        if (ew > 0.5f) gl.uniform4f(p.loc("uEyeC"), ex, ey, ez, 1f);
+        else gl.uniform4f(p.loc("uEyeC"), 0f, ey2, ez2, 0f);
         gl.uniform1f(p.loc("uWet"), wet);
         gl.uniform1f(p.loc("uAlpha"), alpha);
         gl.uniform4f(p.loc("uMap"), 1f / m.mapU, 1f / m.mapV, 1f / CarBaker.HMAX, 0f);
@@ -323,6 +347,25 @@ public final class Car3D {
         }
         gl.bindVertexArray(0);
         gl.disable(Gl.CULL_FACE);
+    }
+
+    /** Draws the body and the wheels into the shadow map (the depth program is in use with its matrix). */
+    static void drawDepth(GlGfx g, GlProgram dp, CarModel m, float[] carToWorld, float steer, float spin) {
+        Gl gl = g.gl;
+        gl.uniformMatrix4fv(dp.loc("uModel"), 1, carToWorld, 0);
+        m.body.bind(gl, g.generation);
+        m.body.draw(gl);
+        for (int i = 0; i < m.wheels.size(); i++) {
+            CarModel.Wheel wh = m.wheels.get(i);
+            Mat4.identity(part);
+            Mat4.translate(part, wh.u, wh.v, wh.w);
+            if (wh.steers && steer != 0f) Mat4.rotate(part, steer, 0, 0, 1);
+            Mat4.rotate(part, -spin, 0, 1, 0);
+            Mat4.mul(tmp, carToWorld, part);
+            gl.uniformMatrix4fv(dp.loc("uModel"), 1, tmp, 0);
+            wh.mesh.bind(gl, g.generation);
+            wh.mesh.draw(gl);
+        }
     }
 
     private static void setMatrices(GlProgram p, Gl gl, float[] carToWorld, float[] worldToClip) {

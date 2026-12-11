@@ -211,7 +211,7 @@ public final class TrackTiles {
      * Ambient occlusion baked into the ground: soft darkening where walls and props stand on it, so
      * nothing seems to float. Independent of the sun, so it also shows in rain and at night.
      */
-    private static void contactShadows(Gfx g, Track t, float l, float top, float r, float b) {
+    static void contactShadows(Gfx g, Track t, float l, float top, float r, float b) {
         g.save();
         g.scale(1, Proj.K);
         float wt = top / Proj.K, wb = b / Proj.K;

@@ -75,9 +75,11 @@ public final class GlGfx implements Gfx {
                     + "layout(location=3) in vec4 aC1;\n"
                     + "layout(location=4) in float aMode;\n"
                     + "uniform vec4 uXf;\n"
+                    + "uniform mat4 uPlane;\n"
+                    + "uniform float uUsePlane;\n"
                     + "out vec2 vUv; out vec4 vC0; out vec4 vC1; out float vMode;\n"
                     + "void main() {\n"
-                    + "  gl_Position = vec4(aPos * uXf.xy + uXf.zw, 0.0, 1.0);\n"
+                    + "  gl_Position = uUsePlane > 0.5 ? uPlane * vec4(aPos, 0.0, 1.0) : vec4(aPos * uXf.xy + uXf.zw, 0.0, 1.0);\n"
                     + "  vUv = aUv; vC0 = aC0; vC1 = aC1; vMode = aMode;\n"
                     + "}\n";
     private static final String FS =
@@ -179,6 +181,8 @@ public final class GlGfx implements Gfx {
      * must have been flushed before the other renderer started.
      */
     public void resetState() {
+        planeOn = false;
+        planeScale = 1f;
         gl.bindFramebuffer(Gl.FRAMEBUFFER, currentFbo());
         gl.viewport(0, 0, width, height);
         gl.disable(Gl.DEPTH_TEST);
@@ -193,6 +197,47 @@ public final class GlGfx implements Gfx {
         appliedBlend = BLEND_NORMAL;
         appliedClip = false;
         boundImage = 0;
+    }
+
+    // ------------------------------------------------------------------ drawing into the 3D scene
+
+    private boolean planeOn;
+    private final float[] plane = new float[16];
+    private float planeScale = 1f;
+
+    /**
+     * Places the following 2D drawing in the 3D scene: drawn coordinates (x, y, after the 2D
+     * transform) go through the column-major matrix m as (x, y, 0, 1) to clip space. With depthTest
+     * the shapes are hidden behind what the 3D renderer drew (without writing depth). pxPerUnit is
+     * about how many pixels one unit covers on screen (for the smoothness of curves). Clips are
+     * ignored while a plane is set. null returns to plain 2D drawing.
+     */
+    public void setPlane(float[] m, boolean depthTest, float pxPerUnit) {
+        flush();
+        if (m == null) {
+            if (planeOn) {
+                planeOn = false;
+                planeScale = 1f;
+                gl.disable(Gl.DEPTH_TEST);
+                gl.depthMask(false);
+            }
+            return;
+        }
+        planeOn = true;
+        System.arraycopy(m, 0, plane, 0, 16);
+        planeScale = Math.max(0.05f, pxPerUnit);
+        if (depthTest) {
+            gl.enable(Gl.DEPTH_TEST);
+            gl.depthFunc(Gl.LEQUAL);
+        } else {
+            gl.disable(Gl.DEPTH_TEST);
+        }
+        gl.depthMask(false);
+    }
+
+    /** True while 2D drawing goes into the 3D scene. */
+    public boolean planeOn() {
+        return planeOn;
     }
 
     /** The current transform as a, b, c, d, e, f (x' = a x + c y + e, y' = b x + d y + f). */
@@ -319,7 +364,7 @@ public final class GlGfx implements Gfx {
 
     /** Average scale of the current transform (pixels per local unit). */
     private float pxScale() {
-        return (float) Math.sqrt(Math.abs(ma * md - mb * mc));
+        return (float) Math.sqrt(Math.abs(ma * md - mb * mc)) * planeScale;
     }
 
     // ------------------------------------------------------------------ paint
@@ -396,7 +441,7 @@ public final class GlGfx implements Gfx {
 
     /** Makes sure the pending batch matches the state the next shape needs (flushing if not). */
     private void prepare(int verts, int image) {
-        boolean clipNow = clipOn;
+        boolean clipNow = clipOn && !planeOn;
         int l = 0, t = 0, r = 0, b = 0;
         if (clipNow) {
             l = (int) Math.floor(cl);
@@ -443,6 +488,8 @@ public final class GlGfx implements Gfx {
         bbuf.limit(nv * FLOATS * 4);
         prog.use();
         gl.uniform4f(prog.loc("uXf"), 2f / width, -2f / height, -1f, 1f);
+        gl.uniform1f(prog.loc("uUsePlane"), planeOn ? 1f : 0f);
+        if (planeOn) gl.uniformMatrix4fv(prog.loc("uPlane"), 1, plane, 0);
         gl.uniform1i(prog.loc("uTex"), 0);
         gl.uniform1i(prog.loc("uGlyph"), 1);
         if (atlas != 0) {

@@ -1,0 +1,635 @@
+package de.rccars.flitzer.core;
+
+import de.rccars.flitzer.core.gl.Gl;
+import de.rccars.flitzer.core.gl.GlGfx;
+import de.rccars.flitzer.core.gl.GlProgram;
+import de.rccars.flitzer.core.gl.Mat4;
+
+/**
+ * Draws a running race as a real 3D scene with OpenGL: a perspective camera framed like the old
+ * oblique view, the ground and the built parts as lit models with the sun's shadows, the cars as
+ * GPU models on their suspension. What has no 3D model yet (props, animals, items, particles) is
+ * drawn by its old painter onto an upright card standing in the scene, or flat on the ground.
+ */
+public final class World3D {
+    private final WorldRenderer wr;
+    private final Race race;
+    private final Track track;
+    private final Theme th;
+    private final Scenery scenery;
+    private final Ground3 ground;
+    private final Struct3 struct;
+    public final Scene3 scene = new Scene3();
+    private final float[] lastPitch, lastRoll;
+    private float time;
+    /** 0 low, 1 medium, 2 high. */
+    public int quality = 2;
+
+    public World3D(WorldRenderer wr, Race race, Scenery sc, Ground3 ground, Struct3 struct) {
+        this.wr = wr;
+        this.race = race;
+        this.track = race.track;
+        this.th = Theme.of(track.def.theme);
+        this.scenery = sc;
+        this.ground = ground;
+        this.struct = struct;
+        lastPitch = new float[race.cars.length];
+        lastRoll = new float[race.cars.length];
+    }
+
+    // ------------------------------------------------------------------ light of the race
+
+    private void setLight() {
+        Scene3 s = scene;
+        s.lx = Proj.LX;
+        s.ly = Proj.LY;
+        s.lz = Proj.LZ;
+        int kind = Proj.sunKind();
+        int sky, gnd, fog;
+        float sunK, amb, fogA;
+        switch (kind) {
+            case 2: // evening
+                sky = 0xFF9AA2D0;
+                gnd = 0xFF6A5048;
+                fog = 0xFFE8A878;
+                sunK = 0.62f;
+                amb = 0.5f;
+                fogA = 0.22f;
+                break;
+            case 1: // rain
+                sky = 0xFFC0CCD8;
+                gnd = 0xFF707A70;
+                fog = 0xFFA8B4C0;
+                sunK = 0.3f;
+                amb = 0.7f;
+                fogA = 0.3f;
+                break;
+            case 3: // night
+                sky = 0xFF5A6CA0;
+                gnd = 0xFF303848;
+                fog = 0xFF1A2238;
+                sunK = 0.3f;
+                amb = 0.42f;
+                fogA = 0.25f;
+                break;
+            default:
+                sky = 0xFFF2F6FF;
+                gnd = 0xFFD8D2C0;
+                fog = 0xFFDCE8F2;
+                sunK = 0.55f;
+                amb = 0.53f;
+                fogA = 0.12f;
+                break;
+        }
+        Scene3.rgb(Proj.sunColor, sunK, s.sun);
+        Scene3.rgb(sky, amb, s.sky);
+        Scene3.rgb(gnd, amb * 0.85f, s.bounce);
+        Scene3.rgb(fog, 1f, s.fog);
+        s.fog[3] = quality == 0 ? 0f : fogA;
+        s.shadowStrength = Proj.shadowStrength;
+        s.shadowMode = quality == 2 ? 2 : 1;
+        s.shadowSize = quality == 2 ? 2048 : 1024;
+        float wind = race.weather == Settings.RAIN ? 0.08f : 0.035f;
+        s.windX = wind * 0.8f;
+        s.windY = wind * 0.6f;
+        s.time = time;
+    }
+
+    /** Lamps of the scene: lanterns, flames, explosions and, in the dark, the cars' headlights. */
+    private void gatherLights() {
+        Scene3 s = scene;
+        s.clearLights();
+        Items it = race.items;
+        for (int i = 0; i < Items.MAXE; i++) {
+            if (it.eT[i] <= 0) continue;
+            float k = M.clamp(it.eT[i] / 0.45f, 0f, 1f);
+            s.addLight(it.eX[i], it.eY[i], it.eZ[i] + 16, 140f, 2.2f * k, 1.3f * k, 0.5f * k, 0, 0, 0, 0);
+        }
+        for (int i = 0; i < Items.MAXL; i++) {
+            if (it.lT[i] <= 0) continue;
+            float k = M.clamp(it.lT[i] / 0.5f, 0f, 1f) * (0.75f + 0.25f * M.sin(time * 47 + i * 3));
+            s.addLight(it.lX[i], it.lY[i], it.lZ[i] + 30, 150f, 1.2f * k, 1.5f * k, 2f * k, 0, 0, 0, 0);
+        }
+        int ls = lampState();
+        for (int k = 0; k < 3 && ls > 0; k++) {
+            if (ls < 4 && k >= ls) continue;
+            float[] lp = struct.lampPos;
+            if (ls == 4) s.addLight(lp[k * 3], lp[k * 3 + 1], lp[k * 3 + 2], 70f, 0.5f, 1.1f, 0.1f, 0, 0, 0, 0);
+            else s.addLight(lp[k * 3], lp[k * 3 + 1], lp[k * 3 + 2], 70f, 1.3f, 0.12f, 0.15f, 0, 0, 0, 0);
+        }
+        boolean dark = th.night || wr.evening;
+        if (th.night) {
+            for (int i = 0; i < race.statics.size(); i++) {
+                Obstacle o = race.statics.get(i);
+                if (o.kind != Obstacle.LANTERN || !near(o.x, o.y, 500)) continue;
+                float f = 0.88f + 0.12f * M.sin(time * 11 + i) * M.sin(time * 6.3f + i * 2);
+                s.addLight(o.x, o.y, o.height - 2, 150f, 1.5f * f, 1.1f * f, 0.6f * f, 0, 0, 0, 0);
+            }
+            for (int i = 0; i < race.dynamics.size(); i++) {
+                Obstacle o = race.dynamics.get(i);
+                if (o.kind != Obstacle.PUMPKIN || !near(o.x, o.y, 400)) continue;
+                s.addLight(o.x, o.y, o.r + 4, 80f, 1.3f, 0.7f, 0.2f, 0, 0, 0, 0);
+            }
+        }
+        if (dark) {
+            // the cars' headlights: the camera's car first
+            Car f = race.focus();
+            for (int pass = 0; pass < 2; pass++) {
+                for (int i = 0; i < race.cars.length; i++) {
+                    Car c = race.cars[i];
+                    if ((pass == 0) != (c == f) || !wr.carVisible(c) || !near(c.x, c.y, 450) || wr.openSky(c) < 0.5f) continue;
+                    float ca = M.cos(c.a), sa = M.sin(c.a), half = c.spec.length * 0.5f;
+                    float k = th.night ? 1.7f : 1.1f;
+                    s.addLight(c.x + ca * (half + 2), c.y + sa * (half + 2), c.z + 9, 190f, k, 0.97f * k, 0.85f * k, ca, sa, -0.16f, 0.82f);
+                }
+            }
+        }
+        for (int i = 0; i < race.cars.length; i++) {
+            Car c = race.cars[i];
+            if (c.turbo <= 0 || !wr.carVisible(c) || !near(c.x, c.y, 400)) continue;
+            float ca = M.cos(c.a), sa = M.sin(c.a), half = c.spec.length * 0.5f;
+            s.addLight(c.x - ca * (half + 8), c.y - sa * (half + 8), c.z + 8, 60f, 1.2f, 0.7f, 0.3f, 0, 0, 0, 0);
+        }
+    }
+
+    private float camX, camY;
+
+    private boolean near(float x, float y, float r) {
+        return Math.abs(x - camX) < r + 700 && Math.abs(y - camY) < r + 500;
+    }
+
+    // ------------------------------------------------------------------ frame
+
+    private final float[] tmp = new float[16], model = new float[16], plane = new float[16], cor = new float[4];
+
+    public void draw(Gfx g, GlGfx gg, float sw, float sh, float dt) {
+        time += dt;
+        wr.time = time;
+        Gl gl = gg.gl;
+        gg.flush();
+        // camera: framed like the oblique view, kept inside the world
+        float viewH = race.viewH;
+        float aspect = gg.width() / (float) Math.max(1, gg.height());
+        float hh = viewH / 2, hw = hh * aspect;
+        float cx = race.camX + race.shakeX, cvy = race.camY * Proj.K + race.shakeY;
+        if (track.worldW + 40 > 2 * hw) cx = M.clamp(cx, hw - 20, track.worldW + 20 - hw);
+        float vTop = -70, vBot = track.worldH * Proj.K + 20;
+        if (vBot - vTop > 2 * hh) cvy = M.clamp(cvy, vTop + hh, vBot - hh);
+        camX = cx;
+        camY = cvy / Proj.K;
+        setLight();
+        scene.camera(camX, camY, viewH, aspect);
+        gatherLights();
+        scene.programs(gg);
+        scene.fitShadow(140f);
+
+        // shadow casters
+        if (scene.beginShadow(gg)) {
+            GlProgram dp = scene.depthProgram();
+            struct.draw(gg, dp, scene.lightVP);
+            for (int i = 0; i < struct.roofs.length; i++) Scene3.draw(gg, dp, struct.roofs[i], null);
+            for (int i = 0; i < race.cars.length; i++) {
+                Car c = race.cars[i];
+                if (!wr.carVisible(c) || !near(c.x, c.y, 300)) continue;
+                carMatrix(i, model);
+                Car3D.drawDepth(gg, dp, CarModel.forCar(c), model, c.steer * 0.5f, c.wheelSpin);
+            }
+            gl.bindVertexArray(0);
+            scene.endShadow(gg);
+        }
+
+        // the picture
+        gl.bindFramebuffer(Gl.FRAMEBUFFER, gg.currentFbo());
+        gl.viewport(0, 0, gg.width(), gg.height());
+        gl.disable(Gl.SCISSOR_TEST);
+        gl.depthMask(true);
+        gl.colorMask(true, true, true, true);
+        int bg = th.background;
+        gl.clearColor(((bg >> 16) & 255) / 255f, ((bg >> 8) & 255) / 255f, (bg & 255) / 255f, 1f);
+        gl.clearDepthf(1f);
+        gl.clear(Gl.COLOR_BUFFER_BIT | Gl.DEPTH_BUFFER_BIT);
+        gl.enable(Gl.DEPTH_TEST);
+        gl.depthFunc(Gl.LEQUAL);
+        gl.disable(Gl.BLEND);
+        float wet = race.weather == Settings.RAIN ? 1f : 0f;
+        ground.draw(gg, scene, wet);
+        GlProgram mp = scene.beginMeshes(gg);
+        struct.draw(gg, mp, scene.vp);
+        Scene3.draw(gg, mp, struct.lamps[lampState()], null);
+        gl.bindVertexArray(0);
+        for (int i = 0; i < race.cars.length; i++) drawCar(gg, i, wet);
+        gl.disable(Gl.CULL_FACE);
+        gl.enable(Gl.BLEND);
+        gl.blendFunc(Gl.ONE, Gl.ONE_MINUS_SRC_ALPHA);
+        gl.depthMask(false);
+
+        // the old painters: flat things on the ground, then upright cards in depth order
+        float pxu = gg.height() / viewH;
+        gg.resetState();
+        float ml, mr, mt, mb;
+        {
+            float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+            for (int k = 0; k < 4; k++) {
+                scene.unproject((k & 1) == 0 ? -1.1f : 1.1f, (k & 2) == 0 ? -1.1f : 1.1f, 0f, cor);
+                x0 = Math.min(x0, cor[0]);
+                x1 = Math.max(x1, cor[0]);
+                y0 = Math.min(y0, cor[1]);
+                y1 = Math.max(y1, cor[1]);
+            }
+            ml = x0;
+            mr = x1;
+            mt = (y0 - 120) * Proj.K;
+            mb = (y1 + 40) * Proj.K;
+        }
+        g.save();
+        resetTransform(g);
+        groundPlane(gg, 0.15f, pxu);
+        groundLayer(g, ml, mt, mr, mb);
+        cards(g, gg, ml, mt, mr, mb, pxu);
+        gg.setPlane(null, false, 1f);
+        // tunnel roofs last, see-through while the camera's car is inside
+        roofs(gg, dt);
+        // over everything (no depth): particles, effects, ambient life
+        gg.resetState();
+        groundPlane(gg, 0f, pxu);
+        gg.setPlane(plane, false, pxu);
+        race.particles.draw(g, ml, mt, mr, mb);
+        wr.effects(g, ml, mt, mr, mb);
+        if (quality > 0) {
+            wr.ambient.over(g, ml, mt, mr, mb, time, race.cars);
+            wr.ambient.quality = quality;
+            wr.ambient.life(g, ml, mt, mr, mb, time, race.cars);
+        }
+        playerMarker(g);
+        gg.setPlane(null, false, 1f);
+        g.restore();
+        gg.resetState();
+        lampGlow(g, sw, sh);
+        atmosphere(g, sw, sh);
+        missileMarks(g, gg, sw, sh);
+    }
+
+    /** Start lights: 0 off, 1..3 red lamps lit, 4 green. */
+    private int lampState() {
+        if (race.state == Race.COUNTDOWN) return race.countdown > 3.2f ? 0 : M.clamp(3 - (int) Math.ceil(race.countdown) + 1, 0, 3);
+        return race.state == Race.RUNNING && race.stateTime < 3f ? 4 : 0;
+    }
+
+    /** A soft halo around each lit start lamp (screen space, over the picture). */
+    private void lampGlow(Gfx g, float sw, float sh) {
+        int ls = lampState();
+        if (ls == 0) return;
+        float r = 26f * sh / race.viewH;
+        for (int k = 0; k < 3; k++) {
+            if (ls < 4 && k >= ls) continue;
+            float[] lp = struct.lampPos;
+            if (!scene.project(lp[k * 3], lp[k * 3 + 1], lp[k * 3 + 2], pr)) continue;
+            float px = (pr[0] + 1) * 0.5f * sw, py = (1 - pr[1]) * 0.5f * sh;
+            int col = ls == 4 ? 0xFF76FF03 : 0xFFFF1744;
+            g.setBlend(Gfx.BLEND_LIGHT);
+            g.radialGradient(px, py, r, M.alpha(col, 0.7f), M.alpha(col, 0f));
+            g.fillCircle(px, py, r);
+            g.setBlend(Gfx.BLEND_NORMAL);
+        }
+    }
+
+    /** Clears the 2D transform down to the frame's base (the painters then draw in world view units). */
+    private void resetTransform(Gfx g) {
+        float[] t6 = new float[6];
+        GlGfx gg = g.gl();
+        gg.getTransform(t6);
+        // invert the current affine transform
+        float a = t6[0], b = t6[1], c = t6[2], d = t6[3], e = t6[4], f = t6[5];
+        float det = a * d - b * c;
+        if (Math.abs(det) < 1e-9f) return;
+        float ia = d / det, ib = -b / det, ic = -c / det, id = a / det;
+        float ie = -(ia * e + ic * f), iff = -(ib * e + id * f);
+        g.transform(ia, ib, ic, id, ie, iff);
+    }
+
+    /** The plane mapping the oblique view onto the ground (z = lift): (x, vy) -> (x, vy / K, lift). */
+    private void groundPlane(GlGfx gg, float lift, float pxu) {
+        java.util.Arrays.fill(tmp, 0f);
+        tmp[0] = 1;
+        tmp[5] = 1f / Proj.K;
+        tmp[14] = lift;
+        tmp[15] = 1;
+        Mat4.mul(plane, scene.vp, tmp);
+        gg.setPlane(plane, true, pxu);
+    }
+
+    /** An upright card through ground line y = f: (x, vy) -> (x, f, (f K - vy) / H). */
+    private void cardPlane(GlGfx gg, float f, float pxu) {
+        java.util.Arrays.fill(tmp, 0f);
+        tmp[0] = 1;
+        tmp[6] = -1f / Proj.H;
+        tmp[13] = f;
+        tmp[14] = f * Proj.K / Proj.H;
+        tmp[15] = 1;
+        Mat4.mul(plane, scene.vp, tmp);
+        gg.setPlane(plane, true, pxu);
+    }
+
+    // ------------------------------------------------------------------ cars
+
+    private void carMatrix(int i, float[] m) {
+        Car c = race.cars[i];
+        float extraP, extraR;
+        if (!c.air) {
+            float ca = M.cos(c.a), sa = M.sin(c.a);
+            float L = c.spec.length * 0.36f, W = c.spec.width * 0.4f;
+            float gf = wr.groundAt(c, c.x + ca * L, c.y + sa * L), gb = wr.groundAt(c, c.x - ca * L, c.y - sa * L);
+            float gl = wr.groundAt(c, c.x + sa * W, c.y - ca * W), gr = wr.groundAt(c, c.x - sa * W, c.y + ca * W);
+            extraP = (float) Math.atan2(gf - gb, 2 * L);
+            extraR = (float) Math.atan2(gl - gr, 2 * W);
+            lastPitch[i] = extraP;
+            lastRoll[i] = extraR;
+        } else {
+            extraP = lastPitch[i];
+            extraR = lastRoll[i];
+        }
+        Mat4.identity(m);
+        Mat4.translate(m, c.x, c.y, c.z);
+        Mat4.rotate(m, c.a, 0, 0, 1);
+        Mat4.rotate(m, -(c.pitch + extraP), 0, 1, 0);
+        Mat4.rotate(m, -(c.roll + extraR), 1, 0, 0);
+    }
+
+    private void drawCar(GlGfx gg, int i, float wet) {
+        Car c = race.cars[i];
+        if (!wr.carVisible(c) || !near(c.x, c.y, 200)) return;
+        carMatrix(i, model);
+        float ga = c.phantom > 0 ? 0.42f + 0.1f * M.sin(time * 5f) + 0.5f * M.clamp(1f - c.phantom / 0.5f, 0f, 1f) : 1f;
+        Gl gl = gg.gl;
+        if (ga < 1f) {
+            gl.enable(Gl.BLEND);
+            gl.blendFunc(Gl.ONE, Gl.ONE_MINUS_SRC_ALPHA);
+        }
+        Car3D.draw(gg, CarModel.forCar(c), model, scene.vp, scene.eyeX, scene.eyeY, scene.eyeZ, 0, 0, 1f, c.steer * 0.5f, c.wheelSpin,
+                time + c.number * 0.37f, c.speed() / 600f, ga, wet, scene);
+        if (ga < 1f) gl.disable(Gl.BLEND);
+    }
+
+    // ------------------------------------------------------------------ the old painters
+
+    private void groundLayer(Gfx g, float l, float t, float r, float b) {
+        g.save();
+        g.scale(1, Proj.K);
+        race.skids.draw(g, l, t / Proj.K, r, b / Proj.K + 40, 3.4f);
+        g.restore();
+        race.wakes.draw(g, l, t, r, b);
+        if (quality > 0) wr.ambient.under(g, l, t, r, b, time);
+        wr.decals(g, l, t, r, b);
+        if (wr.rain) wr.puddles(g, l, t, r, b);
+        float ml = l - 120, mr = r + 120, mt = t - 160, mb = b + 160;
+        for (int i = 0; i < race.critters.length; i++) {
+            Critter c = race.critters[i];
+            float vy = c.y * Proj.K;
+            if (c.x < ml || c.x > mr || vy < mt || vy > mb) continue;
+            CritterPainter.shadow(g, c);
+        }
+        for (int i = 0; i < race.dynamics.size(); i++) {
+            Obstacle o = race.dynamics.get(i);
+            float vy = o.y * Proj.K;
+            if (o.x < ml || o.x > mr || vy < mt || vy > mb) continue;
+            PropPainter.shadow(g, o);
+        }
+        Items it = race.items;
+        for (int i = 0; i < it.boxX.length; i++) {
+            float pop = wr.boxPop(i);
+            if (pop <= 0) continue;
+            float px = it.boxX[i], py = it.boxY[i];
+            if (px < ml || px > mr || py * Proj.K < mt || py * Proj.K > mb) continue;
+            ItemPainter.symbolGlow(g, px, py, it.boxKind[i], pop, time);
+        }
+        for (int i = 0; i < Items.MAXP; i++) {
+            if (it.pType[i] == Items.NONE) continue;
+            float px = it.pX[i], py = it.pY[i];
+            if (px < ml || px > mr || py * Proj.K < mt || py * Proj.K > mb) continue;
+            float gz = it.pLevel[i] == 1 ? 0 : track.rampHeight(px, py);
+            ItemPainter.shadow(g, px, py, it.pZ[i] - gz, it.pType[i] == Items.BOMB ? 9f : 7f);
+        }
+        wr.underglow(g);
+    }
+
+    private static final int C_STAT = 1, C_CRIT = 2, C_DYN = 3, C_PICK = 4, C_PROJ = 5;
+    private long[] items = new long[256];
+    private int count;
+    private final int[] qbuf = new int[1024];
+
+    private void add(int type, int idx, float front) {
+        if (count == items.length) items = java.util.Arrays.copyOf(items, count * 2);
+        long k = Float.floatToIntBits(front + 100000f);
+        items[count++] = (k << 32) | ((long) type << 24) | (idx & 0xFFFFFF);
+    }
+
+    /** Everything without a 3D model, on upright cards sorted from the back to the front. */
+    private void cards(Gfx g, GlGfx gg, float l, float t, float r, float b, float pxu) {
+        count = 0;
+        float ml = l - 120, mr = r + 120, mt = t - 220, mb = b + 160;
+        int n = scenery.query(ml, mt, mr, mb, qbuf);
+        for (int k = 0; k < n; k++) {
+            int i = qbuf[k];
+            int kind = scenery.kind[i];
+            if (kind != Scenery.OBST && kind != Scenery.FRAME) continue;
+            if (kind == Scenery.OBST && Obj3.has((Obstacle) scenery.ref[i])) continue;
+            add(C_STAT, i, scenery.bt[i] / Proj.K);
+        }
+        for (int i = 0; i < race.critters.length; i++) {
+            Critter c = race.critters[i];
+            float vy = c.y * Proj.K;
+            float e = CritterPainter.extent(c);
+            if (c.x + e < ml || c.x - e > mr || vy < mt || vy - CritterPainter.top(c) * Proj.H > mb + 200) continue;
+            add(C_CRIT, i, wr.critterKey(c) / Proj.CY);
+        }
+        for (int i = 0; i < race.dynamics.size(); i++) {
+            Obstacle o = race.dynamics.get(i);
+            float vy = o.y * Proj.K;
+            if (o.x < ml || o.x > mr || vy < mt || vy > mb) continue;
+            add(C_DYN, i, o.y + o.r);
+        }
+        Items it = race.items;
+        for (int i = 0; i < it.boxX.length; i++) {
+            if (wr.boxPop(i) <= 0) continue;
+            float px = it.boxX[i], py = it.boxY[i];
+            if (px < ml || px > mr || py * Proj.K < mt || py * Proj.K > mb) continue;
+            add(C_PICK, i, py + 8);
+        }
+        for (int i = 0; i < Items.MAXP; i++) {
+            if (it.pType[i] == Items.NONE) continue;
+            float px = it.pX[i], py = it.pY[i];
+            if (px < ml || px > mr || py * Proj.K < mt || py * Proj.K > mb) continue;
+            add(C_PROJ, i, py + 8);
+        }
+        java.util.Arrays.sort(items, 0, count);
+        PropPainter.setPushers(race.cars);
+        for (int k = 0; k < count; k++) {
+            long item = items[k];
+            int type = (int) ((item >>> 24) & 0xFF), idx = (int) (item & 0xFFFFFF);
+            float front = Float.intBitsToFloat((int) (item >>> 32)) - 100000f;
+            cardPlane(gg, front, pxu);
+            switch (type) {
+                case C_STAT:
+                    scenery.draw(g, idx, time);
+                    break;
+                case C_CRIT:
+                    CritterPainter.draw(g, race.critters[idx], time);
+                    break;
+                case C_DYN:
+                    PropPainter.draw(g, race.dynamics.get(idx), time);
+                    break;
+                case C_PICK:
+                    ItemPainter.symbol(g, it.boxX[idx], it.boxY[idx], it.boxKind[idx], idx, time, wr.boxPop(idx));
+                    break;
+                case C_PROJ:
+                    if (it.pType[idx] == Items.MISSILE) ItemPainter.missile(g, it.pX[idx], it.pY[idx], it.pZ[idx], it.pA[idx], time);
+                    else ItemPainter.bomb(g, it.pX[idx], it.pY[idx], it.pZ[idx], it.pLife[idx], time);
+                    break;
+                default:
+                    break;
+            }
+        }
+    }
+
+    private void roofs(GlGfx gg, float dt) {
+        Gl gl = gg.gl;
+        Car f = race.focus();
+        GlProgram mp = null;
+        for (int k = 0; k < struct.roofs.length; k++) {
+            int[] tr = track.tunnelRanges.get(k);
+            boolean inside = false;
+            if (f.br < 0) {
+                int rel = track.wrap(f.idx - tr[0]);
+                inside = rel <= tr[1] + 1 || track.wrap(tr[0] - f.idx) <= 1;
+            }
+            wr.roofAlpha[k] = M.approach(wr.roofAlpha[k], inside ? 0.28f : 1f, dt * 3f);
+            if (struct.roofs[k] == null || Struct3.outside(scene.vp, struct.roofBounds, k, cor)) continue;
+            if (mp == null) {
+                mp = scene.beginMeshes(gg);
+                gl.enable(Gl.DEPTH_TEST);
+                gl.depthFunc(Gl.LEQUAL);
+            }
+            float a = wr.roofAlpha[k];
+            if (a >= 0.999f) {
+                gl.disable(Gl.BLEND);
+                gl.depthMask(true);
+            } else {
+                gl.enable(Gl.BLEND);
+                gl.blendFunc(Gl.ONE, Gl.ONE_MINUS_SRC_ALPHA);
+                gl.depthMask(false);
+            }
+            gl.uniform1f(mp.loc("uAlpha"), a);
+            Scene3.draw(gg, mp, struct.roofs[k], null);
+        }
+        if (mp != null) {
+            gl.uniform1f(mp.loc("uAlpha"), 1f);
+            gl.bindVertexArray(0);
+            gl.disable(Gl.CULL_FACE);
+        }
+    }
+
+    private void playerMarker(Gfx g) {
+        Car c = race.player;
+        if (c == null || race.cars.length <= 1 || !wr.carVisible(c)) return;
+        if (!(race.state == Race.COUNTDOWN || race.stateTime < 4f && race.state == Race.RUNNING)) return;
+        float mx = c.x, my = Proj.vy(c.y, c.z + 42);
+        float bob = M.sin(time * 4) * 2;
+        float[] p = TRI;
+        p[0] = mx - 6;
+        p[1] = my - 8 + bob;
+        p[2] = mx + 6;
+        p[3] = my - 8 + bob;
+        p[4] = mx;
+        p[5] = my + bob;
+        g.setColor(0xCCFFFFFF);
+        g.fillPoly(p, 3);
+    }
+
+    private static final float[] TRI = new float[6];
+
+    // ------------------------------------------------------------------ screen overlays
+
+    private void atmosphere(Gfx g, float sw, float sh) {
+        if (wr.evening) {
+            g.linearGradient(0, 0, 0x30FF8A3D, 0, sh, 0x40221440);
+            g.fillRect(0, 0, sw, sh);
+        }
+        if (wr.rain) {
+            g.setColor(0x222A3848);
+            g.fillRect(0, 0, sw, sh);
+            wr.rainStreaks(g, sw, sh);
+        }
+        if (race.items.flash > 0) {
+            g.setColor(M.alpha(0xFFE3F2FD, 0.45f * race.items.flash));
+            g.fillRect(0, 0, sw, sh);
+        }
+        if (quality > 0) {
+            float rad = Math.max(sw, sh) * 0.75f;
+            g.radialGradient(sw / 2, sh / 2, rad, 0x00000000, th.night || wr.evening ? 0x70000000 : 0x38000000);
+            g.fillRect(0, 0, sw, sh);
+        }
+        g.setColor(0xFF000000);
+    }
+
+    private final float[] pr = new float[3], arc = new float[18];
+
+    /** Crosshairs on the cars that missiles are after (and on the target of the player's own missile). */
+    private void missileMarks(Gfx g, GlGfx gg, float sw, float sh) {
+        Items it = race.items;
+        for (int i = 0; i < Items.MAXP; i++) {
+            Car tg = it.missileTarget(i);
+            if (tg == null || !wr.carVisible(tg) || tg.finished) continue;
+            float in = M.clamp(it.pAge[i] / 0.25f, 0f, 1f);
+            crosshair(g, tg, sw, sh, it.missileLocked(i) ? 1f : 0.5f, in, true);
+        }
+        Car p = race.player;
+        if (p != null && p.item == Items.MISSILE && !p.finished && race.state == Race.RUNNING) {
+            Car tg = it.aimFor(p);
+            if (tg != null && wr.carVisible(tg)) crosshair(g, tg, sw, sh, 0f, 1f, false);
+        }
+    }
+
+    private void crosshair(Gfx g, Car c, float sw, float sh, float lock, float in, boolean live) {
+        if (!scene.project(c.x, c.y, c.z + 10, pr)) return;
+        float px = (pr[0] + 1) * 0.5f * sw, py = (1 - pr[1]) * 0.5f * sh;
+        // size: the car's length on screen at its distance
+        float s = sh / race.viewH * (scene.project(c.x, c.y, c.z, pr) ? 1f : 1f);
+        float base = c.spec.length * 0.62f * s;
+        if (px < -base * 2 || px > sw + base * 2 || py < -base * 2 || py > sh + base * 2) return;
+        float r = base * (1f + 1.4f * (1f - in)) * (1f + (live ? 0.14f * (1f - lock) * M.sin(time * 12f) : 0.06f * M.sin(time * 4f)));
+        r *= 1f - 0.18f * lock;
+        int col = live ? 0xFFFF3B30 : 0xFFFFF3E0;
+        float a = live ? in : 0.75f;
+        float spin = time * (live ? 2.6f + 3f * lock : 1.2f);
+        float w = Math.max(1.5f, (live ? 3.2f : 2.2f) * s);
+        for (int pass = 0; pass < 2; pass++) {
+            g.setStrokeWidth(pass == 0 ? w + 2.4f * s : w);
+            g.setColor(pass == 0 ? M.alpha(0x99000000, a) : M.alpha(col, a));
+            for (int q = 0; q < 4; q++) {
+                float a0 = spin + q * M.PI / 2 + 0.22f;
+                for (int k = 0; k < 9; k++) {
+                    float t = a0 + k * (M.PI / 2 - 0.44f) / 8f;
+                    arc[k * 2] = px + M.cos(t) * r;
+                    arc[k * 2 + 1] = py + M.sin(t) * r;
+                }
+                g.strokePoly(arc, 9, false);
+            }
+            float t1 = r * 1.28f, t2 = r * 0.62f;
+            g.line(px - t1, py, px - t2, py);
+            g.line(px + t2, py, px + t1, py);
+            g.line(px, py - t1, px, py - t2);
+            g.line(px, py + t2, px, py + t1);
+        }
+        g.setColor(M.alpha(col, a * (live ? 0.9f : 0.6f)));
+        g.fillCircle(px, py, Math.max(2f, 3f * s));
+        if (live && lock > 0.9f) {
+            g.setColor(M.alpha(col, 0.22f + 0.12f * M.sin(time * 20f)));
+            g.fillCircle(px, py, r * 0.55f);
+        }
+        g.setStrokeWidth(1f);
+    }
+
+    public void release(GlGfx g) {
+        ground.release(g);
+    }
+}

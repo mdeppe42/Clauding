@@ -13,8 +13,8 @@ public final class WorldRenderer {
     private final Theme th;
     public final Scenery scenery;
     private final TrackTiles tiles;
-    private final float[] roofAlpha;
-    private final Ambient ambient;
+    final float[] roofAlpha;
+    final Ambient ambient;
 
     private long[] items = new long[512];
     private int count;
@@ -22,7 +22,7 @@ public final class WorldRenderer {
     private boolean[] marked;
     private final int[] markList;
     private int[] liveIdx;
-    private float time;
+    float time;
     private float camVX, camVY;
     /** 0 low, 1 medium, 2 high: ambient animation, sunlight and vignette are left out at low quality. */
     public int quality = 2;
@@ -34,7 +34,7 @@ public final class WorldRenderer {
     public final Fx fx = new Fx();
     /** Pre-rendered car bodies (same order as the race's cars); null entries are drawn as vectors. */
     public CarSprites[] sprites;
-    private final boolean evening, rain;
+    final boolean evening, rain;
     private final float[] rainPts = new float[4 * 160];
 
     // per car slope for drawing
@@ -70,13 +70,21 @@ public final class WorldRenderer {
     }
 
     /** Ground height under a car (ramps and bridges). */
-    private float groundAt(Car c, float x, float y) {
+    float groundAt(Car c, float x, float y) {
         float gz = track.rampHeight(x, y);
         if (c.level == 1) gz = Math.max(gz, track.bridgeHeight(c.idx, x, y));
         return gz;
     }
 
+    /** The 3D renderer that draws the race instead while OpenGL is on (null: pictures). */
+    public World3D w3;
+
     public void draw(Gfx g, float sw, float sh, float dt) {
+        de.rccars.flitzer.core.gl.GlGfx gg = g.gl();
+        if (w3 != null && gg != null) {
+            w3.draw(g, gg, sw, sh, dt);
+            return;
+        }
         time += dt;
         if (shaders) gatherLights();
         float s = sh / race.viewH;
@@ -98,9 +106,9 @@ public final class WorldRenderer {
 
         // the ground (with tire marks, wakes and what swims below the surface) goes through the water
         // and rain shader when it is on
-        GImage mask = tiles.fxMask;
+        GImage mask = tiles != null ? tiles.fxMask : null;
         boolean groundFx = shaders && mask != null && g.beginFx(Fx.GROUND);
-        tiles.draw(g, l, t, r, b);
+        if (tiles != null) tiles.draw(g, l, t, r, b);
 
         // tire marks
         g.save();
@@ -440,13 +448,13 @@ public final class WorldRenderer {
         return l.n > 0 ? l : null;
     }
 
-    private boolean carVisible(Car c) {
+    boolean carVisible(Car c) {
         if (c.respawn > 0 && c.respawn < 0.75f) return false;
         if (c.ghost > 0 && c.respawn <= 0 && ((int) (c.ghost * 12)) % 2 == 1) return false;
         return true;
     }
 
-    private float critterKey(Critter c) {
+    float critterKey(Critter c) {
         switch (c.type) {
             case Critter.PIT:
                 return Proj.depth(c.y - 120, 0);
@@ -495,7 +503,7 @@ public final class WorldRenderer {
      * The bridge a car is driving on, ramps included (also at the foot of a ramp, where it still
      * counts as on the ground), or -1 (on the ground, on a shortcut or under a bridge).
      */
-    private int deckRange(Car c) {
+    int deckRange(Car c) {
         if (c.br >= 0 || c.respawn > 0 || track.bridgeRanges.isEmpty()) return -1;
         if (Math.abs(track.lateral(c.idx, c.x, c.y)) > track.hwAt(c.idx) + 26) return -1;
         for (int k = 0; k < track.bridgeRanges.size(); k++) {
@@ -568,7 +576,7 @@ public final class WorldRenderer {
      * A bridge over the start line with three lamps: they light up red one by one during the countdown,
      * turn green at the start and go dark a few seconds later.
      */
-    private void drawGantry(Gfx g) {
+    void drawGantry(Gfx g) {
         float x0 = track.px[0], y0 = track.py[0], tx = track.tx[0], ty = track.ty[0];
         float nx = -ty, ny = tx, w = track.hwAt(0) + 18;
         float ax = x0 + nx * w, ay = y0 + ny * w, bx = x0 - nx * w, by = y0 - ny * w;
@@ -640,7 +648,7 @@ public final class WorldRenderer {
         g.setColor(0xFF000000);
     }
 
-    private void post(Gfx g, float x, float y) {
+    void post(Gfx g, float x, float y) {
         G3.cylinder(g, x, y, 0, 3.2f, GANTRY_Z + 13, 0xFF78909C);
         G3.box(g, x, y, 0, 6, 6, 4, 0xFF546E7A);
     }
@@ -682,13 +690,13 @@ public final class WorldRenderer {
     // ------------------------------------------------------------------ power-ups
 
     /** 0 while a symbol is gone, rising to 1 when it pops back, 1 while it waits. */
-    private float boxPop(int i) {
+    float boxPop(int i) {
         float bt = race.items.boxT[i];
         if (bt <= 0) return 1f;
         return bt < 0.35f ? 1f - bt / 0.35f : 0f;
     }
 
-    private void decals(Gfx g, float l, float t, float r, float b) {
+    void decals(Gfx g, float l, float t, float r, float b) {
         Items it = race.items;
         for (int i = 0; i < Items.MAXS; i++) {
             if (it.sLife[i] <= 0) continue;
@@ -704,7 +712,7 @@ public final class WorldRenderer {
         }
     }
 
-    private void effects(Gfx g, float l, float t, float r, float b) {
+    void effects(Gfx g, float l, float t, float r, float b) {
         Items it = race.items;
         for (int i = 0; i < race.cars.length; i++) {
             Car c = race.cars[i];
@@ -729,7 +737,7 @@ public final class WorldRenderer {
     // ------------------------------------------------------------------ ghost & weather
 
     /** The best lap as a see-through car. */
-    private void drawGhost(Gfx g) {
+    void drawGhost(Gfx g) {
         if (!race.ghostVisible || race.player == null) return;
         Ghost.Sample s = race.ghostNow;
         Car p = race.player;
@@ -834,7 +842,7 @@ public final class WorldRenderer {
         }
     }
 
-    private void puddles(Gfx g, float l, float t, float r, float b) {
+    void puddles(Gfx g, float l, float t, float r, float b) {
         for (int i = 0; i < race.pdX.length; i++) {
             float x = race.pdX[i], y = race.pdY[i], rx = race.pdRx[i], ry = race.pdRy[i];
             if (x + rx < l || x - rx > r || (y + rx) * Proj.K < t || (y - rx) * Proj.K > b) continue;
@@ -880,7 +888,7 @@ public final class WorldRenderer {
     }
 
     /** Falling rain in screen space. */
-    private void rainStreaks(Gfx g, float sw, float sh) {
+    void rainStreaks(Gfx g, float sw, float sh) {
         int n = quality == 0 ? 50 : (quality == 1 ? 100 : 160);
         float len = sh * 0.035f;
         float[] p = rainPts;
@@ -997,7 +1005,7 @@ public final class WorldRenderer {
     }
 
     /** 1 under the open sky, less under a tunnel roof (none under a closed one). */
-    private float openSky(Car c) {
+    float openSky(Car c) {
         if (c.br >= 0 || c.level != 0 || roofAlpha.length == 0) return 1f;
         int k = track.tunnelAt(c.idx);
         return k < 0 ? 1f : 1f - roofAlpha[k];
@@ -1233,7 +1241,7 @@ public final class WorldRenderer {
     }
 
     /** Colored light from the underbody tubes, on the ground below the car (drawn before the car). */
-    private void underglow(Gfx g) {
+    void underglow(Gfx g) {
         for (int i = 0; i < race.cars.length; i++) {
             Car c = race.cars[i];
             if (c.design == null || c.design.glow <= 0 || !carVisible(c)) continue;

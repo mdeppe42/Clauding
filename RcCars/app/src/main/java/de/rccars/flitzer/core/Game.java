@@ -64,6 +64,12 @@ public final class Game {
     Race race;
     WorldRenderer world;
     TrackTiles tiles;
+    /** OpenGL: the 3D ground and built parts of the last track (instead of the pictures). */
+    Ground3 ground3;
+    Struct3 struct3;
+    private int ground3Key = -1;
+    private Ground3 loadingGround3;
+    private Struct3 loadingStruct3;
     private int tilesKey = -1;
     float time;
     float scale = 1f, vw = 1280f;
@@ -151,6 +157,7 @@ public final class Game {
         float[] dens = {0.45f, 0.75f, 1f};
         Particles.density = dens[settings.quality] * (settings.battery ? 0.6f : 1f);
         if (world != null) world.quality = effectiveQuality();
+        if (world != null && world.w3 != null) world.w3.quality = effectiveQuality();
     }
 
     int effectiveQuality() {
@@ -249,6 +256,12 @@ public final class Game {
                 tiles.dispose();
                 tiles = null;
                 tilesKey = -1;
+            }
+            if (ground3 != null && ground3Key / 10 / 3 / 4 == i) {
+                ground3.dispose();
+                ground3 = null;
+                struct3 = null;
+                ground3Key = -1;
             }
         }
         settings.clearRecords(i);
@@ -445,7 +458,8 @@ public final class Game {
         if (curWeather != Settings.SUN) sub += "  ·  " + Settings.WEATHER[curWeather];
         Ui.plainText(g, sub, vw / 2, cy + 36, 22, Gfx.ALIGN_CENTER, 0xFFB0BEC5, false);
         TrackTiles lt = loadingTiles;
-        float p = lt != null ? lt.progress() * 0.8f : 0.8f;
+        Ground3 lg = loadingGround3;
+        float p = lg != null ? lg.progress() * 0.8f : (lt != null ? lt.progress() * 0.8f : 0.8f);
         CarSprites[] ps = pendingSprites;
         if (ps != null) {
             float sp = 0;
@@ -606,6 +620,10 @@ public final class Game {
         setRaceLight();
         rosterSeed = System.nanoTime();
         final Race r = createRace(rosterSeed);
+        if (usesGl()) {
+            loadGl(r);
+            return;
+        }
         final CarSprites[] sp = spritesFor(r);
         final int key = tilesKeyFor(curTrack, curVariant);
         final TrackTiles tt;
@@ -642,6 +660,57 @@ public final class Game {
                 synchronized (Game.this) {
                     if (tt != null && tt.cancelled()) tt.dispose();
                     else if (gen == loadGen) loadDone = true;
+                }
+            }
+        }, "loader");
+        th.setPriority(Thread.NORM_PRIORITY - 1);
+        th.start();
+    }
+
+    /** Loading for OpenGL: the ground textures and the 3D models instead of pictures. */
+    private void loadGl(final Race r) {
+        final CarSprites[] sp = spritesFor(r);
+        final int key = tilesKeyFor(curTrack, curVariant);
+        final Ground3 gr;
+        final Track tr = track(curTrack, curVariant);
+        final int gen;
+        synchronized (this) {
+            gen = ++loadGen;
+            pendingRace = r;
+            pendingSprites = sp;
+            loadDone = false;
+            if (ground3 != null && ground3Key == key) {
+                gr = null;
+            } else {
+                if (ground3 != null) {
+                    ground3.dispose();
+                    ground3 = null;
+                    struct3 = null;
+                    ground3Key = -1;
+                }
+                loadingKey = key;
+                float[] qf = {0.75f, 1.05f, 1.45f};
+                loadingGround3 = new Ground3(platform, tr, scenery(curTrack, curVariant), qf[effectiveQuality()]);
+                loadingGround3.weather = curWeather;
+                gr = loadingGround3;
+            }
+        }
+        Thread th = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                Struct3 st = null;
+                if (gr != null) {
+                    gr.buildAll(threads());
+                    st = new Struct3(tr);
+                }
+                for (int i = 0; i < r.cars.length; i++) CarModel.forCar(r.cars[i]);
+                synchronized (Game.this) {
+                    if (gr != null && gr.cancelled()) {
+                        gr.dispose();
+                    } else if (gen == loadGen) {
+                        if (gr != null) loadingStruct3 = st;
+                        loadDone = true;
+                    }
                 }
             }
         }, "loader");
@@ -710,6 +779,12 @@ public final class Game {
                 else loadingTiles.cancel();
             }
             loadingTiles = null;
+            if (loadingGround3 != null) {
+                if (loadDone) loadingGround3.dispose();
+                else loadingGround3.cancel();
+            }
+            loadingGround3 = null;
+            loadingStruct3 = null;
             loadDone = false;
             pendingRace = null;
             pendingSprites = null;
@@ -725,6 +800,13 @@ public final class Game {
                 tilesKey = loadingKey;
                 loadingTiles = null;
             }
+            if (loadingGround3 != null && loadingStruct3 != null) {
+                ground3 = loadingGround3;
+                struct3 = loadingStruct3;
+                ground3Key = loadingKey;
+            }
+            loadingGround3 = null;
+            loadingStruct3 = null;
             loadDone = false;
             r = pendingRace;
             sp = pendingSprites;
@@ -765,12 +847,17 @@ public final class Game {
 
     private void newRace(Race r, CarSprites[] sp) {
         race = r;
-        world = new WorldRenderer(race, scenery(curTrack, curVariant), tiles);
+        boolean gl3 = usesGl() && ground3 != null && struct3 != null;
+        world = new WorldRenderer(race, scenery(curTrack, curVariant), gl3 ? null : tiles);
         world.quality = effectiveQuality();
         world.tiltShift = settings.tiltShift && effectiveQuality() == 2;
         world.sprites = sp;
+        if (gl3) {
+            world.w3 = new World3D(world, race, scenery(curTrack, curVariant), ground3, struct3);
+            world.w3.quality = effectiveQuality();
+        }
         boolean missing = false;
-        for (int i = 0; i < sp.length; i++) missing |= !sp[i].complete();
+        for (int i = 0; i < sp.length && !gl3; i++) missing |= !sp[i].complete();
         if (missing) {
             final CarSprites[] all = sp;
             Thread t = new Thread(new Runnable() {

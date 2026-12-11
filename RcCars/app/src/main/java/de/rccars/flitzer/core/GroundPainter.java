@@ -48,6 +48,11 @@ public final class GroundPainter {
     private final Track.Ramp[] humps;
     /** Weather of the race; rain makes the roads dark and glossy. */
     public int weather;
+    /**
+     * Seen straight from above for the 3D world: no light baked into the humps (they are real
+     * geometry there) and no mirror images in the water.
+     */
+    public boolean topDown;
 
     // things mirrored in the water: x, y, crown height, crown radius, trunk radius, top, color
     private float[] rfX = new float[0], rfY, rfZ, rfR, rfT, rfTop;
@@ -366,7 +371,7 @@ public final class GroundPainter {
         }
         if (weather == Settings.RAIN && d >= th.edgeSoft) base = mul(base, 0.9f);
         if (fields.length > 0) base = field(base, x, y, n1, n2, gr);
-        if (humps.length > 0) {
+        if (humps.length > 0 && !topDown) {
             float hl = humpLight(x, y);
             if (hl != 1f) base = mul(base, hl);
         }
@@ -582,7 +587,7 @@ public final class GroundPainter {
                 float foam = smooth(7f, 1f, z) * smooth(0.48f, 0.62f, fn);
                 c = mix(c, 0xFFF6FAFA, foam * 0.55f);
                 c = mix(c, skyColor(), 0.1f + 0.12f * depth);
-                if (rfN > 0) c = reflect(c, x, y, 0.5f + 0.5f * depth);
+                if (rfN > 0 && !topDown) c = reflect(c, x, y, 0.5f + 0.5f * depth);
                 return c;
             }
             case Track.DEEP: {
@@ -597,7 +602,7 @@ public final class GroundPainter {
                 float ripple = Noise.fbm(x * 0.45f + 71, y * 1.4f + 3);
                 c = mix(c, th.night ? 0xFF5E7A80 : 0xFFCFE9F2, smooth(0.6f, 0.72f, ripple) * 0.3f);
                 c = mix(c, skyColor(), 0.08f + 0.14f * depth);
-                if (rfN > 0) c = reflect(c, x, y, 1f);
+                if (rfN > 0 && !topDown) c = reflect(c, x, y, 1f);
                 if (z < 3f) c = mix(c, mul(th.shore, 0.6f), 0.6f * smooth(3f, 0, z) + 0.2f);
                 else if (z < 12f) {
                     // foam along the shore
