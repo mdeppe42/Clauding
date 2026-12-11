@@ -72,7 +72,7 @@ public final class Critter {
             case HAND: r = 13; break;
             case PIT: r = pa > 0 ? pa : 34; break;
             case SCYTHE: r = 18; break;
-            case CAT: r = 13; break;
+            case CAT: r = 26; break;
             default: r = 8; break;
         }
     }
@@ -82,8 +82,9 @@ public final class Critter {
         switch (type) {
             case FROG:
             case CHICKEN:
-            case CAT:
                 return z < 14;
+            case CAT:
+                return state != 2;
             case MOLE:
             case HAND:
                 return val > 0.3f;
@@ -113,8 +114,10 @@ public final class Critter {
                 updateFrog(dt, race);
                 break;
             case CHICKEN:
-            case CAT:
                 updateWalker(dt, race);
+                break;
+            case CAT:
+                updateCat(dt, race);
                 break;
             case MOLE:
             case HAND:
@@ -563,19 +566,141 @@ public final class Critter {
 
     /** Position used for contact tests (some hazards are not at x, y). */
     public float contactX() {
+        if (type == CAT) return pawX;
         return type == WINDMILL ? hx + ax * bladeX() : x;
     }
 
     public float contactY() {
+        if (type == CAT) return pawY;
         return type == WINDMILL ? hy + ay * bladeX() : y;
+    }
+
+    // ------------------------------------------------------------------ the big garden cat
+
+    /** How far the cat's paw reaches from where it sits. */
+    public static final float CAT_REACH = 100f;
+    /** Unit vector from the cat to the road. */
+    public float rdx, rdy;
+    /** Head turn relative to the body, the paw's position, its height and the side of the striking leg. */
+    public float catLook, pawX, pawY, pawZ;
+    public int pawSide = 1;
+    private float pawTx, pawTy, swipeT;
+    private boolean catInit, pawHit;
+
+    /**
+     * A cat much bigger than the toy cars sits behind the barrier, follows the cars with its head and
+     * strikes with a paw at any car that comes too close: aimed at where the car will be.
+     */
+    private void updateCat(float dt, Race race) {
+        if (!catInit) {
+            catInit = true;
+            int i = race.track.nearestGlobal(hx, hy);
+            float dx = race.track.px[i] - hx, dy = race.track.py[i] - hy;
+            float l = Math.max(1, M.len(dx, dy));
+            rdx = dx / l;
+            rdy = dy / l;
+            a = (float) Math.atan2(rdy, rdx);
+            x = hx;
+            y = hy;
+        }
+        z = 0;
+        Car near = nearestCar(race, 460, hx, hy);
+        float rel = 0;
+        if (near != null) rel = M.clamp(M.wrapAngle((float) Math.atan2(near.y - hy, near.x - hx) - a), -1.1f, 1.1f);
+        catLook = M.approach(catLook, rel, 5f * dt);
+        float restX = hx + rdx * 36, restY = hy + rdy * 36;
+        float zoneX = hx + rdx * CAT_REACH * 0.9f, zoneY = hy + rdy * CAT_REACH * 0.9f;
+        switch (state) {
+            case 0: {
+                val = 0;
+                pawX = zoneX;
+                pawY = zoneY;
+                pawZ = 0;
+                timer -= dt;
+                if (timer > 0) break;
+                for (int k = 0; k < race.cars.length; k++) {
+                    Car c = race.cars[k];
+                    if (c.respawn > 0 || c.phantom > 0 || c.level != 0 || c.z > 30) continue;
+                    float fx = c.x + c.vx * 0.24f, fy = c.y + c.vy * 0.24f;
+                    if (M.len(fx - zoneX, fy - zoneY) > r + 46 && M.len(c.x - zoneX, c.y - zoneY) > r + 30) continue;
+                    // aim at where the car will be, as far as the paw reaches
+                    float tx = fx - hx, ty = fy - hy;
+                    float tl = M.len(tx, ty);
+                    if (tl > CAT_REACH) {
+                        tx *= CAT_REACH / tl;
+                        ty *= CAT_REACH / tl;
+                    }
+                    pawTx = hx + tx;
+                    pawTy = hy + ty;
+                    pawSide = (rdx * ty - rdy * tx) >= 0 ? 1 : -1;
+                    state = 1;
+                    swipeT = 0;
+                    pawHit = false;
+                    race.critterEvent(this, Sfx.HISS);
+                    break;
+                }
+                break;
+            }
+            case 1: {
+                swipeT += dt;
+                float u;
+                if (swipeT < 0.1f) u = -0.25f * swipeT / 0.1f;              // wind up
+                else if (swipeT < 0.24f) u = -0.25f + 1.25f * (swipeT - 0.1f) / 0.14f; // strike
+                else if (swipeT < 0.4f) u = 1f;                              // hold
+                else u = Math.max(0f, 1f - (swipeT - 0.4f) / 0.3f);          // pull back
+                val = u;
+                float e = Math.max(0, u);
+                pawX = M.lerp(restX, pawTx, e) - rdx * Math.min(0, u) * 40;
+                pawY = M.lerp(restY, pawTy, e) - rdy * Math.min(0, u) * 40;
+                pawZ = u < 0 ? 46 * (-u / 0.25f) : 46 * (1 - e) * (swipeT < 0.24f ? 1 : 0) + 4;
+                if (swipeT > 0.7f) {
+                    state = 2;
+                    timer = 1.1f + rnd.nextFloat() * 0.6f;
+                }
+                break;
+            }
+            default:
+                val = 0;
+                pawX = zoneX;
+                pawY = zoneY;
+                pawZ = 0;
+                timer -= dt;
+                if (timer <= 0) {
+                    state = 0;
+                    timer = 0;
+                }
+                break;
+        }
+    }
+
+    /** The cat's paw catches car c: it is knocked back across the road, spinning, and slowed hard. */
+    private void catSwat(Car c, Race race) {
+        if (state != 1 || val < 0.55f || pawHit) return;
+        pawHit = true;
+        float push = 330f;
+        c.vx = c.vx * 0.22f + rdx * push;
+        c.vy = c.vy * 0.22f + rdy * push;
+        c.spin += pawSide * (7f + c.speed() / 90f);
+        c.stun = Math.max(c.stun, 0.8f);
+        c.turbo = 0;
+        if (!c.air) {
+            c.vz = 230f;
+            c.air = true;
+            c.airTime = 0;
+        }
+        race.critterEvent(this, Sfx.HISS);
+        race.event(Sfx.HIT, race.volumeFor(c, 0.9f));
+        if (c == race.player) race.showBanner("Pfote!", 1.0f, 0xFFFFAB40);
     }
 
     /** Applies the effect of touching car c (called by the race when they overlap). */
     void touch(Car c, Race race, float nx, float ny, float pen) {
         switch (type) {
+            case CAT:
+                catSwat(c, race);
+                break;
             case FROG:
-            case CHICKEN:
-            case CAT: {
+            case CHICKEN: {
                 if (z > 14 || state == 2 && type == FROG || state == 3) return;
                 float sp = c.speed();
                 vx = c.vx * 0.7f + nx * -160;

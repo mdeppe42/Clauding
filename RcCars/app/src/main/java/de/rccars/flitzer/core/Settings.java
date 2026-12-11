@@ -10,13 +10,16 @@ public final class Settings {
     public static final String[] MODES = {"Rennen", "Zeitfahren", "Meisterschaft"};
     public static final String[] VARIANTS = {"Normal", "Rückwärts", "Gespiegelt", "Gesp. rückw."};
     public static final String[] WEATHER = {"Sonnig", "Regen", "Abend"};
+    /** The four championships: tracks 1 to 4, tracks 5 to 8, all tracks, four tracks drawn at random. */
+    public static final String[] CUPS = {"Strecken 1–4", "Strecken 5–8", "Alle Strecken", "4 zufällige"};
+    public static final int CUP_EASY = 0, CUP_HARD = 1, CUP_ALL = 2, CUP_RANDOM = 3;
 
     public static final int MODE_RACE = 0, MODE_TRIAL = 1, MODE_CUP = 2;
     public static final int STEER_KEYS = 0, STEER_STICK = 1, STEER_TILT = 2;
     public static final int SUN = 0, RAIN = 1, EVENING = 2;
     /** Upgrade kinds and their highest level. */
-    public static final int UP_TIRES = 0, UP_MOTOR = 1, UP_BATTERY = 2, UP_MAX = 3;
-    public static final String[] UP_NAMES = {"Reifen", "Motor", "Akku"};
+    public static final int UP_TIRES = 0, UP_MOTOR = 1, UP_BATTERY = 2, UP_CHARGER = 3, UP_MAX = 3, UP_KINDS = 4;
+    public static final String[] UP_NAMES = {"Reifen", "Motor", "Akku", "Turbolader"};
     public static final int[] UP_COST = {60, 120, 200};
 
     public int track;
@@ -39,7 +42,10 @@ public final class Settings {
     public int weather;
     public int coins;
 
-    // championship: race index (-1 = none running), difficulty, seed of the field and the points per grid slot
+    // championship: kind and its tracks, race index (-1 = none running), difficulty, seed of the field
+    // and the points per grid slot
+    public int cupType;
+    public int[] cupTracks = cupList(CUP_EASY, 0);
     public int cupRace = -1;
     public int cupDifficulty = 1;
     public int cupSeed;
@@ -52,6 +58,8 @@ public final class Settings {
 
     public Settings(Storage storage) {
         this.storage = storage;
+        migrateCars();
+        migrateTracks();
         track = storage.getInt("track", 0);
         car = storage.getInt("car", 0);
         color = storage.getInt("color", 0);
@@ -69,6 +77,9 @@ public final class Settings {
         variant = storage.getInt("variant", 0);
         weather = storage.getInt("weather", 0);
         coins = storage.getInt("coins", 0);
+        cupType = M.clamp(storage.getInt("cup_type", CUP_EASY), 0, CUPS.length - 1);
+        cupTracks = parseTracks(storage.getString("cup_tracks", ""));
+        if (cupTracks == null) cupTracks = cupList(cupType, System.nanoTime());
         cupRace = storage.getInt("cup_race", -1);
         cupDifficulty = storage.getInt("cup_diff", 1);
         cupSeed = storage.getInt("cup_seed", 1);
@@ -87,10 +98,153 @@ public final class Settings {
         mode = M.clamp(mode, 0, 2);
         variant = M.clamp(variant, 0, 3);
         weather = M.clamp(weather, 0, 2);
-        cupRace = M.clamp(cupRace, -1, TrackDefs.count() - 1);
+        cupRace = M.clamp(cupRace, -1, cupTracks.length - 1);
         cupDifficulty = M.clamp(cupDifficulty, 0, 2);
         cupCar = M.clamp(cupCar, -1, CarSpec.ALL.length - 1);
         cupColor = M.clamp(cupColor, 0, CarSpec.COLORS.length - 1);
+    }
+
+    /**
+     * Version 4.5 has four cars in a new order (monster truck, stadium truck, baja bug, buggy) instead
+     * of three (racer, buggy, truck): the designs and tuning of the old ones move to their new places,
+     * the old racer's go to the stadium truck.
+     */
+    private void migrateCars() {
+        if (storage.getInt("car_layout", 1) >= 2) return;
+        boolean any = storage.getString("design_0", "").length() > 0 || storage.getString("design_1", "").length() > 0
+                || storage.getString("design_2", "").length() > 0 || storage.getInt("car", -1) >= 0;
+        if (any) {
+            int[] to = {1, 3, 0};
+            String[] des = new String[3];
+            int[][] up = new int[3][3];
+            for (int c = 0; c < 3; c++) {
+                des[c] = storage.getString("design_" + c, "");
+                for (int k = 0; k < 3; k++) up[c][k] = storage.getInt("up_" + c + "_" + k, 0);
+            }
+            storage.putString("design_2", "");
+            for (int k = 0; k < 3; k++) storage.putInt("up_2_" + k, 0);
+            for (int c = 0; c < 3; c++) {
+                storage.putString("design_" + to[c], des[c]);
+                for (int k = 0; k < 3; k++) storage.putInt("up_" + to[c] + "_" + k, up[c][k]);
+            }
+            int car = storage.getInt("car", 0);
+            storage.putInt("car", to[M.clamp(car, 0, 2)]);
+            int cc = storage.getInt("cup_car", -1);
+            if (cc >= 0) storage.putInt("cup_car", to[M.clamp(cc, 0, 2)]);
+        }
+        storage.putInt("car_layout", 2);
+    }
+
+    /**
+     * Version 4.5 has eight reworked tracks: golf and the graveyard move up a place (the race circuit
+     * comes before them, the jump arena last) and the custom tracks two places. Wins move along; lap
+     * times and ghosts of the built-in tracks are dropped, as the old layouts are gone.
+     */
+    private void migrateTracks() {
+        if (storage.getInt("track_layout", 1) >= 2) return;
+        final int oldCount = 6, add = 2;
+        boolean any = storage.getInt("track", -1) >= 0 || storage.getInt("cup_race", -1) >= 0;
+        for (int i = 0; i < oldCount + Editor.SLOTS && !any; i++) any = storage.getInt("wins_" + i, 0) > 0;
+        if (any) {
+            // custom tracks keep their records, from the last slot down so nothing is overwritten
+            for (int s = Editor.SLOTS - 1; s >= 0; s--) moveRecords(oldCount + s, oldCount + add + s);
+            int[] oldWins = new int[oldCount];
+            for (int i = 0; i < oldCount; i++) {
+                oldWins[i] = storage.getInt("wins_" + i, 0);
+                clearRecords(i);
+                storage.putInt("wins_" + i, 0);
+            }
+            for (int i = 0; i < oldCount; i++) storage.putInt("wins_" + newIndex(i), oldWins[i]);
+            int t = storage.getInt("track", 0);
+            storage.putInt("track", t >= oldCount ? t + add : newIndex(M.clamp(t, 0, oldCount - 1)));
+            // a championship that runs goes on over all tracks
+            if (storage.getInt("cup_race", -1) >= 0) {
+                storage.putInt("cup_type", CUP_ALL);
+                storage.putString("cup_tracks", joinTracks(cupList(CUP_ALL, 0)));
+            }
+        }
+        storage.putInt("track_layout", 2);
+    }
+
+    private static int newIndex(int old) {
+        return old < 4 ? old : old + 1;
+    }
+
+    private void moveRecords(int from, int to) {
+        for (int v = 0; v < 4; v++) {
+            setBestLap(to, v, bestLap(from, v));
+            for (int i = 0; i < LAP_OPTIONS.length; i++) setBestRace(to, v, LAP_OPTIONS[i], bestRace(from, v, LAP_OPTIONS[i]));
+            setGhost(to, v, ghost(from, v));
+        }
+        storage.putInt("wins_" + to, wins(from));
+        clearRecords(from);
+        storage.putInt("wins_" + from, 0);
+    }
+
+    // ------------------------------------------------------------------ championship
+
+    /** The tracks of a championship of the given kind; the random one draws four with the seed. */
+    public static int[] cupList(int type, long seed) {
+        int n = TrackDefs.count();
+        switch (type) {
+            case CUP_HARD:
+                return new int[]{n - 4, n - 3, n - 2, n - 1};
+            case CUP_ALL: {
+                int[] a = new int[n];
+                for (int i = 0; i < n; i++) a[i] = i;
+                return a;
+            }
+            case CUP_RANDOM: {
+                int[] a = new int[n];
+                for (int i = 0; i < n; i++) a[i] = i;
+                java.util.Random r = new java.util.Random(seed);
+                for (int i = n - 1; i > 0; i--) {
+                    int j = r.nextInt(i + 1), tmp = a[i];
+                    a[i] = a[j];
+                    a[j] = tmp;
+                }
+                int[] pick = java.util.Arrays.copyOf(a, 4);
+                java.util.Arrays.sort(pick);
+                return pick;
+            }
+            default:
+                return new int[]{0, 1, 2, 3};
+        }
+    }
+
+    /** Chooses the kind of the next championship and draws its tracks. */
+    public void setCupType(int type) {
+        cupType = M.clamp(type, 0, CUPS.length - 1);
+        cupTracks = cupList(cupType, System.nanoTime());
+    }
+
+    /** Track index of the current (or next) championship race. */
+    public int cupTrack() {
+        return cupTracks[M.clamp(cupRace, 0, cupTracks.length - 1)];
+    }
+
+    private static String joinTracks(int[] a) {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < a.length; i++) {
+            if (i > 0) b.append(',');
+            b.append(a[i]);
+        }
+        return b.toString();
+    }
+
+    private static int[] parseTracks(String s) {
+        if (s == null || s.length() == 0) return null;
+        String[] p = s.split(",");
+        int[] a = new int[p.length];
+        try {
+            for (int i = 0; i < p.length; i++) {
+                a[i] = Integer.parseInt(p[i].trim());
+                if (a[i] < 0 || a[i] >= TrackDefs.count()) return null;
+            }
+        } catch (NumberFormatException e) {
+            return null;
+        }
+        return a.length > 0 ? a : null;
     }
 
     public int laps() {
@@ -124,6 +278,8 @@ public final class Settings {
 
     public void saveCup() {
         storage.putInt("cup_race", cupRace);
+        storage.putInt("cup_type", cupType);
+        storage.putString("cup_tracks", joinTracks(cupTracks));
         storage.putInt("cup_diff", cupDifficulty);
         storage.putInt("cup_seed", cupSeed);
         for (int i = 0; i < 4; i++) storage.putInt("cup_pts_" + i, cupPoints[i]);
@@ -149,7 +305,8 @@ public final class Settings {
 
     /** The car's spec with the bought upgrades applied. */
     public CarSpec tunedCar(int carIdx) {
-        return CarSpec.ALL[carIdx].tuned(upgrade(carIdx, UP_TIRES), upgrade(carIdx, UP_MOTOR), upgrade(carIdx, UP_BATTERY));
+        return CarSpec.ALL[carIdx].tuned(upgrade(carIdx, UP_TIRES), upgrade(carIdx, UP_MOTOR), upgrade(carIdx, UP_BATTERY),
+                upgrade(carIdx, UP_CHARGER));
     }
 
     // ------------------------------------------------------------------ challenges

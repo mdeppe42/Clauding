@@ -31,9 +31,12 @@ public final class Challenges {
             "Gewinne die Meisterschaft.",
             "Rüste ein Auto ganz auf (alles Stufe 3).",
             "Fahre ein Rennen auf deiner eigenen Strecke.",
-            "Gewinne auf allen sechs Strecken.",
+            "Gewinne auf allen acht Strecken.",
             "Gewinne auf dem Geisterfriedhof ohne Lenkhilfe.",
     };
+    /** The graveyard, where the pro challenge is won. */
+    static final int PRO_TRACK = 6;
+
     private Challenges() {
     }
 
@@ -67,7 +70,7 @@ public final class Challenges {
             boolean all = true;
             for (int i = 0; i < TrackDefs.count(); i++) if (st.wins(i) <= 0) all = false;
             if (all) award(st, ALL_TRACKS, out);
-            if (r.trackIdx == TrackDefs.count() - 1 && r.assist == 0) award(st, PRO, out);
+            if (r.trackIdx == PRO_TRACK && r.assist == 0) award(st, PRO, out);
         }
         return out;
     }
@@ -77,7 +80,7 @@ public final class Challenges {
         ArrayList<Integer> out = new ArrayList<Integer>();
         for (int c = 0; c < CarSpec.ALL.length; c++) {
             boolean full = true;
-            for (int k = 0; k < 3; k++) if (st.upgrade(c, k) < Settings.UP_MAX) full = false;
+            for (int k = 0; k < Settings.UP_KINDS; k++) if (st.upgrade(c, k) < Settings.UP_MAX) full = false;
             if (full) award(st, FULL_TUNE, out);
         }
         return out;

@@ -5,6 +5,8 @@ public final class CarSpec {
     public static final int STYLE_RACER = 0;
     public static final int STYLE_BUGGY = 1;
     public static final int STYLE_TRUCK = 2;
+    public static final int STYLE_STADIUM = 3;
+    public static final int STYLE_BAJA = 4;
 
     public final String name;
     public final String description;
@@ -35,32 +37,64 @@ public final class CarSpec {
         this.offroad = offroad;
     }
 
+    /** The four models (own designs): monster truck, stadium truck, baja bug and buggy. */
     public static final CarSpec[] ALL = {
-            new CarSpec("Blitz", "Flach, schnell, rutschig", STYLE_RACER,
-                    52, 27, 570, 500, 900, 9.2f, 3.3f, 1.0f, 0.0f),
+            new CarSpec("Monstertruck", "Riesenräder, schwer, schiebt alles weg", STYLE_TRUCK,
+                    54, 34, 530, 560, 950, 13.5f, 3.1f, 1.8f, 0.6f),
+            new CarSpec("Stadium Truck", "Ausgewogen, federt Sprünge weg", STYLE_STADIUM,
+                    52, 31, 556, 545, 930, 11.8f, 3.3f, 1.25f, 0.45f),
+            new CarSpec("Baja Bug", "Schnell, driftet gern", STYLE_BAJA,
+                    50, 30, 575, 505, 900, 9.6f, 3.35f, 1.05f, 0.3f),
             new CarSpec("Buggy", "Zieht stark, kann Gelände", STYLE_BUGGY,
                     50, 30, 545, 600, 900, 11.5f, 3.4f, 1.0f, 0.55f),
-            new CarSpec("Brummi", "Schwer, viel Grip, schiebt", STYLE_TRUCK,
-                    54, 34, 535, 560, 950, 13.5f, 3.2f, 1.7f, 0.35f),
     };
 
     /** Tuning levels (0..3) this spec was built with. */
-    public int tires, motor, battery;
+    public int tires, motor, battery, charger;
+
+    public CarSpec tuned(int tires, int motor, int battery) {
+        return tuned(tires, motor, battery, 0);
+    }
 
     /**
      * The same car with upgrades: tires add grip and a little steering, the motor top speed,
-     * the battery acceleration and a longer turbo.
+     * the battery acceleration and a longer turbo, the turbo charger a stronger turbo push.
      */
-    public CarSpec tuned(int tires, int motor, int battery) {
-        if (tires == 0 && motor == 0 && battery == 0) return this;
+    public CarSpec tuned(int tires, int motor, int battery, int charger) {
+        if (tires == 0 && motor == 0 && battery == 0 && charger == 0) return this;
         CarSpec s = new CarSpec(name, description, style, length, width, maxSpeed * (1f + 0.025f * motor),
                 accel * (1f + 0.07f * battery), brake * (1f + 0.03f * tires), grip * (1f + 0.06f * tires),
                 turn * (1f + 0.025f * tires), mass, offroad);
         s.tires = tires;
         s.motor = motor;
         s.battery = battery;
+        s.charger = charger;
         return s;
     }
+
+    /** Top speed factor while the built-in turbo burns. */
+    public float turboBoost() {
+        return boostAt(charger);
+    }
+
+    /** Acceleration factor while the built-in turbo burns. */
+    public float turboPush() {
+        return pushAt(charger);
+    }
+
+    static float boostAt(int charger) {
+        return 1.3f + 0.07f * charger;
+    }
+
+    static float pushAt(int charger) {
+        return 1.75f + 0.25f * charger;
+    }
+
+    /** The turbo power-up is as strong as the built-in turbo with the best turbo charger. */
+    public static final float ITEM_BOOST = boostAt(Settings.UP_MAX), ITEM_PUSH = pushAt(Settings.UP_MAX);
+
+    /** Seconds the turbo meter needs to fill up while driving. */
+    public static final float TURBO_CHARGE = 11f;
 
     /** Seconds a turbo lasts with this car's battery. */
     public float turboTime() {

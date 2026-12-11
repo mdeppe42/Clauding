@@ -23,6 +23,14 @@ public final class Car {
     public float spin;
     public float steer;
     public float turbo;
+    /** The turbo that burns comes from the power-up (full strength, the meter waits meanwhile). */
+    public boolean turboItem;
+    /** Seconds the ghost power-up lasts: weapons pass through, nothing slows the car down. */
+    public float phantom;
+    /** Turbo meter 0..1: fills while driving, can be fired when full and empties while the turbo burns. */
+    public float turboCharge;
+    /** Seconds the meter has been full (computer drivers). */
+    public float turboFull;
     public float speedMul = 1f;
     public int surface = Track.ROAD;
     public float skid;
@@ -42,8 +50,10 @@ public final class Car {
     public boolean puddle;
 
     // power-up
-    public int item;           // Items.NONE ... Items.OIL
-    public float itemSpin;     // roulette time left before the item can be used
+    public int item;           // Items.NONE ... Items.JAMMER
+    public int itemCount;      // 1..3 of the same item
+    public float itemPop;      // seconds of the HUD pop after an item was taken
+    public float itemFireWait; // short pause between two shots of a stack
     public float itemT;        // seconds the item has been held
     public float aiItemWait;
 
@@ -172,6 +182,13 @@ public final class Car {
                 extraDrag = 1.8f * (0.25f + 0.75f * pen);
                 aMul = 0.75f;
                 break;
+            case Track.GRAVEL:
+                // deep loose gravel: the wheels dig in, only a turbo pushes through with speed
+                sMul = 1f - 0.6f * (0.35f + 0.65f * pen);
+                gMul = 0.62f;
+                extraDrag = 2.8f * (0.35f + 0.65f * pen);
+                aMul = 0.5f;
+                break;
             default:
                 break;
         }
@@ -181,13 +198,21 @@ public final class Car {
             sMul *= 0.94f;
             extraDrag += 0.45f;
         }
+        if (phantom > 0) {
+            // the ghost floats over everything that slows a car down
+            sMul = 1f;
+            aMul = 1f;
+            extraDrag = 0f;
+            gMul = def.roadGrip * weatherGrip;
+            stun = 0;
+        }
         if (stun > 0) {
             stun -= dt;
             gMul *= 0.5f;
         }
         boolean boost = turbo > 0;
-        float max = spec.maxSpeed * sMul * speedMul * (boost ? 1.32f : 1f);
-        float acc = spec.accel * aMul * (boost ? 1.8f : 1f);
+        float max = spec.maxSpeed * sMul * speedMul * (boost ? (turboItem ? CarSpec.ITEM_BOOST : spec.turboBoost()) : 1f);
+        float acc = spec.accel * aMul * (boost ? (turboItem ? CarSpec.ITEM_PUSH : spec.turboPush()) : 1f);
         if (shock > 0) {
             shock -= dt;
             max *= 0.5f;
@@ -237,6 +262,8 @@ public final class Car {
     }
 
     private void timers(float dt) {
+        if (phantom > 0) phantom -= dt;
+        if (turbo <= 0) turboItem = false;
         if (shield > 0) shield -= dt;
         if (magnet > 0) magnet -= dt;
         if (jammed > 0) jammed -= dt;
@@ -249,7 +276,8 @@ public final class Car {
         ground = groundZ;
         if (!air) {
             float predicted = z + vz * dt - 0.5f * GRAVITY * dt * dt;
-            if (predicted > groundZ + 0.6f && vz > 40f) {
+            // leaves the ground when it climbs off an edge, or when the ground falls away under it (a lip)
+            if (predicted > groundZ + 0.6f && (vz > 40f || z - groundZ > 10f)) {
                 air = true;
                 airTime = 0;
             } else {
@@ -282,6 +310,8 @@ public final class Car {
         z = vz = 0;
         air = false;
         turbo = 0;
+        turboItem = false;
+        phantom = 0;
         shock = 0;
         stun = 0;
         jammed = 0;

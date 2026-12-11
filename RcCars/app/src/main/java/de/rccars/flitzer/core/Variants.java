@@ -18,6 +18,7 @@ public final class Variants {
     }
 
     private static void copyScalars(TrackDef s, TrackDef d) {
+        d.hiddenShortcuts = s.hiddenShortcuts;
         d.offroadSpeed = s.offroadSpeed;
         d.offroadGrip = s.offroadGrip;
         d.offroadDrag = s.offroadDrag;
@@ -65,6 +66,8 @@ public final class Variants {
             d.shortcut(b.fromFrac, b.toFrac, b.width, b.aiChance, pts);
         }
         for (int i = 0; i < s.bridges.size(); i++) d.bridges.add(s.bridges.get(i).clone());
+        for (int i = 0; i < s.jumps.size(); i++) d.jumps.add(s.jumps.get(i).clone());
+        for (int i = 0; i < s.widths.size(); i++) d.widths.add(s.widths.get(i).clone());
         for (int i = 0; i < s.tunnels.size(); i++) d.tunnels.add(s.tunnels.get(i).clone());
         for (int i = 0; i < s.ramps.size(); i++) {
             float[] r = s.ramps.get(i).clone();
@@ -197,6 +200,15 @@ public final class Variants {
             float[] t = s.tunnels.get(i);
             d.tunnel(mp.map(t[1]), mp.map(t[0]), (int) t[2]);
         }
+        for (int i = 0; i < s.widths.size(); i++) {
+            float[] wk = s.widths.get(i);
+            d.width(mp.map(wk[0]), wk[1]);
+        }
+        for (int i = 0; i < s.jumps.size(); i++) {
+            float[] j = s.jumps.get(i);
+            // driven backwards the landing becomes the take-off
+            d.jump(mp.map(j[3]), mp.map(j[2]), mp.map(j[1]), mp.map(j[0]), j[5], j[4]);
+        }
         for (int i = 0; i < s.ramps.size(); i++) {
             float[] r = s.ramps.get(i).clone();
             // a ramp reaches forward from its fraction: the far end becomes the new beginning
@@ -236,6 +248,12 @@ public final class Variants {
         boolean[] bad = new boolean[m];
         for (int i = 0; i < s.bridges.size(); i++) markRange(bad, mp, s.bridges.get(i)[1], s.bridges.get(i)[0], m, 4);
         for (int i = 0; i < s.tunnels.size(); i++) markRange(bad, mp, s.tunnels.get(i)[1], s.tunnels.get(i)[0], m, 4);
+        for (int i = 0; i < s.jumps.size(); i++) markRange(bad, mp, s.jumps.get(i)[3], s.jumps.get(i)[0], m, 6);
+        // no start grid in a bottleneck
+        for (int i = 0; i < s.widths.size(); i++) {
+            float[] wk = s.widths.get(i);
+            if (wk[1] < 0.95f) markRange(bad, mp, wk[0], wk[0], m, 14);
+        }
         for (int i = 0; i < s.ramps.size(); i++) {
             float[] r = s.ramps.get(i);
             markRange(bad, mp, r[1] + r[3] / length, r[1], m, 6);

@@ -22,7 +22,7 @@ final class RaceScreen {
     private int miniN;
     private float[][] miniBr;
     private float lastRender = -1;
-    private boolean cLeft, cRight, cGas, cBrake, cItem, prevItem;
+    private boolean cLeft, cRight, cGas, cBrake, cItem, prevItem, cTurbo, prevTurbo;
 
     // thumb stick
     private int stickId = -1;
@@ -32,6 +32,8 @@ final class RaceScreen {
     private int coinsWon;
     private final ArrayList<Integer> newChallenges = new ArrayList<Integer>();
     private boolean cupAdvanced, cupFinished;
+    /** Number of this race in the championship and how many races it has, for the results. */
+    private int cupRaceNo, cupRaceCount;
     private int cupFinalRank;
     private final int[] cupGain = new int[4];
     private int lastLaps;
@@ -62,6 +64,8 @@ final class RaceScreen {
         coinsWon = 0;
         newChallenges.clear();
         cupAdvanced = cupFinished = false;
+        cupRaceNo = Math.max(0, game.settings.cupRace) + 1;
+        cupRaceCount = game.settings.cupTracks.length;
         lastLaps = 0;
         beatGhost = false;
         Race r = game.race;
@@ -100,6 +104,12 @@ final class RaceScreen {
     /** The item button sits on the left, above the steering. */
     private static final float ITEM_X = 192, ITEM_Y = 418, ITEM_R = 62;
     private static final float STICK_X = 190, STICK_Y = 596, STICK_R = 86;
+    /** The turbo button sits on the left next to the item button; its ring is the turbo meter. */
+    private static final float TURBO_X = 346, TURBO_Y = 430, TURBO_R = 56;
+
+    private float turboX() {
+        return TURBO_X;
+    }
 
     // ------------------------------------------------------------------ update
 
@@ -154,7 +164,7 @@ final class RaceScreen {
     }
 
     private void readControls(Race r) {
-        cLeft = cRight = cGas = cBrake = cItem = false;
+        cLeft = cRight = cGas = cBrake = cItem = cTurbo = false;
         int mode = game.settings.steer;
         boolean tilt = mode == Settings.STEER_TILT;
         boolean stick = mode == Settings.STEER_STICK;
@@ -167,6 +177,10 @@ final class RaceScreen {
                 float x = game.pX[i], y = game.pY[i];
                 if (i != stickId && r.items.enabled && M.len(x - ITEM_X, y - ITEM_Y) < ITEM_R + 14) {
                     cItem = true;
+                    continue;
+                }
+                if (i != stickId && M.len(x - turboX(), y - TURBO_Y) < TURBO_R + 14) {
+                    cTurbo = true;
                     continue;
                 }
                 if (y < 230 && i != stickId) continue;
@@ -211,6 +225,9 @@ final class RaceScreen {
         if (game.kDown) cBrake = true;
         if (cItem && !prevItem) r.fire = true;
         prevItem = cItem;
+        if (game.kTurbo) cTurbo = true;
+        if (cTurbo && !prevTurbo) r.turboFire = true;
+        prevTurbo = cTurbo;
         float steer = (cRight ? 1f : 0f) - (cLeft ? 1f : 0f);
         if (steer == 0 && stickHeld) steer = stickSteer;
         if (tilt && steer == 0) steer = game.tilt;
@@ -348,7 +365,7 @@ final class RaceScreen {
         }
         cupAdvanced = true;
         st.cupRace++;
-        if (st.cupRace >= TrackDefs.count()) {
+        if (st.cupRace >= st.cupTracks.length) {
             cupFinished = true;
             int me = st.cupPoints[3];
             int rank = 1;
@@ -358,6 +375,7 @@ final class RaceScreen {
             int best = st.stat(key);
             if (best == 0 || rank < best) st.setStat(key, rank);
             st.cupRace = -1;
+            st.setCupType(st.cupType);
         }
         st.saveCup();
     }
@@ -695,6 +713,7 @@ final class RaceScreen {
             else if (z.type == Track.DEEP) zc = th.deep;
             else if (z.type == Track.MUD) zc = th.mud1;
             else if (z.type == Track.SAND) zc = th.sand1;
+            else if (z.type == Track.GRAVEL) zc = 0xFF9A958B;
             else continue;
             g.save();
             g.translate(z.cx, z.cy);
@@ -705,13 +724,14 @@ final class RaceScreen {
         }
         g.setColor(M.withAlpha(M.darker(th.rEdge, 0.35f), 0xE0));
         g.setStrokeWidth(t.hw * 1.25f);
-        for (int b = 0; b < miniBr.length; b++) g.strokePoly(miniBr[b], miniBr[b].length / 2, false);
+        boolean showBr = !t.def.hiddenShortcuts;
+        if (showBr) for (int b = 0; b < miniBr.length; b++) g.strokePoly(miniBr[b], miniBr[b].length / 2, false);
         g.setStrokeWidth(t.hw * 1.75f);
         g.strokePoly(mini, miniN, true);
         int road = M.mix(th.r1, 0xFFFFFFFF, 0.25f);
         g.setColor(M.withAlpha(road, 0xC0));
         g.setStrokeWidth(t.hw * 0.8f);
-        for (int b = 0; b < miniBr.length; b++) g.strokePoly(miniBr[b], miniBr[b].length / 2, false);
+        if (showBr) for (int b = 0; b < miniBr.length; b++) g.strokePoly(miniBr[b], miniBr[b].length / 2, false);
         g.setColor(road);
         g.setStrokeWidth(t.hw * 1.2f);
         g.strokePoly(mini, miniN, true);
@@ -754,6 +774,59 @@ final class RaceScreen {
         roundButton(g, brakeX(), brakeY(), brakeR(), cBrake, 2);
         roundButton(g, gasX(), GAS_Y, GAS_R, cGas, 3);
         if (game.race.items.enabled) itemButton(g);
+        turboButton(g);
+    }
+
+    /** Turbo button with the meter as a ring around it: it glows when full and drains while it burns. */
+    private void turboButton(Gfx g) {
+        Car p = game.race.player;
+        if (p == null) return;
+        float x = turboX(), y = TURBO_Y, rad = TURBO_R;
+        float f = M.clamp(p.turboCharge, 0, 1);
+        boolean full = f >= 1f && p.turbo <= 0;
+        boolean burning = p.turbo > 0;
+        float pulse = full ? 0.5f + 0.5f * M.sin(game.time * 8f) : 0f;
+        if (full || burning) {
+            g.radialGradient(x, y, rad + 30, M.alpha(burning ? 0xFFFF6D00 : 0xFFFFEB3B, 0.35f + 0.25f * pulse), 0x00FFD740);
+            g.fillCircle(x, y, rad + 30);
+        }
+        g.setColor(cTurbo ? 0x88FFFFFF : (full ? 0x88263238 : 0x44000000));
+        g.fillCircle(x, y, rad);
+        // the meter: an empty track and the filled part from the top, clockwise
+        g.setColor(0x44FFFFFF);
+        g.setStrokeWidth(8f);
+        g.strokeCircle(x, y, rad - 5);
+        if (f > 0.005f) {
+            int n = Math.max(2, (int) (48 * f) + 1);
+            float[] pts = new float[n * 2];
+            for (int k = 0; k < n; k++) {
+                float a = -M.PI / 2 + M.TAU * f * k / (n - 1);
+                pts[k * 2] = x + M.cos(a) * (rad - 5);
+                pts[k * 2 + 1] = y + M.sin(a) * (rad - 5);
+            }
+            int col = burning ? 0xFFFF6D00 : (full ? M.mix(0xFFFFEB3B, 0xFFFFFFFF, pulse) : M.mix(0xFF29B6F6, 0xFF00E5FF, f));
+            g.setColor(col);
+            g.setStrokeWidth(8f);
+            g.strokePoly(pts, n, false);
+        }
+        // flame icon
+        int ic = full || burning ? 0xFFFFFFFF : 0x99FFFFFF;
+        float s = rad * 0.34f;
+        P[0] = x;
+        P[1] = y - s * 1.3f;
+        P[2] = x + s * 0.8f;
+        P[3] = y + s * 0.2f;
+        P[4] = x;
+        P[5] = y + s * 0.9f;
+        P[6] = x - s * 0.8f;
+        P[7] = y + s * 0.2f;
+        g.setColor(full || burning ? 0xFFFF9100 : 0x88FFB74D);
+        g.fillPoly(P, 4);
+        g.setColor(full || burning ? 0xFFFFEB3B : 0x66FFF59D);
+        g.fillCircle(x, y + s * 0.25f, s * 0.42f);
+        g.setColor(ic);
+        g.text("TURBO", x, y + rad * 0.62f, rad * 0.24f, Gfx.ALIGN_CENTER, true);
+        if (full) Ui.plainText(g, "Turbo bereit!", x, y - rad - 14, 19, Gfx.ALIGN_CENTER, 0xFFFFEB3B, true);
     }
 
     private void stickControl(Gfx g) {
@@ -788,30 +861,41 @@ final class RaceScreen {
         Car p = game.race.player;
         if (p == null) return;
         float x = ITEM_X, y = ITEM_Y, rad = ITEM_R;
-        boolean ready = p.item != Items.NONE && p.itemSpin <= 0;
-        boolean spinning = p.itemSpin > 0;
+        boolean ready = p.item != Items.NONE;
+        int col = ready ? Items.color(p.item) : 0xFFFFD740;
         float pulse = ready ? 0.5f + 0.5f * M.sin(game.time * 7f) : 0f;
         if (ready) {
-            g.radialGradient(x, y, rad + 26, M.alpha(0xFFFFD740, 0.35f + 0.25f * pulse), 0x00FFD740);
+            g.radialGradient(x, y, rad + 26, M.alpha(col, 0.35f + 0.25f * pulse), M.alpha(col, 0f));
             g.fillCircle(x, y, rad + 26);
         }
-        g.setColor(cItem ? 0x88FFFFFF : (ready ? 0x77263238 : 0x44000000));
+        // the stack: one disc behind the button for every extra item
+        for (int k = Math.min(p.itemCount, Items.MAX_STACK) - 1; k >= 1; k--) {
+            float ox = x + k * 9f, oy = y - k * 9f;
+            g.setColor(0x66263238);
+            g.fillCircle(ox, oy, rad);
+            g.setColor(M.alpha(col, 0.7f));
+            g.setStrokeWidth(3);
+            g.strokeCircle(ox, oy, rad - 2);
+        }
+        g.setColor(cItem ? 0x88FFFFFF : (ready ? 0x99263238 : 0x44000000));
         g.fillCircle(x, y, rad);
-        g.setColor(ready ? M.mix(0xFFFFD740, 0xFFFFFFFF, pulse) : 0x66FFFFFF);
+        g.setColor(ready ? M.mix(col, 0xFFFFFFFF, pulse * 0.6f) : 0x66FFFFFF);
         g.setStrokeWidth(ready ? 5 : 4);
         g.strokeCircle(x, y, rad - 2);
-        int type = p.item;
-        if (spinning) type = 1 + ((int) (game.time * 14f)) % (Items.KINDS - 1);
-        g.save();
-        if (spinning) {
-            g.clipRect(x - rad, y - rad, x + rad, y + rad);
-            float off = (game.time * 14f % 1f) * 18f - 9f;
-            g.translate(0, off);
-        }
-        ItemPainter.icon(g, type, x, y, rad * 0.5f);
-        g.restore();
+        // a short pop when an item was taken
+        float pop = p.itemPop > 0 ? 1f + 0.35f * M.sin(p.itemPop / 0.35f * M.PI) : 1f;
+        ItemPainter.icon(g, p.item, x, y, rad * 0.5f * pop);
         if (ready) {
             Ui.plainText(g, Items.NAMES[p.item], x, y - rad - 14, 20, Gfx.ALIGN_CENTER, 0xFFFFFFFF, true);
+            if (p.itemCount > 1) {
+                float bx = x + rad * 0.72f, by = y + rad * 0.66f;
+                g.setColor(0xFF263238);
+                g.fillCircle(bx, by, 17);
+                g.setColor(col);
+                g.setStrokeWidth(3);
+                g.strokeCircle(bx, by, 16);
+                Ui.plainText(g, "x" + p.itemCount, bx, by + 7, 19, Gfx.ALIGN_CENTER, 0xFFFFFFFF, false);
+            }
         }
     }
 
@@ -1041,7 +1125,7 @@ final class RaceScreen {
         sub.append("  ·  ").append(r.laps).append(" Runden");
         if (!tt) sub.append("  ·  ").append(Settings.DIFFICULTY[game.curDifficulty]);
         if (game.curWeather != Settings.SUN) sub.append("  ·  ").append(Settings.WEATHER[game.curWeather]);
-        if (cup()) sub.insert(0, "Meisterschaft, Rennen " + (game.curTrack + 1) + "/6  ·  ");
+        if (cup()) sub.insert(0, "Meisterschaft, Rennen " + cupRaceNo + "/" + cupRaceCount + "  ·  ");
         Ui.plainText(g, sub.toString(), cx, 144, 19, Gfx.ALIGN_CENTER, 0xFFB0BEC5, true);
 
         float c1 = cx - 370, c2 = cx - 310, c3 = cx + 90, c4 = cx + 250, c5 = cx + 380;
@@ -1063,7 +1147,11 @@ final class RaceScreen {
                 Ui.plainText(g, (i + 1) + ".", c1, y, 28, Gfx.ALIGN_LEFT, col, true);
                 g.setColor(c.color);
                 g.fillCircle(c2 + 10, y - 9, 10);
-                Ui.plainText(g, c.name + "  (" + c.spec.name + ")", c2 + 30, y, 22, Gfx.ALIGN_LEFT, col, c == p);
+                String who = c.name + "  (" + c.spec.name + ")";
+                // long names (driver plus car model) shrink so they stay clear of the time column
+                float ws = 22, room = c3 - 90 - (c2 + 30);
+                while (ws > 15 && g.textWidth(who, ws, c == p) > room) ws -= 1;
+                Ui.plainText(g, who, c2 + 30, y, ws, Gfx.ALIGN_LEFT, col, c == p);
                 String time = c.finished ? M.time(c.finishMs) : "fährt noch ...";
                 Ui.plainText(g, time, c3, y, 22, Gfx.ALIGN_RIGHT, col, false);
                 Ui.plainText(g, c.bestLapMs > 0 ? M.time(c.bestLapMs) : "--", c4, y, 22, Gfx.ALIGN_RIGHT, col, false);

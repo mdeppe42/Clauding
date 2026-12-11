@@ -196,6 +196,7 @@ public final class Synth {
                 return 0;
             case Track.GROUND:
             case Track.SAND:
+            case Track.GRAVEL:
                 return 1;
             case Track.WATER:
             case Track.DEEP:

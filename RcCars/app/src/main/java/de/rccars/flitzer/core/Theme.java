@@ -8,6 +8,7 @@ public final class Theme {
     public static final int ROAD_FELT = 3;
     public static final int ROAD_COBBLE = 4;
     public static final int ROAD_PATH = 5;
+    public static final int ROAD_ASPHALT = 6;
 
     public static final int BARRIER_STONES = 0;
     public static final int BARRIER_BARRICADE = 1;
@@ -154,6 +155,52 @@ public final class Theme {
                 dust2 = 0xAAC5E1A5;
                 background = 0xFF2A4A1E;
                 break;
+            case TrackDef.THEME_CIRCUIT:
+                g1 = 0xFF3F7D2A;
+                g2 = 0xFF4F9234;
+                g3 = 0xFF6CA844;
+                grass = true;
+                stripes = true;
+                roadType = ROAD_ASPHALT;
+                r1 = 0xFF55585C;
+                r2 = 0xFF63666B;
+                rEdge = 0xFFF2F2F2;
+                edgeSoft = 1.5f;
+                barrier = BARRIER_TIRES;
+                border1 = 0xFF8E9399;
+                border2 = 0xFFC9CDD2;
+                shallow = 0xFF5FA8C8;
+                deep = 0xFF2A6F96;
+                sand1 = 0xFFCDBB96;
+                sand2 = 0xFFB8A47C;
+                skidRoad = 0x52000000;
+                dust = 0xAA9E9A8E;
+                dust2 = 0xAABDB8AC;
+                background = 0xFF2C4A1E;
+                break;
+            case TrackDef.THEME_ARENA:
+                g1 = 0xFF7A5A3C;
+                g2 = 0xFF8E6A47;
+                g3 = 0xFFA27C55;
+                roadType = ROAD_DIRT;
+                r1 = 0xFF6E4E33;
+                r2 = 0xFF86603F;
+                rEdge = 0xFF4E3826;
+                edgeSoft = 7f;
+                barrier = BARRIER_TIRES;
+                border1 = 0xFF3A3F46;
+                border2 = 0xFF5A616B;
+                shallow = 0xFF6B6A55;
+                deep = 0xFF3B3A2E;
+                mud1 = 0xFF3E2C1D;
+                mud2 = 0xFF5A4029;
+                dust = 0xAA8A6A4A;
+                dust2 = 0xAAA6845E;
+                tracksOffroad = true;
+                roadDust = true;
+                skidRoad = 0x483A2414;
+                background = 0xFF2A2420;
+                break;
             default: // haunted
                 g1 = 0xFF2A3326;
                 g2 = 0xFF3B4532;
@@ -182,10 +229,10 @@ public final class Theme {
         }
     }
 
-    private static final Theme[] ALL = new Theme[6];
+    private static final Theme[] ALL = new Theme[TrackDef.THEMES];
 
     public static synchronized Theme of(int theme) {
-        int t = M.clamp(theme, 0, 5);
+        int t = M.clamp(theme, 0, TrackDef.THEMES - 1);
         if (ALL[t] == null) ALL[t] = new Theme(t);
         return ALL[t];
     }

@@ -10,6 +10,7 @@ import de.rccars.flitzer.core.M;
 import de.rccars.flitzer.core.Race;
 import de.rccars.flitzer.core.Settings;
 import de.rccars.flitzer.core.SpecialDesigns;
+import de.rccars.flitzer.core.Storage;
 import de.rccars.flitzer.core.Track;
 import de.rccars.flitzer.core.TrackDef;
 import de.rccars.flitzer.core.TrackDefs;
@@ -75,7 +76,45 @@ public final class SimTest {
         ok &= carLights();
         ok &= prizesAndSpecialDesigns();
         ok &= cupKeepsCar();
+        ok &= cupsAndOldSaves();
         if (!ok) System.exit(1);
+    }
+
+    /**
+     * The four championships pick the right tracks, and a save of version 4.4 (six tracks) moves its
+     * wins and custom track records to the new places.
+     */
+    private static boolean cupsAndOldSaves() {
+        boolean ok = java.util.Arrays.equals(Settings.cupList(Settings.CUP_EASY, 1), new int[]{0, 1, 2, 3})
+                && java.util.Arrays.equals(Settings.cupList(Settings.CUP_HARD, 1), new int[]{4, 5, 6, 7})
+                && Settings.cupList(Settings.CUP_ALL, 1).length == TrackDefs.count();
+        for (long seed = 0; seed < 40; seed++) {
+            int[] a = Settings.cupList(Settings.CUP_RANDOM, seed);
+            ok &= a.length == 4;
+            for (int i = 0; i < a.length; i++) {
+                ok &= a[i] >= 0 && a[i] < TrackDefs.count();
+                if (i > 0) ok &= a[i] > a[i - 1];
+            }
+        }
+        DesktopPlatform old = new DesktopPlatform(null);
+        Storage s = old.storage();
+        s.putInt("track", 5);
+        s.putInt("wins_4", 2);
+        s.putInt("wins_5", 1);
+        s.putInt("bestlap_5", 40000);
+        s.putInt("bestlap_6", 31234);
+        s.putString("ghost_6", "x");
+        s.putInt("cup_race", 2);
+        Settings st = new Settings(s);
+        ok &= st.track == 6 && st.wins(5) == 2 && st.wins(6) == 1 && st.wins(4) == 0 && st.bestLap(5, 0) < 0
+                && st.bestLap(6, 0) < 0 && st.bestLap(8, 0) == 31234 && "x".equals(st.ghost(8, 0))
+                && st.cupType == Settings.CUP_ALL && st.cupTracks.length == TrackDefs.count() && st.cupRace == 2
+                && st.cupTrack() == 2;
+        // loading again changes nothing more
+        Settings again = new Settings(s);
+        ok &= again.wins(5) == 2 && again.bestLap(8, 0) == 31234 && again.track == 6;
+        System.out.println("four championships, old saves moved: " + (ok ? "ok" : "FAILED"));
+        return ok;
     }
 
     /** A championship keeps the car, color and design it started with until it ends. */

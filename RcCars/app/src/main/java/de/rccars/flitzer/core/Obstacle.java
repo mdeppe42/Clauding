@@ -64,7 +64,14 @@ public final class Obstacle {
     public static final int PUMPKIN = 49;   // pushable
     public static final int LANTERN = 50;
     public static final int PILLAR = 51;    // bridge / structure support
-    public static final int KINDS = 52;
+    // race circuit and arena
+    public static final int TIRESTACK = 52;
+    public static final int FLOODLIGHT = 53;
+    public static final int GRANDSTAND = 54; // box
+    public static final int BILLBOARD = 55;  // box
+    // minigolf pond
+    public static final int MERMAID = 56;
+    public static final int KINDS = 57;
 
     public final int kind;
     public final boolean box;
@@ -169,6 +176,11 @@ public final class Obstacle {
             case PUMPKIN: return size * 1.5f;
             case LANTERN: return 64f;
             case PILLAR: return 40f;
+            case TIRESTACK: return 30f;
+            case FLOODLIGHT: return 210f;
+            case GRANDSTAND: return 96f;
+            case BILLBOARD: return 54f;
+            case MERMAID: return 66f;
             default: return 30f;
         }
     }

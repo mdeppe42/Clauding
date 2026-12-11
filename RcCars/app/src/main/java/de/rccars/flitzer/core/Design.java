@@ -23,7 +23,9 @@ public final class Design {
     public static final String[] TIRES = {"Standard", "Slicks", "Stollen", "Breit"};
     public static final String[] RIMS = {"Silber", "Gold", "Schwarz", "Stern", "Weiß", "Akzent"};
     public static final String[] SPOILERS = {"Ohne", "Klein", "Groß", "Doppel"};
-    public static final String[] ANTENNAS = {"Ohne", "Fähnchen", "Zielflagge"};
+    /** Antenna kinds; "Normal" is a plain whip without a flag (added last, so saved designs keep theirs). */
+    public static final String[] ANTENNAS = {"Ohne", "Fähnchen", "Zielflagge", "Normal"};
+    public static final int ANT_NONE = 0, ANT_FLAG = 1, ANT_CHECKER = 2, ANT_PLAIN = 3;
     public static final String[] GLOWS = {"Aus", "Blau", "Grün", "Pink", "Orange"};
     public static final int[] GLOW_COLORS = {0, 0xFF40C4FF, 0xFF69F0AE, 0xFFFF4081, 0xFFFFAB40};
     public static final String[] FLAMES = {"Orange", "Blau", "Grün", "Lila"};
@@ -74,9 +76,11 @@ public final class Design {
     public static Design defaults(int car) {
         Design d = new Design();
         d.number = 7;
-        d.spoiler = car == 0 ? 2 : 0;
-        d.antenna = 1;
-        d.helmet = car == 1 ? 2 : 9;
+        // stadium truck with a small wing, the baja bug on knobbly tyres with a plain antenna
+        d.spoiler = car == 1 ? 1 : 0;
+        d.tires = car == 2 ? 2 : 0;
+        d.antenna = car == 2 ? ANT_PLAIN : ANT_FLAG;
+        d.helmet = car == 3 ? 2 : 9;
         return d;
     }
 

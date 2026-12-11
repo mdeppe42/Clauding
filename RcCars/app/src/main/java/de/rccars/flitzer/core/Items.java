@@ -3,7 +3,7 @@ package de.rccars.flitzer.core;
 import java.util.Random;
 
 /**
- * Power-ups. Gift boxes on the road give one item that is fired with a button: turbo, a homing missile
+ * Power-ups. Floating symbols on the road show which item they give; it is fired with a button: a homing missile
  * that follows the road to the car in front, a bomb dropped behind, a lightning strike that slows the
  * cars nearby, an oil slick, a shield against attacks, a magnet that pulls towards the car ahead,
  * a spring that makes the car jump and a jammer that scrambles the radio of the cars nearby.
@@ -11,19 +11,24 @@ import java.util.Random;
  */
 public final class Items {
     public static final int NONE = 0, TURBO = 1, MISSILE = 2, BOMB = 3, LIGHTNING = 4, OIL = 5;
-    public static final int SHIELD = 6, MAGNET = 7, SPRING = 8, JAMMER = 9;
-    public static final int KINDS = 10;
+    public static final int SHIELD = 6, MAGNET = 7, SPRING = 8, JAMMER = 9, GHOST = 10;
+    public static final int KINDS = 11;
     public static final String[] NAMES = {"", "Turbo", "Rakete", "Bombe", "Blitz", "Ölfleck", "Schild", "Magnet",
-            "Sprungfeder", "Störsender"};
+            "Sprungfeder", "Störsender", "Geist"};
+    /** Seconds the ghost lasts. */
+    public static final float GHOST_TIME = 6f;
 
-    /** Seconds the item roulette in the HUD spins after a box was taken. */
-    public static final float ROULETTE = 0.9f;
-    static final float BOX_RESPAWN = 4f;
+    /** Seconds a symbol needs to come back after it was taken. */
+    static final float BOX_RESPAWN = 5f;
+    /** Distance from the car's centre at which a symbol is collected (small, so they can be dodged). */
+    public static final float PICK_R = 22f;
+    /** How many of the same item a car can hold. */
+    public static final int MAX_STACK = 3;
     static final float BLAST_R = 105f;
     static final float LIGHTNING_R = 460f;
     static final float JAMMER_R = 620f;
     static final float MAGNET_RANGE = 720f;
-    /** False in time trials: no boxes on the road. */
+    /** False in time trials: no power-ups on the road. */
     final boolean enabled;
     /** The player's missiles and bombs that hit another car (for the challenges). */
     public int playerHits;
@@ -32,8 +37,9 @@ public final class Items {
     private final Track track;
     private final Random rnd;
 
-    // gift boxes
+    // power-up symbols on the road: position, respawn timer and the item each one gives
     public final float[] boxX, boxY, boxT;
+    public final int[] boxKind;
 
     // missiles and bombs
     public static final int MAXP = 16;
@@ -73,32 +79,39 @@ public final class Items {
     /** How often each item was used (statistics for tests). */
     public final int[] used = new int[KINDS];
 
-    private static final int[][] WEIGHTS = {
-            // turbo, missile, bomb, lightning, oil, shield, magnet, spring, jammer  for places 1..4
-            {18, 8, 22, 3, 22, 15, 1, 9, 2},
-            {18, 20, 14, 8, 12, 10, 8, 6, 4},
-            {18, 24, 8, 14, 6, 6, 12, 5, 7},
-            {22, 24, 3, 18, 3, 4, 14, 4, 8},
-    };
-
     Items(Race race, long seed, boolean enabled) {
         this.race = race;
         this.track = race.track;
         this.enabled = enabled;
         rnd = new Random(seed ^ 0x5DEECE66DL);
-        // a row of three boxes across the road at every pickup spot
+        // single symbols, or two side by side that leave a free lane next to them
         int n = enabled ? track.pickupX.length : 0;
-        boxX = new float[n * 3];
-        boxY = new float[n * 3];
-        boxT = new float[n * 3];
+        Random lay = new Random(track.def.name.hashCode() * 31L + 7);
+        float[] tx = new float[n * 2], ty = new float[n * 2];
+        int m = 0;
         for (int i = 0; i < n; i++) {
             int idx = track.nearestGlobal(track.pickupX[i], track.pickupY[i]);
-            for (int k = 0; k < 3; k++) {
-                float lat = (k - 1) * track.hw * 0.6f;
-                boxX[i * 3 + k] = track.offX(idx, lat);
-                boxY[i * 3 + k] = track.offY(idx, lat);
+            float hw = track.hwAt(idx);
+            float lat0 = M.clamp(track.lateral(idx, track.pickupX[i], track.pickupY[i]), -hw * 0.58f, hw * 0.58f);
+            if (lay.nextFloat() < 0.5f) {
+                // a pair on one half of the road
+                float side = lat0 > 4 ? 1f : (lat0 < -4 ? -1f : (lay.nextBoolean() ? 1f : -1f));
+                float outer = side * hw * 0.58f, inner = outer - side * 34f;
+                int j = M.clamp(idx + (lay.nextBoolean() ? 1 : -1), 0, track.n - 1);
+                tx[m] = track.offX(idx, outer);
+                ty[m++] = track.offY(idx, outer);
+                tx[m] = track.offX(j, inner);
+                ty[m++] = track.offY(j, inner);
+            } else {
+                tx[m] = track.offX(idx, lat0);
+                ty[m++] = track.offY(idx, lat0);
             }
         }
+        boxX = java.util.Arrays.copyOf(tx, m);
+        boxY = java.util.Arrays.copyOf(ty, m);
+        boxT = new float[m];
+        boxKind = new int[m];
+        for (int i = 0; i < m; i++) boxKind[i] = randomKind(i > 0 ? boxKind[i - 1] : NONE);
     }
 
     // ------------------------------------------------------------------ update
@@ -124,15 +137,9 @@ public final class Items {
         Car[] cars = race.cars;
         for (int k = 0; k < cars.length; k++) {
             Car c = cars[k];
-            if (c.itemSpin > 0) {
-                float before = c.itemSpin;
-                c.itemSpin -= dt;
-                if (c == race.player) {
-                    if ((int) (before / 0.09f) != (int) (Math.max(0, c.itemSpin) / 0.09f)) race.event(Sfx.TICK, 0.5f);
-                    if (c.itemSpin <= 0) race.event(Sfx.GOT, 0.8f);
-                }
-            }
-            if (c.item != NONE && c.itemSpin <= 0) c.itemT += dt;
+            if (c.itemPop > 0) c.itemPop = Math.max(0, c.itemPop - dt);
+            if (c.itemFireWait > 0) c.itemFireWait -= dt;
+            if (c.item != NONE) c.itemT += dt;
             if (c.shock > 0 && race.rndF() < dt * 30f) {
                 float a = race.rndF() * M.TAU;
                 race.particles.spawn(c.x + M.cos(a) * 16, c.y + M.sin(a) * 12, c.z + 6 + race.rndF() * 14,
@@ -172,7 +179,7 @@ public final class Items {
 
     /** Effect of oil slicks on car c (called from the physics step). Returns true if it is on oil. */
     boolean onOil(Car c) {
-        if (c.shield > 0) return false;
+        if (c.shield > 0 || c.phantom > 0) return false;
         for (int i = 0; i < MAXO; i++) {
             if (oLife[i] <= 0 || oLevel[i] != c.level) continue;
             if (oOwner[i] == c && oAge[i] < 1.5f) continue;
@@ -183,68 +190,126 @@ public final class Items {
         return false;
     }
 
-    // ------------------------------------------------------------------ boxes
+    // ------------------------------------------------------------------ symbols on the road
 
     private void boxes(float dt) {
         Car[] cars = race.cars;
         for (int i = 0; i < boxX.length; i++) {
             if (boxT[i] > 0) {
                 boxT[i] -= dt;
+                // a new item when it comes back
+                if (boxT[i] <= 0) boxKind[i] = randomKind(boxKind[i]);
                 continue;
             }
             float bx = boxX[i], by = boxY[i];
             for (int k = 0; k < cars.length; k++) {
                 Car c = cars[k];
                 if (c.respawn > 0 || c.level != 0 || c.z > 34) continue;
-                if (Math.abs(c.x - bx) > 40 || Math.abs(c.y - by) > 40) continue;
-                if (M.len(c.x - bx, c.y - by) > 30) continue;
+                if (Math.abs(c.x - bx) > PICK_R + 4 || Math.abs(c.y - by) > PICK_R + 4) continue;
+                if (M.len(c.x - bx, c.y - by) > PICK_R) continue;
                 boxT[i] = BOX_RESPAWN;
+                int kind = boxKind[i];
                 race.event(Sfx.BOX, race.volumeFor(c, 0.9f));
-                for (int p = 0; p < 16; p++) {
+                int col = color(kind);
+                for (int p = 0; p < 14; p++) {
                     float a = race.rndF() * M.TAU;
-                    float sp = 70 + race.rndF() * 140;
-                    race.particles.spawn(bx, by, 16, M.cos(a) * sp + c.vx * 0.3f, M.sin(a) * sp + c.vy * 0.3f,
-                            120 + race.rndF() * 140, 0.9f, 2.6f, 0, CONFETTI[p % CONFETTI.length], Particles.FLUTTER);
+                    float sp = 60 + race.rndF() * 130;
+                    race.particles.spawn(bx, by, 18, M.cos(a) * sp + c.vx * 0.3f, M.sin(a) * sp + c.vy * 0.3f,
+                            90 + race.rndF() * 120, 0.55f, 2.4f, 0, p % 3 == 0 ? 0xFFFFFFFF : col, Particles.GLOW);
                 }
-                if (c.item == NONE && c.itemSpin <= 0) {
-                    c.item = roll(c);
-                    c.itemT = 0;
-                    c.itemSpin = c == race.player ? ROULETTE : 0f;
-                    c.aiItemWait = 0.6f + race.rndF() * 1.8f;
-                }
+                collect(c, kind);
                 break;
             }
         }
     }
 
+    /** Car c takes an item: a new kind replaces the one it holds, the same kind stacks up to three. */
+    void collect(Car c, int kind) {
+        if (c.item == kind) {
+            if (c.itemCount < MAX_STACK) c.itemCount++;
+        } else {
+            c.item = kind;
+            c.itemCount = 1;
+            c.itemT = 0;
+        }
+        c.itemPop = 0.35f;
+        c.aiItemWait = 0.6f + race.rndF() * 1.8f;
+        if (c == race.player) {
+            race.event(Sfx.GOT, 0.8f);
+            race.showBanner(c.itemCount > 1 ? NAMES[kind] + " x" + c.itemCount : NAMES[kind], 0.7f, color(kind));
+        }
+    }
+
+    /** How much computer car c wants the item on the road: 1 take it, 0 do not care, -1 dodge it. */
+    int wants(Car c, int kind) {
+        if (c.item == NONE) return 1;
+        if (c.item == kind) return c.itemCount < MAX_STACK ? 1 : 0;
+        // keep a stack, swap a single item now and then
+        if (c.itemCount >= 2) return -1;
+        return ((c.number * 7 + kind * 3) % 5) < 2 ? 1 : -1;
+    }
+
+    /** Colour of the symbol of an item. */
+    public static int color(int kind) {
+        switch (kind) {
+            case MISSILE: return 0xFFFF5252;
+            case BOMB: return 0xFFFF9100;
+            case LIGHTNING: return 0xFFFFEE58;
+            case OIL: return 0xFF9575CD;
+            case SHIELD: return 0xFF26C6DA;
+            case MAGNET: return 0xFFEC407A;
+            case TURBO: return 0xFFFFB300;
+            case GHOST: return 0xFFE1F5FE;
+            case SPRING: return 0xFF9CCC65;
+            case JAMMER: return 0xFFAB47BC;
+            default: return 0xFFFFD740;
+        }
+    }
+
     static final int[] CONFETTI = {0xFFE53935, 0xFFFFEB3B, 0xFF43A047, 0xFF1E88E5, 0xFFFFFFFF, 0xFFAB47BC};
 
-    private int roll(Car c) {
-        int[] w = WEIGHTS[M.clamp(c.place - 1, 0, 3)];
+    /** Item of a symbol on the road (everybody sees it, so not by place), different from the last one. */
+    private int randomKind(int not) {
+        int[] w = SYMBOL_WEIGHTS;
         int sum = 0;
-        for (int i = 0; i < w.length; i++) sum += w[i];
+        for (int i = 0; i < w.length; i++) if (i + 1 != not) sum += w[i];
         int r = rnd.nextInt(sum);
         for (int i = 0; i < w.length; i++) {
+            if (i + 1 == not) continue;
             r -= w[i];
             if (r < 0) return i + 1;
         }
-        return TURBO;
+        return MISSILE;
     }
+
+    // turbo, missile, bomb, lightning, oil, shield, magnet, spring, jammer, ghost
+    private static final int[] SYMBOL_WEIGHTS = {14, 20, 14, 8, 12, 10, 9, 8, 7, 9};
 
     // ------------------------------------------------------------------ using items
 
     /** Car c fires its item (if it has one and the roulette has stopped). */
     boolean use(Car c) {
-        if (c.item == NONE || c.itemSpin > 0 || c.respawn > 0 || race.state != Race.RUNNING || c.finished) return false;
+        if (c.item == NONE || c.itemFireWait > 0 || c.respawn > 0 || race.state != Race.RUNNING || c.finished) return false;
         int it = c.item;
-        c.item = NONE;
+        if (--c.itemCount <= 0) {
+            c.item = NONE;
+            c.itemCount = 0;
+        }
         c.itemT = 0;
+        c.itemFireWait = 0.3f;
         used[it]++;
         switch (it) {
             case TURBO:
-                c.turbo = c.spec.turboTime();
+                // full strength, like the built-in turbo with the best charger; the meter keeps its charge
+                c.turbo = Math.max(c.turbo, c.spec.turboTime());
+                c.turboItem = true;
                 race.event(Sfx.TURBO, race.volumeFor(c, 1f));
                 if (c == race.player) race.showBanner("TURBO!", 0.9f, 0xFFFFEB3B);
+                break;
+            case GHOST:
+                c.phantom = GHOST_TIME;
+                race.event(Sfx.SHIELD, race.volumeFor(c, 0.8f));
+                if (c == race.player) race.showBanner("Geist!", 0.9f, 0xFFE1F5FE);
                 break;
             case MISSILE:
                 launchMissile(c);
@@ -309,7 +374,7 @@ public final class Items {
         Car[] cars = race.cars;
         for (int k = 0; k < cars.length; k++) {
             Car o = cars[k];
-            if (o == c || o.respawn > 0 || o.finished) continue;
+            if (o == c || o.respawn > 0 || o.phantom > 0 || o.finished) continue;
             if (M.len(o.x - c.x, o.y - c.y) > JAMMER_R) continue;
             if (o.shield > 0) {
                 deflect(o);
@@ -371,7 +436,8 @@ public final class Items {
             s = track.wrap(c.idx + 2);
         }
         pS[i] = s;
-        pLat[i] = M.clamp(p.lateral(s, c.x, c.y), -track.hw * 0.75f, track.hw * 0.75f);
+        float pw = pBr[i] >= 0 ? p.hw : track.hwAt(s);
+        pLat[i] = M.clamp(p.lateral(s, c.x, c.y), -pw * 0.75f, pw * 0.75f);
         pSpeed[i] = Math.max(480f, c.forwardSpeed() + 200f);
         pX[i] = c.x + M.cos(c.a) * 30;
         pY[i] = c.y + M.sin(c.a) * 30;
@@ -460,11 +526,12 @@ public final class Items {
             ty /= tl;
             float wantLat = 0;
             if (tg != null && M.len(tg.x - cx, tg.y - cy) < 600f) wantLat = (tg.x - cx) * -ty + (tg.y - cy) * tx;
-            wantLat = M.clamp(wantLat, -track.hw * 0.75f, track.hw * 0.75f);
+            float pw = pBr[i] >= 0 ? p.hw : track.hwAt(i0);
+            wantLat = M.clamp(wantLat, -pw * 0.75f, pw * 0.75f);
             pLat[i] = M.approach(pLat[i], wantLat, 140f * dt);
             pX[i] = cx - ty * pLat[i];
             pY[i] = cy + tx * pLat[i];
-            float deck = pBr[i] < 0 ? M.lerp(track.zMain[i0], track.zMain[i1], f) : 0f;
+            float deck = pBr[i] < 0 ? M.lerp(track.zFly[i0], track.zFly[i1], f) : 0f;
             pLevel[i] = deck > 0.5f ? 1 : 0;
             float zWant = Math.max(deck, track.rampHeight(pX[i], pY[i])) + 12f;
             pZ[i] = M.approach(pZ[i], zWant, 260f * dt);
@@ -485,7 +552,7 @@ public final class Items {
         Car[] cars = race.cars;
         for (int k = 0; k < cars.length; k++) {
             Car c = cars[k];
-            if (c.respawn > 0 || c.ghost > 0) continue;
+            if (c.respawn > 0 || c.ghost > 0 || c.phantom > 0) continue;
             if (c == pOwner[i] && pAge[i] < 0.6f) continue;
             if (Math.abs(c.z + 10 - pZ[i]) > 30) continue;
             if (M.len(c.x - pX[i], c.y - pY[i]) < c.radius() + 14f) {
@@ -559,7 +626,7 @@ public final class Items {
         Car[] cars = race.cars;
         for (int k = 0; k < cars.length; k++) {
             Car c = cars[k];
-            if (c.respawn > 0 || c.ghost > 0) continue;
+            if (c.respawn > 0 || c.ghost > 0 || c.phantom > 0) continue;
             if (c == pOwner[i] && pAge[i] < 1.5f) continue;
             if (Math.abs(c.z - pZ[i]) > 28) continue;
             if (M.len(c.x - pX[i], c.y - pY[i]) < c.radius() + 12f) {
@@ -624,7 +691,7 @@ public final class Items {
         Car[] cars = race.cars;
         for (int k = 0; k < cars.length; k++) {
             Car o = cars[k];
-            if (o == c || o.respawn > 0 || o.ghost > 0 || o.finished) continue;
+            if (o == c || o.respawn > 0 || o.ghost > 0 || o.phantom > 0 || o.finished) continue;
             float d = M.len(o.x - c.x, o.y - c.y);
             if (d > LIGHTNING_R) continue;
             if (o.shield > 0) {
@@ -722,7 +789,7 @@ public final class Items {
         float radius = BLAST_R * (0.6f + 0.4f * power);
         for (int k = 0; k < cars.length; k++) {
             Car c = cars[k];
-            if (c.respawn > 0 || c.ghost > 0 || c == spare) continue;
+            if (c.respawn > 0 || c.ghost > 0 || c.phantom > 0 || c == spare) continue;
             if (Math.abs(c.z - z) > 60) continue;
             float dx = c.x - x, dy = c.y - y, d = M.len(dx, dy);
             if (c != direct && d > radius) continue;
@@ -766,7 +833,7 @@ public final class Items {
 
     /** Decides whether computer car c uses its item now. */
     void ai(Car c, float dt, int difficulty) {
-        if (c.item == NONE || c.itemSpin > 0 || c.respawn > 0 || c.air) return;
+        if (c.item == NONE || c.itemFireWait > 0 || c.respawn > 0 || c.air) return;
         c.aiItemWait -= dt;
         if (c.aiItemWait > 0) return;
         float patience = difficulty == 0 ? 1.8f : (difficulty == 1 ? 1.2f : 1f);
@@ -801,12 +868,27 @@ public final class Items {
             case JAMMER:
                 go = nearCount(c, JAMMER_R * 0.7f) >= 1 && (c.place > 1 || c.itemT > 4f) || c.itemT > 12f * patience;
                 break;
+            case GHOST:
+                go = threatened(c) || slowGroundAhead(c) || c.itemT > 9f * patience;
+                break;
             default:
                 go = true;
                 break;
         }
-        if (go) use(c);
-        else c.aiItemWait = 0.25f;
+        if (go) {
+            use(c);
+            c.aiItemWait = 0.5f + race.rndF() * 1.2f;
+        } else c.aiItemWait = 0.25f;
+    }
+
+    /** Mud, sand, gravel or water a little ahead of car c. */
+    private boolean slowGroundAhead(Car c) {
+        for (int k = 4; k < 22; k += 3) {
+            int i = track.wrap(c.idx + k);
+            int s = track.surfaceAt(track.px[i], track.py[i]);
+            if (s == Track.GRAVEL || s == Track.SAND || s == Track.MUD || s == Track.WATER) return true;
+        }
+        return false;
     }
 
     /** A missile is after car c or a bomb lies right ahead. */

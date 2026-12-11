@@ -9,7 +9,7 @@ final class MenuScreen {
     static final int STEP_MODE = 0, STEP_CAR = 1, STEP_TRACK = 2;
 
     private static final int TRACK_PREV = 1, TRACK_NEXT = 2, CAR_PREV = 3, CAR_NEXT = 4;
-    private static final int VARIANT = 11, WEATHER = 12, DIFF = 13, LAPS = 14, CUP_NEW = 15;
+    private static final int VARIANT = 11, WEATHER = 12, DIFF = 13, LAPS = 14, CUP_NEW = 15, CUP_TYPE = 16;
     private static final int START = 20, OPTIONS = 21, TUNING = 22, CHALLENGES = 23, EDITOR = 24, DESIGN = 25, NEXT = 26,
             BACK = 27;
     private static final int MODE_CARD = 30;
@@ -143,7 +143,7 @@ final class MenuScreen {
         else stopwatch(g, ccx, iy);
         Ui.plainText(g, CARD_TITLE[i], ccx, top + 232 + o, 29, Gfx.ALIGN_CENTER, 0xFF263238, true);
         String[] lines;
-        if (mode == Settings.MODE_CUP) lines = new String[]{"Sechs Rennen nacheinander.", "Platz 1–3 bringt Preisgeld", "fürs Tuning."};
+        if (mode == Settings.MODE_CUP) lines = new String[]{"Vier Meisterschaften zur Wahl.", "Platz 1–3 bringt Preisgeld", "fürs Tuning."};
         else if (mode == Settings.MODE_RACE) lines = new String[]{"Ein Rennen gegen drei Gegner.", "Strecke, Variante und Wetter", "frei wählbar."};
         else lines = new String[]{"Allein gegen die Uhr", "und gegen deinen Geist,", "der deine beste Runde fährt."};
         for (int k = 0; k < lines.length; k++) {
@@ -155,7 +155,7 @@ final class MenuScreen {
             if (st.cupRace > 0) {
                 int me = st.cupPoints[3], rank = 1;
                 for (int k = 0; k < 3; k++) if (st.cupPoints[k] > me) rank++;
-                s1 = "Läuft: Rennen " + (st.cupRace + 1) + " von " + TrackDefs.count();
+                s1 = "Läuft: Rennen " + (st.cupRace + 1) + " von " + st.cupTracks.length;
                 s2 = me + " P. · Platz " + rank + " · " + CarSpec.ALL[game.raceCar(mode)].name;
             } else {
                 s1 = "Neue Meisterschaft";
@@ -260,9 +260,9 @@ final class MenuScreen {
         statBar(g, "Grip", base.statGrip(), cs.statGrip(), icx, 310);
         // tuning levels
         Ui.plainText(g, "Tuning", ix, 356, 18, Gfx.ALIGN_LEFT, 0xFF455A64, true);
-        int[] lv = {cs.tires, cs.motor, cs.battery};
-        for (int k = 0; k < 3; k++) {
-            float y = 384 + k * 24;
+        int[] lv = {cs.tires, cs.motor, cs.battery, cs.charger};
+        for (int k = 0; k < Settings.UP_KINDS; k++) {
+            float y = 382 + k * 23;
             Ui.plainText(g, Settings.UP_NAMES[k], ix + 10, y + 5, 15, Gfx.ALIGN_LEFT, 0xFF607D8B, true);
             for (int j = 0; j < Settings.UP_MAX; j++) {
                 g.setColor(j < lv[k] ? 0xFFEF6C00 : 0x33546E7A);
@@ -317,15 +317,16 @@ final class MenuScreen {
         int ti = game.hasTrack(st.track) ? st.track : 0;
         TrackDef td = game.defs[ti];
         boolean trial = st.mode == Settings.MODE_TRIAL;
-        float tcx = cx - 170;
+        float tcx = cx - 186;
         String head = game.isCustom(ti) ? "EIGENE STRECKE " + (ti - TrackDefs.count() + 1)
                 : "STRECKE " + (ti + 1) + "/" + TrackDefs.count();
         levelHeader(g, td, head, tcx, TOP + 28, 0xFF546E7A);
         float ty = TOP + 42;
         float[] box = thumbBox(ti, tcx, ty);
         trackPicture(g, ti, st.variant, st.weather, box);
-        Ui.arrowButton(g, ui, TRACK_PREV, l + 36, ty + THUMB_H / 2, 28, false);
-        Ui.arrowButton(g, ui, TRACK_NEXT, tcx + THUMB_W / 2 + 36, ty + THUMB_H / 2, 28, true);
+        // the arrows sit on the edges of the picture, clear of the option rows on the right
+        Ui.arrowButton(g, ui, TRACK_PREV, tcx - 248, ty + THUMB_H / 2, 28, false);
+        Ui.arrowButton(g, ui, TRACK_NEXT, tcx + 248, ty + THUMB_H / 2, 28, true);
         Ui.plainText(g, td.name, tcx, ty + THUMB_H + 40, 28, Gfx.ALIGN_CENTER, 0xFF263238, true);
         String sub = game.isCustom(ti) ? "Selbst gebaut im Streckeneditor" : td.subtitle;
         Ui.plainText(g, sub, tcx, ty + THUMB_H + 66, 16, Gfx.ALIGN_CENTER, 0xFF607D8B, false);
@@ -357,7 +358,7 @@ final class MenuScreen {
         }
         startButton(g, cx, "START");
         String hint = trial ? "Zeitfahren: allein gegen die Uhr und gegen deinen Geist (deine beste Runde)"
-                : "Einzelrennen gegen drei Gegner – Extras aus den Kisten mit dem Knopf links auslösen";
+                : "Einzelrennen gegen drei Gegner – Extras einsammeln, Turbo aufladen, beides links auslösen";
         Ui.plainText(g, hint, cx, 702, 16, Gfx.ALIGN_CENTER, 0xFF90A4AE, false);
     }
 
@@ -370,10 +371,10 @@ final class MenuScreen {
     private void levelHeader(Gfx g, TrackDef td, String head, float ccx, float y, int headColor) {
         Ui.plainText(g, head, ccx + 8, y + 2, 19, Gfx.ALIGN_RIGHT, headColor, true);
         int lc = TrackDef.levelColor(td.level);
-        for (int k = 0; k < 6; k++) {
-            float bx = ccx + 22 + k * 11, bh = 6 + k * 2.4f;
+        for (int k = 0; k < 8; k++) {
+            float bx = ccx + 22 + k * 8.5f, bh = 5 + k * 1.9f;
             g.setColor(k < td.level ? lc : 0x33546E7A);
-            g.fillRoundRect(bx, y - bh, bx + 7, y, 2);
+            g.fillRoundRect(bx, y - bh, bx + 6, y, 2);
         }
         Ui.plainText(g, TrackDef.levelName(td.level), ccx + 92, y + 2, 17, Gfx.ALIGN_LEFT, lc, true);
     }
@@ -506,12 +507,13 @@ final class MenuScreen {
         // next race
         float l = cx - 470, r = cx + 40;
         Ui.panel(g, l, TOP, r, BOTTOM, 0xE6F5F7FA);
-        int ti = Math.max(0, st.cupRace);
+        int race = Math.max(0, st.cupRace);
+        int ti = st.cupTrack();
         if (!game.hasTrack(ti)) ti = 0;
         TrackDef td = game.defs[ti];
-        int weather = Game.CUP_WEATHER[ti % Game.CUP_WEATHER.length];
+        int weather = Game.CUP_WEATHER[race % Game.CUP_WEATHER.length];
         float tcx = (l + r) / 2;
-        levelHeader(g, td, "RENNEN " + (ti + 1) + " VON " + TrackDefs.count(), tcx, TOP + 28, 0xFF6A1B9A);
+        levelHeader(g, td, "RENNEN " + (race + 1) + " VON " + st.cupTracks.length, tcx, TOP + 28, 0xFF6A1B9A);
         float ty = TOP + 42;
         float[] box = thumbBox(ti, tcx, ty);
         trackPicture(g, ti, 0, weather, box);
@@ -546,11 +548,16 @@ final class MenuScreen {
                 Ui.plainText(g, (i + 1) + ".  " + (me ? "Du" : names[s]), sl + 28, y, 19, Gfx.ALIGN_LEFT, col, me);
                 Ui.plainText(g, pts[s] + " P.", sr - 28, y, 19, Gfx.ALIGN_RIGHT, col, true);
             }
+            Ui.plainText(g, "Meisterschaft: " + Settings.CUPS[st.cupType], scx, TOP + 220, 15, Gfx.ALIGN_CENTER, 0xFF607D8B,
+                    false);
         } else {
-            Ui.plainText(g, "Vier Fahrer, sechs Rennen.", scx, TOP + 80, 18, Gfx.ALIGN_CENTER, 0xFF37474F, true);
-            Ui.plainText(g, "Punkte pro Rennen: 10 · 6 · 4 · 2", scx, TOP + 110, 16, Gfx.ALIGN_CENTER, 0xFF607D8B, false);
-            Ui.plainText(g, "Platz 1–3 schaltet das nächste", scx, TOP + 140, 16, Gfx.ALIGN_CENTER, 0xFF607D8B, false);
-            Ui.plainText(g, "Rennen frei.", scx, TOP + 162, 16, Gfx.ALIGN_CENTER, 0xFF607D8B, false);
+            Ui.plainText(g, "Vier Fahrer, " + st.cupTracks.length + " Rennen.", scx, TOP + 74, 18, Gfx.ALIGN_CENTER,
+                    0xFF37474F, true);
+            Ui.plainText(g, "Punkte pro Rennen: 10 · 6 · 4 · 2", scx, TOP + 102, 16, Gfx.ALIGN_CENTER, 0xFF607D8B, false);
+            Ui.plainText(g, "Platz 1–3 schaltet das nächste Rennen frei.", scx, TOP + 126, 16, Gfx.ALIGN_CENTER,
+                    0xFF607D8B, false);
+            float rl0 = sl + 20, rr0 = sr - 20;
+            Ui.valueRow(g, ui, CUP_TYPE, rl0, TOP + 170, rr0, TOP + 220, "Strecken", Settings.CUPS[st.cupType], 0xFF6A1B9A);
         }
         int d = running ? st.cupDifficulty : st.difficulty;
         float rl = sl + 20, rr = sr - 20;
@@ -562,23 +569,23 @@ final class MenuScreen {
                 0xFFFFFFFF, 19);
         // prize money at this difficulty
         Ui.plainText(g, "Preisgeld", scx, TOP + 384, 17, Gfx.ALIGN_CENTER, 0xFF455A64, true);
-        String race = "je Rennen: " + Game.racePrize(1, d) + " · " + Game.racePrize(2, d) + " · " + Game.racePrize(3, d);
+        String perRace = "je Rennen: " + Game.racePrize(1, d) + " · " + Game.racePrize(2, d) + " · " + Game.racePrize(3, d);
         String fin = "Endstand: " + Game.finalPrize(1, d) + " · " + Game.finalPrize(2, d) + " · " + Game.finalPrize(3, d) + " · "
                 + Game.finalPrize(4, d);
-        Ui.plainText(g, race, scx, TOP + 408, 16, Gfx.ALIGN_CENTER, 0xFFEF6C00, true);
+        Ui.plainText(g, perRace, scx, TOP + 408, 16, Gfx.ALIGN_CENTER, 0xFFEF6C00, true);
         Ui.plainText(g, fin, scx, TOP + 430, 16, Gfx.ALIGN_CENTER, 0xFFEF6C00, true);
 
         Ui.pill(g, ui, TUNING, cx - 390, 604, cx - 170, 664, "Werkstatt", 0xFFEF6C00, 0xFFFFFFFF, 24);
-        startButton(g, cx, "Rennen " + (ti + 1));
+        startButton(g, cx, "Rennen " + (race + 1));
         String hint = game.cupLocked()
                 ? "Auto und Design bleiben bis zum Ende der Meisterschaft – tunen kannst du in der Werkstatt."
                 : "Zwischen den Rennen kannst du dein Preisgeld in der Werkstatt ins Tuning stecken.";
         Ui.plainText(g, hint, cx, 702, 16, Gfx.ALIGN_CENTER, 0xFF90A4AE, false);
     }
 
-    /** Six dots: races done, the current one and the ones still locked. */
+    /** One dot per race: races done, the current one and the ones still locked. */
     private void cupProgress(Gfx g, Settings st, float cx, float y) {
-        int n = TrackDefs.count();
+        int n = st.cupTracks.length;
         int cur = Math.max(0, st.cupRace);
         float sx = cx - (n - 1) * 19f;
         for (int i = 0; i < n; i++) {
@@ -670,6 +677,13 @@ final class MenuScreen {
             case LAPS:
                 st.lapOption = (st.lapOption + 1) % Settings.LAP_OPTIONS.length;
                 break;
+            case CUP_TYPE:
+                if (st.cupRace > 0) {
+                    game.sfx(Sfx.BUMP, 0.5f);
+                    return;
+                }
+                st.setCupType((st.cupType + 1) % Settings.CUPS.length);
+                break;
             case CUP_NEW:
                 if (st.cupRace < 0) {
                     game.sfx(Sfx.BUMP, 0.5f);
@@ -681,6 +695,7 @@ final class MenuScreen {
                     confirmT = 0;
                     st.cupRace = -1;
                     st.cupCar = -1;
+                    st.setCupType(st.cupType);
                     java.util.Arrays.fill(st.cupPoints, 0);
                     st.saveCup();
                 }

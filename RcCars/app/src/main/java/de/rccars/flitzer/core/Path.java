@@ -9,11 +9,16 @@ public final class Path {
     public final int n;
     public final float[] px, py, tx, ty, curv;
     public final float spacing, length;
+    /** Base half width, and the half width at every sample (wide stretches and bottlenecks). */
     public final float hw;
+    public final float[] w;
+    /** Largest half width along the path. */
+    public float maxW;
 
     private Path(boolean closed, float[] dx, float[] dy, int dn, float startFrac, float target, float hw) {
         this.closed = closed;
         this.hw = hw;
+        maxW = hw;
         float[] cum = new float[dn + 1];
         for (int i = 1; i <= dn; i++) cum[i] = cum[i - 1] + M.len(dx[i] - dx[i - 1], dy[i] - dy[i - 1]);
         float total = cum[dn];
@@ -40,6 +45,8 @@ public final class Path {
             px[i] = M.lerp(dx[seg], dx[seg + 1], f);
             py[i] = M.lerp(dy[seg], dy[seg + 1], f);
         }
+        w = new float[n];
+        java.util.Arrays.fill(w, hw);
         tx = new float[n];
         ty = new float[n];
         curv = new float[n];
@@ -111,6 +118,36 @@ public final class Path {
             float b2x = ((t3 - t) * a2x + (t - t1) * a3x) / (t3 - t1), b2y = ((t3 - t) * a2y + (t - t1) * a3y) / (t3 - t1);
             dx[off + k] = ((t2 - t) * b1x + (t - t1) * b2x) / (t2 - t1);
             dy[off + k] = ((t2 - t) * b1y + (t - t1) * b2y) / (t2 - t1);
+        }
+    }
+
+    /**
+     * Varies the width of a closed path: keys are (fraction of the lap, factor of the base half width)
+     * pairs, joined by smooth steps and wrapping around the start.
+     */
+    public void widths(java.util.List<float[]> keys) {
+        if (keys == null || keys.isEmpty() || !closed) return;
+        int m = keys.size();
+        float[][] k = keys.toArray(new float[0][]);
+        java.util.Arrays.sort(k, new java.util.Comparator<float[]>() {
+            @Override
+            public int compare(float[] a, float[] b) {
+                return Float.compare(a[0], b[0]);
+            }
+        });
+        maxW = 0;
+        for (int i = 0; i < n; i++) {
+            float f = i / (float) n;
+            int j = 0;
+            while (j < m && k[j][0] <= f) j++;
+            float[] a = k[(j - 1 + m) % m], b = k[j % m];
+            float fa = a[0], fb = b[0];
+            if (fb <= fa) fb += 1f;
+            float ff = f < fa ? f + 1f : f;
+            float u = fb > fa ? M.clamp((ff - fa) / (fb - fa), 0f, 1f) : 0f;
+            u = u * u * (3 - 2 * u);
+            w[i] = hw * (a[1] + (b[1] - a[1]) * u);
+            maxW = Math.max(maxW, w[i]);
         }
     }
 

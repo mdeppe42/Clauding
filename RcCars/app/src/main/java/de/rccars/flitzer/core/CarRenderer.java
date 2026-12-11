@@ -349,8 +349,10 @@ public final class CarRenderer {
         paintOn = old;
     }
 
-    /** Whip antenna with a small flag, bent backwards by the speed. */
-    private static void antenna(float u, float v, float w, float len, int flagCol, boolean checker) {
+    /** Whip antenna of the design's kind (with a flag, a checkered flag or plain), bent backwards by the speed. */
+    private static void antenna(float u, float v, float w, float len, int flagCol) {
+        int kind = design != null ? design.antenna : Design.ANT_FLAG;
+        boolean checker = kind == Design.ANT_CHECKER;
         int old = part;
         part = PART_ANTENNA;
         if ((mask & part) == 0) {
@@ -361,6 +363,14 @@ public final class CarRenderer {
         float tu0 = u - bend * len * 0.55f, tw0 = w + len * (1f - bend * 0.18f);
         tube(0xFF212121, 0.9f, u, v, w, (u + tu0) / 2 - bend * 2f, v, (w + tw0) / 2);
         tube(0xFF212121, 0.8f, (u + tu0) / 2 - bend * 2f, v, (w + tw0) / 2, tu0, v, tw0);
+        if (kind == Design.ANT_PLAIN) {
+            // a plain whip: a little longer, with a cap on the tip
+            float tu1 = tu0 - bend * 2.4f, tw1 = tw0 + 4.5f * (1f - bend * 0.3f);
+            tube(0xFF212121, 0.7f, tu0, v, tw0, tu1, v, tw1);
+            box(K_MATTE, 0xFF37474F, tu1, v, tw1 - 0.6f, 0.75f, 0.75f, 1.3f);
+            part = old;
+            return;
+        }
         // flag: three waving strips
         float fl = 7.5f, fh = 4.6f;
         int segs = 3;
@@ -422,8 +432,32 @@ public final class CarRenderer {
             0.05f, 0.86f, 23.8f, 0.84f, 28.0f, 0.70f, 35.2f,
             0.30f, 0.84f, 23.2f, 0.82f, 26.0f, 0.66f, 28.0f};
 
+    private static final float[] STADIUM_BODY = {
+            -1.00f, 0.58f, 9.0f, 0.62f, 15.0f, 0.58f, 16.0f,
+            -0.36f, 0.62f, 8.6f, 0.66f, 15.6f, 0.62f, 16.6f,
+            0.50f, 0.62f, 8.6f, 0.66f, 15.2f, 0.58f, 16.2f,
+            0.84f, 0.58f, 9.0f, 0.60f, 13.8f, 0.48f, 14.6f,
+            1.00f, 0.50f, 10.0f, 0.50f, 12.6f, 0.38f, 13.0f};
+    private static final float[] STADIUM_CAB = {
+            -0.34f, 0.60f, 16.4f, 0.58f, 19.4f, 0.48f, 24.4f,
+            0.06f, 0.60f, 16.4f, 0.58f, 19.4f, 0.48f, 24.6f,
+            0.32f, 0.60f, 16.0f, 0.54f, 17.4f, 0.44f, 18.2f};
+    private static final float[] BAJA_BODY = {
+            -1.00f, 0.60f, 8.0f, 0.68f, 12.0f, 0.52f, 13.4f,
+            -0.70f, 0.80f, 7.0f, 0.86f, 13.0f, 0.72f, 15.0f,
+            0.20f, 0.82f, 7.0f, 0.88f, 13.0f, 0.74f, 15.0f,
+            0.66f, 0.78f, 7.4f, 0.82f, 12.2f, 0.62f, 13.8f,
+            0.90f, 0.66f, 8.0f, 0.68f, 11.2f, 0.48f, 12.0f,
+            1.00f, 0.50f, 8.6f, 0.50f, 10.4f, 0.34f, 10.8f};
+    private static final float[] BAJA_CABIN = {
+            -0.64f, 0.70f, 14.8f, 0.66f, 18.0f, 0.38f, 22.0f,
+            -0.40f, 0.76f, 14.8f, 0.70f, 20.0f, 0.50f, 25.0f,
+            -0.02f, 0.76f, 14.8f, 0.70f, 20.0f, 0.50f, 25.2f,
+            0.20f, 0.74f, 14.8f, 0.66f, 18.6f, 0.44f, 22.4f,
+            0.36f, 0.70f, 14.4f, 0.60f, 16.4f, 0.36f, 17.6f};
+
     private static int flagColor(int number) {
-        if (design != null) return design.antenna == 2 ? 0 : design.accentColor();
+        if (design != null) return design.antenna == Design.ANT_CHECKER ? 0 : design.accentColor();
         return number % 3 == 0 ? 0xFFFFEB3B : (number % 3 == 1 ? 0xFFF5F5F5 : 0xFFFF7043);
     }
 
@@ -458,7 +492,7 @@ public final class CarRenderer {
         }
         spoiler(design != null ? design.spoiler : 2, -0.9f * hl, 11, 17.2f, hwid, color);
         lights(hl, hwid, 5.0f, 0.62f, 1.6f);
-        if (wantsAntenna()) antenna(-0.74f * hl, hwid * 0.62f, 10.6f, 24f, flagColor(number), design != null && design.antenna == 2);
+        if (wantsAntenna()) antenna(-0.74f * hl, hwid * 0.62f, 10.6f, 24f, flagColor(number));
         float wr = 7.2f;
         float wy = hwid * 0.98f - 3.0f;
         wheel(0.6f * hl, -wy, wr, wr, 3.2f, steer, spin, 0xFFCFD8DC);
@@ -509,7 +543,7 @@ public final class CarRenderer {
         box(K_MATTE, 0xFF212121, hu, 0, 24.4f, 1.0f, vw * 0.6f, 1.4f);
         spoiler(design != null ? design.spoiler : 0, -0.86f * hl, 19, 27.5f, hwid * 0.8f, color);
         lights(hl, hwid * 0.6f, 7.0f, 0.5f, 1.4f);
-        if (wantsAntenna()) antenna(-0.55f * hl, -vw * 0.8f, 25, 20f, flagColor(number), design != null && design.antenna == 2);
+        if (wantsAntenna()) antenna(-0.55f * hl, -vw * 0.8f, 25, 20f, flagColor(number));
         float wr = 9.6f;
         float wy = hwid * 1.02f - 3.2f;
         wheel(0.62f * hl, -wy, wr, wr, 3.8f, steer, spin, 0xFFFFC107);
@@ -552,13 +586,151 @@ public final class CarRenderer {
         tube(0xFF9E9E9E, 1.6f, 1.04f * hl, hwid * 0.5f, 13, 1.0f * hl, hwid * 0.5f, 20);
         spoiler(design != null ? design.spoiler : 0, -0.9f * hl, 24, 31f, hwid * 0.9f, color);
         lights(hl, hwid, 18.0f, 0.62f, 1.8f);
-        if (wantsAntenna()) antenna(-0.3f * hl, hwid * 0.66f, 28, 20f, flagColor(number), design != null && design.antenna == 2);
-        float wr = 12.2f;
+        if (wantsAntenna()) antenna(-0.3f * hl, hwid * 0.66f, 28, 20f, flagColor(number));
+        // shock absorbers to the wheel hubs
+        for (int s = -1; s <= 1; s += 2) {
+            tube(0xFFFFC107, 1.6f, 0.52f * hl, s * hwid * 0.42f, 18f, 0.6f * hl, s * hwid * 0.62f, 11f);
+            tube(0xFFFFC107, 1.6f, -0.52f * hl, s * hwid * 0.42f, 18f, -0.6f * hl, s * hwid * 0.62f, 11f);
+        }
+        float wr = 12.8f;
         float wy = hwid * 1.0f - 2.6f;
         wheel(0.6f * hl, -wy, wr, wr, 5f, steer, spin, 0xFFB0BEC5);
         wheel(0.6f * hl, wy, wr, wr, 5f, steer, spin, 0xFFB0BEC5);
         wheel(-0.6f * hl, -wy, wr, wr, 5f, 0, spin, 0xFFB0BEC5);
         wheel(-0.6f * hl, wy, wr, wr, 5f, 0, spin, 0xFFB0BEC5);
+    }
+
+    /**
+     * Stadium truck (own design): a short pickup shell with cab and load bed sits narrow on a low
+     * chassis, the big off-road wheels stand outside it; nerf bars, bumper and shock towers.
+     */
+    private static void buildStadium(int number, int color, float hl, float hwid, float steer, float spin) {
+        pcWMid = 12.4f;
+        pcNumU = 0.66f * hl;
+        pcNumR = hwid * 0.32f;
+        pcSideU = 0.0f;
+        pcSideW = 12.2f;
+        pcSideR = 3.4f;
+        pcStickU = -0.66f * hl;
+        pcStickW = 12.2f;
+        // chassis plate and the shock towers
+        box(K_MATTE, 0xFF2B2B2B, 0, 0, 5.4f, hl * 0.86f, hwid * 0.44f, 3.2f);
+        int shock = 0xFF9E9E9E;
+        for (int s = -1; s <= 1; s += 2) {
+            tube(shock, 1.3f, 0.5f * hl, s * hwid * 0.40f, 8.5f, 0.56f * hl, s * hwid * 0.66f, 16f);
+            tube(shock, 1.3f, -0.5f * hl, s * hwid * 0.40f, 8.5f, -0.56f * hl, s * hwid * 0.66f, 16f);
+        }
+        paintOn = true;
+        loft(STADIUM_BODY, hl, hwid, K_PAINT, Proj.lit(color, 0.88f), K_PAINT, color, K_PAINT, color,
+                K_PAINT, Proj.lit(color, 0.92f), K_MATTE, Proj.lit(color, 0.5f));
+        loft(STADIUM_CAB, hl, hwid, K_PAINT, color, K_GLASS, 0xFF1D2A33, K_PAINT, color,
+                K_GLASS, 0xFF1D2A33, K_GLASS, 0xFF1D2A33);
+        paintOn = false;
+        // the load bed (dark floor) and its tail gate edge
+        refW = -100;
+        quad(K_DECAL, Proj.lit(color, 0.42f), -0.96f * hl, -hwid * 0.5f, 16.3f, -0.4f * hl, -hwid * 0.54f, 16.9f,
+                -0.4f * hl, hwid * 0.54f, 16.9f, -0.96f * hl, hwid * 0.5f, 16.3f);
+        refW = 10;
+        if (design == null) {
+            stripe(STADIUM_BODY, hl, hwid, 0.36f, 0.98f, -0.2f, 0.07f, 0xFFF5F5F5);
+            stripe(STADIUM_BODY, hl, hwid, 0.36f, 0.98f, 0.2f, 0.07f, 0xFFF5F5F5);
+        }
+        // nerf bars between the wheels, bumpers front and back
+        int bar = 0xFF37474F;
+        for (int s = -1; s <= 1; s += 2) {
+            tube(bar, 1.8f, 0.3f * hl, s * hwid * 0.78f, 7.5f, -0.3f * hl, s * hwid * 0.78f, 7.5f);
+            tube(bar, 1.4f, 0.3f * hl, s * hwid * 0.78f, 7.5f, 0.3f * hl, s * hwid * 0.44f, 7.2f);
+            tube(bar, 1.4f, -0.3f * hl, s * hwid * 0.78f, 7.5f, -0.3f * hl, s * hwid * 0.44f, 7.2f);
+        }
+        box(K_MATTE, 0xFF263238, 1.0f * hl, 0, 6.0f, 2.2f, hwid * 0.46f, 3.2f);
+        box(K_MATTE, 0xFF263238, -1.0f * hl, 0, 6.0f, 2.0f, hwid * 0.40f, 3.0f);
+        spoiler(design != null ? design.spoiler : 1, -0.9f * hl, 16.4f, 23.5f, hwid * 0.7f, color);
+        lights(hl, hwid * 0.9f, 12.0f, 0.56f, 1.5f);
+        if (wantsAntenna()) antenna(-0.38f * hl, hwid * 0.5f, 22, 20f, flagColor(number));
+        float wr = 10.6f;
+        float wy = hwid * 1.0f - 3.6f;
+        wheel(0.62f * hl, -wy, wr, wr, 4.6f, steer, spin, 0xFFECEFF1);
+        wheel(0.62f * hl, wy, wr, wr, 4.6f, steer, spin, 0xFFECEFF1);
+        wheel(-0.62f * hl, -wy, wr + 0.3f, wr + 0.3f, 5.0f, 0, spin, 0xFFECEFF1);
+        wheel(-0.62f * hl, wy, wr + 0.3f, wr + 0.3f, 5.0f, 0, spin, 0xFFECEFF1);
+    }
+
+    /**
+     * Baja bug (own design): a round small car body with a domed roof, cut away at the back where the
+     * engine and the exhaust sit in a tube frame; round headlamps, bull bar and a spare wheel.
+     */
+    private static void buildBaja(int number, int color, float hl, float hwid, float steer, float spin) {
+        pcWMid = 11.0f;
+        pcNumU = 0.62f * hl;
+        pcNumR = hwid * 0.36f;
+        pcSideU = 0.02f * hl;
+        pcSideW = 11.0f;
+        pcSideR = 3.4f;
+        pcStickU = -0.5f * hl;
+        pcStickW = 11.0f;
+        box(K_MATTE, 0xFF2B2B2B, 0, 0, 4.6f, hl * 0.84f, hwid * 0.46f, 3.0f);
+        paintOn = true;
+        loft(BAJA_BODY, hl, hwid, K_PAINT, Proj.lit(color, 0.88f), K_PAINT, color, K_PAINT, color,
+                K_PAINT, Proj.lit(color, 0.95f), K_MATTE, Proj.lit(color, 0.5f));
+        loft(BAJA_CABIN, hl, hwid, K_PAINT, color, K_GLASS, 0xFF1D2A33, K_PAINT, color,
+                K_GLASS, 0xFF1D2A33, K_GLASS, 0xFF1D2A33);
+        paintOn = false;
+        if (design == null) stripe(BAJA_BODY, hl, hwid, 0.4f, 0.98f, 0, 0.16f, 0xFFF5F5F5);
+        // engine and exhaust in the open back, held by a tube frame
+        box(K_MATTE, 0xFF455A64, -1.02f * hl, 0, 7.5f, 2.6f, hwid * 0.42f, 6.0f);
+        box(K_MATTE, 0xFF90A4AE, -1.06f * hl, -hwid * 0.2f, 13.5f, 1.2f, 2.0f, 1.6f);
+        tube(0xFFB0BEC5, 1.4f, -1.04f * hl, hwid * 0.25f, 9f, -1.16f * hl, hwid * 0.3f, 12.5f);
+        tube(0xFFB0BEC5, 1.4f, -1.04f * hl, -hwid * 0.05f, 9f, -1.16f * hl, -hwid * 0.02f, 12.5f);
+        int cage = 0xFF263238;
+        for (int s = -1; s <= 1; s += 2) {
+            tube(cage, 1.6f, -0.62f * hl, s * hwid * 0.62f, 21.5f, -1.1f * hl, s * hwid * 0.5f, 9f);
+        }
+        tube(cage, 1.6f, -1.1f * hl, -hwid * 0.5f, 9f, -1.1f * hl, hwid * 0.5f, 9f);
+        // spare wheel on the hood rack, bull bar and round lamps on the fenders
+        box(K_MATTE, 0xFF263238, 0.74f * hl, 0, 13.0f, 2.8f, hwid * 0.28f, 0.8f);
+        wheelFlat(0.74f * hl, 0, 14.6f, 5.0f, 1.6f);
+        int bar = 0xFF9E9E9E;
+        tube(bar, 1.9f, 1.06f * hl, -hwid * 0.55f, 7.5f, 1.06f * hl, hwid * 0.55f, 7.5f);
+        tube(bar, 1.5f, 1.06f * hl, -hwid * 0.42f, 7.5f, 0.98f * hl, -hwid * 0.42f, 14.0f);
+        tube(bar, 1.5f, 1.06f * hl, hwid * 0.42f, 7.5f, 0.98f * hl, hwid * 0.42f, 14.0f);
+        tube(bar, 1.4f, 0.98f * hl, -hwid * 0.42f, 14.0f, 0.98f * hl, hwid * 0.42f, 14.0f);
+        spoiler(design != null ? design.spoiler : 0, -0.7f * hl, 21f, 25.5f, hwid * 0.66f, color);
+        lights(hl, hwid, 11.4f, 0.56f, 1.9f);
+        if (wantsAntenna()) antenna(-0.58f * hl, -hwid * 0.6f, 21.5f, 20f, flagColor(number));
+        float wr = 9.8f;
+        float wy = hwid * 1.0f - 3.4f;
+        wheel(0.6f * hl, -wy, wr, wr, 4.3f, steer, spin, 0xFFCFD8DC);
+        wheel(0.6f * hl, wy, wr, wr, 4.3f, steer, spin, 0xFFCFD8DC);
+        wheel(-0.6f * hl, -wy, wr + 0.5f, wr + 0.5f, 4.8f, 0, spin, 0xFFCFD8DC);
+        wheel(-0.6f * hl, wy, wr + 0.5f, wr + 0.5f, 4.8f, 0, spin, 0xFFCFD8DC);
+    }
+
+    /** A wheel lying flat (the spare on the baja bug's rack). */
+    private static void wheelFlat(float u, float v, float w, float r, float h) {
+        float ou = refU, ov = refV, ow = refW;
+        refU = u;
+        refV = v;
+        refW = w - 50;
+        int n = 10;
+        for (int k = 0; k < n; k++) {
+            float a0 = k * M.TAU / n, a1 = (k + 1) * M.TAU / n;
+            quad(K_MATTE, (k & 1) == 0 ? 0xFF262626 : 0xFF1C1C1C, u + M.cos(a0) * r, v + M.sin(a0) * r, w,
+                    u + M.cos(a1) * r, v + M.sin(a1) * r, w, u + M.cos(a1) * r, v + M.sin(a1) * r, w + h,
+                    u + M.cos(a0) * r, v + M.sin(a0) * r, w + h);
+        }
+        refW = w - 50;
+        if (begin(K_MATTE, 0xFF2B2B2B) >= 0) {
+            for (int k = 0; k < n; k++) vtx(u + M.cos(k * M.TAU / n) * r, v + M.sin(k * M.TAU / n) * r, w + h);
+            end();
+        }
+        if (begin(K_DECAL, 0xFFCFD8DC) >= 0) {
+            for (int k = 0; k < 8; k++) vtx(u + M.cos(k * M.TAU / 8) * r * 0.55f, v + M.sin(k * M.TAU / 8) * r * 0.55f,
+                    w + h + 0.2f);
+            end();
+        }
+        refU = ou;
+        refV = ov;
+        refW = ow;
     }
 
     /** Head and tail lights on the front and back caps. */
@@ -720,6 +892,8 @@ public final class CarRenderer {
         pcHw = hwid;
         if (style == CarSpec.STYLE_BUGGY) buildBuggy(number, color, hl, hwid, steer, spin);
         else if (style == CarSpec.STYLE_TRUCK) buildTruck(number, color, hl, hwid, steer, spin);
+        else if (style == CarSpec.STYLE_STADIUM) buildStadium(number, color, hl, hwid, steer, spin);
+        else if (style == CarSpec.STYLE_BAJA) buildBaja(number, color, hl, hwid, steer, spin);
         else buildRacer(number, color, hl, hwid, steer, spin);
         mask = PART_ALL;
         part = PART_BODY;

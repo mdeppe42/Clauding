@@ -15,6 +15,8 @@ public final class Track {
     public static final int SAND = 6;
     public static final int ICE = 7;
     public static final int DEEP = 8;
+    /** Deep loose gravel: very slow, a turbo carries a car through. */
+    public static final int GRAVEL = 9;
 
     public static final float SPACING = 16f;
     public static final int GRID = 8;
@@ -30,6 +32,8 @@ public final class Track {
     public final int n;
     public final float[] px, py, tx, ty, curv;
     public final float spacing, length, hw;
+    /** Half width of the main road at each sample (wide stretches and bottlenecks). */
+    public final float[] hws;
     public final float worldW, worldH;
 
     /** Height of the road surface at each main sample (bridges). */
@@ -40,6 +44,14 @@ public final class Track {
     public final ArrayList<int[]> bridgeRanges = new ArrayList<int[]>();
     /** Tunnel ranges: first sample, sample count, style. */
     public final ArrayList<int[]> tunnelRanges = new ArrayList<int[]>();
+    /** Samples in the open gap of a jump (no deck: the car flies over another road). */
+    public final boolean[] gap;
+    /** Samples on the solid earth ramps of a jump (no pillars, the sides reach down to the ground). */
+    public final boolean[] solid;
+    /** Height to fly at over each sample: the road surface, over a gap the line from lip to landing. */
+    public final float[] zFly;
+    /** Jumps: first sample, lip, landing top, last sample, lip height, landing height. */
+    public final ArrayList<int[]> jumpRanges = new ArrayList<int[]>();
 
     public static final class Branch {
         public final Path path;
@@ -90,6 +102,10 @@ public final class Track {
     private final byte[] grid;
     /** Signed distance to the nearest road edge (negative on the road), per grid cell. */
     public final float[] roadField;
+    /** Half width of the road each cell of the distance field belongs to. */
+    public final float[] widthField;
+    /** Nearest main sample of each cell when the main loop is the nearest road there, else -1. */
+    public final int[] sampleField;
     /** Zone type and value (1 center, 0 rim, negative outside) per grid cell, for rendering. */
     public final byte[] zoneType;
     public final float[] zoneVal;
@@ -117,6 +133,8 @@ public final class Track {
     private final float[] wallField;
 
     public final float[] pickupX, pickupY;
+    /** Distance to the main loop alone (hidden shortcuts are painted from the difference to the road field). */
+    public final float[] mainField;
     public final ArrayList<TrackDef.Zone> zones = new ArrayList<TrackDef.Zone>();
     public final ArrayList<Obstacle> obstacles = new ArrayList<Obstacle>();
     /** Hazard spawns: type, x, y, track angle, a, b, main sample index. */
@@ -129,6 +147,8 @@ public final class Track {
         hw = d.halfWidth;
         margin = d.wallMargin;
         main = Path.loop(d.ctrl, d.startFrac, SPACING, hw);
+        main.widths(d.widths);
+        hws = main.w;
         n = main.n;
         px = main.px;
         py = main.py;
@@ -173,6 +193,43 @@ public final class Track {
             }
             bridgeRanges.add(new int[]{i0, count, Math.round(br[2])});
         }
+        gap = new boolean[n];
+        solid = new boolean[n];
+        for (int jp = 0; jp < d.jumps.size(); jp++) {
+            float[] jd = d.jumps.get(jp);
+            int i0 = wrap(Math.round(jd[0] * n));
+            int lip = wrap(Math.round(jd[1] * n) - i0), land = wrap(Math.round(jd[2] * n) - i0);
+            int count = wrap(Math.round(jd[3] * n) - i0);
+            if (lip < 2 || land <= lip || count <= land + 1) continue;
+            float lipZ = jd[4], landZ = jd[5];
+            for (int k = 0; k <= count; k++) {
+                int i = wrap(i0 + k);
+                float z;
+                if (k <= lip) {
+                    // take-off: steepest at the lip, so the car leaves it climbing
+                    float f = k / (float) lip;
+                    z = lipZ * f * (0.45f + 0.55f * f);
+                } else if (k < land) {
+                    z = 0;
+                    gap[i] = true;
+                } else {
+                    float f = (k - land) / (float) (count - land);
+                    z = landZ * (1 - smooth(f));
+                }
+                zMain[i] = Math.max(zMain[i], z);
+                solid[i] = true;
+                if (zMain[i] > 1.5f) walled[i] = true;
+            }
+            bridgeRanges.add(new int[]{i0, count, Math.round(Math.max(lipZ, landZ))});
+            jumpRanges.add(new int[]{i0, wrap(i0 + lip), wrap(i0 + land), wrap(i0 + count), Math.round(lipZ),
+                    Math.round(landZ)});
+        }
+        zFly = zMain.clone();
+        for (int k = 0; k < jumpRanges.size(); k++) {
+            int[] jr = jumpRanges.get(k);
+            int span = wrap(jr[2] - jr[1]);
+            for (int q = 1; q < span; q++) zFly[wrap(jr[1] + q)] = M.lerp(jr[4], jr[5], q / (float) span);
+        }
         for (int t = 0; t < d.tunnels.size(); t++) {
             float[] tu = d.tunnels.get(t);
             int i0 = wrap(Math.round(tu[0] * n)), count = wrap(Math.round(tu[1] * n) - i0);
@@ -185,8 +242,9 @@ public final class Track {
         for (int r = 0; r < ramps.length; r++) {
             float[] rd = d.ramps.get(r);
             int i = wrap(Math.round(rd[1] * n));
-            float halfW = rd[4] > 0 ? rd[4] : hw + 6;
-            ramps[r] = new Ramp((int) rd[0], offX(i, rd[2]), offY(i, rd[2]), tx[i], ty[i], rd[3], halfW, rd[5]);
+            float halfW = rd[4] > 0 ? rd[4] * hws[i] / hw : hws[i] + 6;
+            float rl = latAt(i, rd[2]);
+            ramps[r] = new Ramp((int) rd[0], offX(i, rl), offY(i, rl), tx[i], ty[i], rd[3], halfW, rd[5]);
         }
 
         // zones
@@ -194,7 +252,8 @@ public final class Track {
         for (int z = 0; z < d.relZones.size(); z++) {
             float[] rz = d.relZones.get(z);
             int idx = wrap(Math.round(rz[1] * n));
-            zones.add(new TrackDef.Zone((int) rz[0], offX(idx, rz[2]), offY(idx, rz[2]), rz[3], rz[4],
+            float zl = latAt(idx, rz[2]);
+            zones.add(new TrackDef.Zone((int) rz[0], offX(idx, zl), offY(idx, zl), rz[3], rz[4],
                     (float) Math.atan2(ty[idx], tx[idx])));
         }
 
@@ -203,6 +262,10 @@ public final class Track {
         gh = (int) Math.ceil(worldH / GRID) + 1;
         grid = new byte[gw * gh];
         roadField = new float[gw * gh];
+        widthField = new float[gw * gh];
+        java.util.Arrays.fill(widthField, hw);
+        sampleField = new int[gw * gh];
+        java.util.Arrays.fill(sampleField, -1);
         zoneType = new byte[gw * gh];
         zoneVal = new float[gw * gh];
         java.util.Arrays.fill(roadField, FIELD);
@@ -211,6 +274,13 @@ public final class Track {
         java.util.Arrays.fill(wallField, FIELD);
         addPathToField(roadField, main, false);
         addPathToField(wallField, main, true);
+        if (d.hiddenShortcuts && d.branches.size() > 0) {
+            mainField = new float[gw * gh];
+            java.util.Arrays.fill(mainField, FIELD);
+            addPathToField(mainField, main, false);
+        } else {
+            mainField = null;
+        }
         for (int b = 0; b < branches.length; b++) {
             addPathToField(roadField, branches[b].path, false);
             addPathToField(wallField, branches[b].path, false);
@@ -228,7 +298,8 @@ public final class Track {
         for (int i = 0; i < d.relObstacles.size(); i++) {
             TrackDef.RelObstacle ro = d.relObstacles.get(i);
             int idx = wrap(Math.round(ro.frac * n));
-            float ox = offX(idx, ro.lateral), oy = offY(idx, ro.lateral);
+            float ol = latAt(idx, ro.lateral);
+            float ox = offX(idx, ol), oy = offY(idx, ol);
             obstacles.add(ro.mass > 0 ? Obstacle.pushable(ro.kind, ox, oy, ro.size, ro.color, ro.mass)
                     : Obstacle.circle(ro.kind, ox, oy, ro.size, ro.color));
         }
@@ -239,8 +310,9 @@ public final class Track {
             int idx = 0;
             if (cd.frac >= 0) {
                 idx = wrap(Math.round(cd.frac * n));
-                x = offX(idx, cd.lateral);
-                y = offY(idx, cd.lateral);
+                float cl = latAt(idx, cd.lateral);
+                x = offX(idx, cl);
+                y = offY(idx, cl);
                 ang = (float) Math.atan2(ty[idx], tx[idx]);
             } else {
                 idx = nearestGlobal(x, y);
@@ -257,8 +329,8 @@ public final class Track {
         for (int i = 0; i < pickupX.length; i++) {
             float[] pk = d.pickups.get(i);
             int idx = wrap(Math.round(pk[0] * n));
-            pickupX[i] = offX(idx, pk[1] * hw * 0.8f);
-            pickupY[i] = offY(idx, pk[1] * hw * 0.8f);
+            pickupX[i] = offX(idx, pk[1] * hws[idx] * 0.8f);
+            pickupY[i] = offY(idx, pk[1] * hws[idx] * 0.8f);
         }
 
     }
@@ -270,7 +342,7 @@ public final class Track {
             float[] cs = critterSpawns.get(i);
             int type = (int) cs[0];
             if (type != Critter.SWING && type != Critter.WRECKER && type != Critter.SCYTHE) continue;
-            float span = Scenery.beamSpan(this);
+            float span = Scenery.beamSpan(this, (int) cs[6]);
             float ax = -M.sin(cs[3]), ay = M.cos(cs[3]);
             int col = type == Critter.WRECKER ? 0xFFF9A825 : (type == Critter.SCYTHE ? 0xFF3B3029 : 0xFF7A5634);
             for (int s = -1; s <= 1; s += 2) {
@@ -279,14 +351,14 @@ public final class Track {
             }
         }
         int col = theme == TrackDef.THEME_POND || theme == TrackDef.THEME_FARM ? 0xFF6B4A30
-                : (theme == TrackDef.THEME_HAUNT ? 0xFF4A3E34 : 0xFFA8A49A);
+                : (theme == TrackDef.THEME_HAUNT ? 0xFF4A3E34 : (theme == TrackDef.THEME_ARENA ? 0xFF5A4636 : 0xFFA8A49A));
         for (int b = 0; b < bridgeRanges.size(); b++) {
             int[] rg = bridgeRanges.get(b);
             for (int k = 3; k < rg[1] - 2; k += 5) {
                 int i = wrap(rg[0] + k);
-                if (zMain[i] < 26) continue;
+                if (zMain[i] < 26 || solid[i]) continue;
                 for (int s = -1; s <= 1; s += 2) {
-                    float lat = s * (hw + 2);
+                    float lat = s * (hws[i] + 2);
                     float x = offX(i, lat), y = offY(i, lat);
                     if (distToOtherRoad(x, y, i, 24) < margin + 24) continue;
                     obstacles.add(Obstacle.boxH(Obstacle.PILLAR, x, y, 7, 7, zMain[i] - 9, col));
@@ -302,11 +374,11 @@ public final class Track {
             int dd = Math.abs(i - skip);
             dd = Math.min(dd, n - dd);
             if (dd <= window) continue;
-            best = Math.min(best, M.len(px[i] - x, py[i] - y) - hw);
+            best = Math.min(best, M.len(px[i] - x, py[i] - y) - hws[i]);
         }
         for (int b = 0; b < branches.length; b++) {
             Path p = branches[b].path;
-            for (int i = 0; i < p.n; i++) best = Math.min(best, M.len(p.px[i] - x, p.py[i] - y) - p.hw);
+            for (int i = 0; i < p.n; i++) best = Math.min(best, M.len(p.px[i] - x, p.py[i] - y) - p.w[i]);
         }
         return best;
     }
@@ -317,20 +389,28 @@ public final class Track {
 
     private void addPathToField(float[] field, Path p, boolean skipDecks) {
         int segs = p.closed ? p.n : p.n - 1;
-        float reach = p.hw + FIELD;
+        float reach = p.maxW + FIELD;
+        boolean road = field == roadField;
         for (int i = 0; i < segs; i++) {
             int j = p.idx(i + 1);
-            if (skipDecks && Math.max(zMain[i], zMain[j]) > DECK_CLEAR) continue;
+            if (skipDecks && (Math.max(zMain[i], zMain[j]) > DECK_CLEAR || gap[i] || gap[j])) continue;
             float x1 = p.px[i], y1 = p.py[i], x2 = p.px[j], y2 = p.py[j];
+            float w = (p.w[i] + p.w[j]) * 0.5f;
             int c0 = Math.max(0, (int) ((Math.min(x1, x2) - reach) / GRID));
             int c1 = Math.min(gw - 1, (int) ((Math.max(x1, x2) + reach) / GRID) + 1);
             int r0 = Math.max(0, (int) ((Math.min(y1, y2) - reach) / GRID));
             int r1 = Math.min(gh - 1, (int) ((Math.max(y1, y2) + reach) / GRID) + 1);
             for (int r = r0; r <= r1; r++) {
                 for (int c = c0; c <= c1; c++) {
-                    float d = M.sqrt(segDistSq(c * GRID, r * GRID, x1, y1, x2, y2)) - p.hw;
+                    float d = M.sqrt(segDistSq(c * GRID, r * GRID, x1, y1, x2, y2)) - w;
                     int o = r * gw + c;
-                    if (d < field[o]) field[o] = d;
+                    if (d < field[o]) {
+                        field[o] = d;
+                        if (road) {
+                            widthField[o] = w;
+                            sampleField[o] = p == main ? i : -1;
+                        }
+                    }
                 }
             }
         }
@@ -404,9 +484,9 @@ public final class Track {
                 for (int i = 0; i < p.n; i++) {
                     int st = wallStyle(pi, i, s, def0);
                     float half = WallPainter.half(st);
-                    float off = p.hw + margin + half;
+                    float off = p.w[i] + margin + half;
                     float x = p.px[i] - p.ty[i] * off * s, y = p.py[i] + p.tx[i] * off * s;
-                    boolean ok = pi > 0 || (!walled[i] && zMain[i] < 1f);
+                    boolean ok = pi > 0 || (!walled[i] && zMain[i] < 1f && !gap[i]);
                     if (ok) ok = x > WALL + half && y > WALL + half && x < worldW - WALL - half && y < worldH - WALL - half;
                     if (ok) ok = wallDist(x, y) >= margin + half - 1.5f;
                     if (ok) {
@@ -482,8 +562,8 @@ public final class Track {
     /** Start grid position (x, y, angle) of a slot; slot 0 is pole position. */
     public void gridSlot(int slot, float[] out) {
         float back = 70f + slot * 66f;
-        float lat = (slot % 2 == 0 ? -1f : 1f) * hw * 0.42f;
         int i = wrap(-Math.round(back / spacing));
+        float lat = (slot % 2 == 0 ? -1f : 1f) * hws[i] * 0.42f;
         out[0] = px[i] - ty[i] * lat;
         out[1] = py[i] + tx[i] * lat;
         out[2] = (float) Math.atan2(ty[i], tx[i]);
@@ -491,6 +571,40 @@ public final class Track {
 
     public float offX(int i, float d) {
         return px[i] - ty[i] * d;
+    }
+
+    /** Widest half width of the main road from sample i0 over count samples. */
+    public float maxHw(int i0, int count) {
+        float m = 0;
+        for (int k = 0; k <= count; k++) m = Math.max(m, hws[wrap(i0 + k)]);
+        return m;
+    }
+
+    /** Half width of the main road at sample i. */
+    public float hwAt(int i) {
+        return hws[i];
+    }
+
+    /**
+     * Turns a lateral offset given for the normal width into one for the local width at sample i:
+     * inside the road it scales, beside the road it keeps its distance from the edge.
+     */
+    public float latAt(int i, float lat) {
+        float w = hws[i];
+        if (Math.abs(lat) <= hw) return lat * w / hw;
+        return lat + Math.signum(lat) * (w - hw);
+    }
+
+    /** Nearest main sample to (x, y) if the main loop is the nearest road there, else -1. */
+    public int sampleNear(float x, float y) {
+        int c = M.clamp(Math.round(x / GRID), 0, gw - 1), r = M.clamp(Math.round(y / GRID), 0, gh - 1);
+        return sampleField[r * gw + c];
+    }
+
+    /** Half width of the road nearest to (x, y) (from the distance field). */
+    public float widthNear(float x, float y) {
+        int c = M.clamp(Math.round(x / GRID), 0, gw - 1), r = M.clamp(Math.round(y / GRID), 0, gh - 1);
+        return widthField[r * gw + c];
     }
 
     public float offY(int i, float d) {
@@ -522,6 +636,11 @@ public final class Track {
     /** Distance to the nearest road edge (negative on the road), smooth. */
     public float roadDist(float x, float y) {
         return bilinear(roadField, gw, gh, x, y, FIELD);
+    }
+
+    /** Distance to the main loop's edge (only with hidden shortcuts, else the road distance). */
+    public float mainDist(float x, float y) {
+        return mainField == null ? roadDist(x, y) : bilinear(mainField, gw, gh, x, y, FIELD);
     }
 
     /** Distance to the edge of the drivable corridor at ground level (negative inside the roads). */
@@ -559,9 +678,21 @@ public final class Track {
     /** Road surface height of the main track near sample idx (bridges). */
     public float bridgeHeight(int idx, float x, float y) {
         float z0 = zMain[idx];
+        if (gap[idx]) return 0;
         float a = along(idx, x, y);
         int j = wrap(idx + (a >= 0 ? 1 : -1));
+        // the edge of a jump ramp is a sharp lip, not a slope down into the gap
+        if (gap[j]) return z0;
         return M.lerp(z0, zMain[j], M.clamp(Math.abs(a) / spacing, 0, 1));
+    }
+
+    /** The jump whose ramps or gap contain main sample i, or -1. */
+    public int jumpAt(int i) {
+        for (int k = 0; k < jumpRanges.size(); k++) {
+            int[] jr = jumpRanges.get(k);
+            if (wrap(i - jr[0]) <= wrap(jr[3] - jr[0])) return k;
+        }
+        return -1;
     }
 
     public int nearestLocal(float x, float y, int hint, int window) {

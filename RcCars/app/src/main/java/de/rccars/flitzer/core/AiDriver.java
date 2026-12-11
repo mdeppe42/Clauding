@@ -69,7 +69,7 @@ public final class AiDriver {
             rtx[k] = p.tx[s];
             rty[k] = p.ty[s];
             rc[k] = p.curv[s];
-            rhw[k] = p.hw;
+            rhw[k] = p.w[s];
             // advance one sample
             if (br >= 0) {
                 j++;
@@ -145,9 +145,37 @@ public final class AiDriver {
         float maxLat = Math.max(4f, hw - c.radius() - 6f);
         float laneTarget = (bias * 0.45f + M.clamp(cs * 170f, -0.55f, 0.55f) + 0.12f * M.sin(wobbleT * 0.37f + bias * 5)) * hw;
 
-        // hazards ahead: obstacles, animals, moving objects, open pits
+        // power-up symbols ahead: steer onto a wanted one, around an unwanted one
         float fx = M.cos(c.a), fy = M.sin(c.a);
         float range = look + 170f;
+        Items it = race.items;
+        if (it != null && it.enabled) {
+            float bestF = Float.MAX_VALUE, seekLat = 0;
+            for (int q = 0; q < it.boxX.length; q++) {
+                if (it.boxT[q] > 0) continue;
+                float dx = it.boxX[q] - c.x, dy = it.boxY[q] - c.y;
+                float fwd = dx * fx + dy * fy;
+                if (fwd < 15 || fwd > range) continue;
+                int k = M.clamp(Math.round(fwd / Track.SPACING), 0, RN - 1);
+                float olat = lateralAt(k, it.boxX[q], it.boxY[q]);
+                if (Math.abs(olat) > hw + 12) continue;
+                int want = it.wants(c, it.boxKind[q]);
+                if (want > 0 && fwd < bestF) {
+                    bestF = fwd;
+                    seekLat = olat;
+                } else if (want < 0) {
+                    float need = Items.PICK_R + c.radius() * 0.4f + 6f;
+                    if (Math.abs(olat - laneTarget) < need) {
+                        float left = olat - need, right = olat + need;
+                        laneTarget = (Math.abs(left - laneTarget) < Math.abs(right - laneTarget) && left > -maxLat) || right > maxLat
+                                ? left : right;
+                    }
+                }
+            }
+            if (bestF < Float.MAX_VALUE) laneTarget = M.clamp(seekLat, -maxLat, maxLat);
+        }
+
+        // hazards ahead: obstacles, animals, moving objects, open pits
         int hn = race.hazardsNear(c.x, c.y, range);
         for (int i = 0; i < hn; i++) {
             float hxp = race.hzX[i], hyp = race.hzY[i], hr = race.hzR[i];

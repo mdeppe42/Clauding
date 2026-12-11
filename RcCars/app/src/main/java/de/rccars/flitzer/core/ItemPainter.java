@@ -1,59 +1,103 @@
 package de.rccars.flitzer.core;
 
-/** Drawing of the power-ups: gift boxes, missiles, bombs, oil slicks, explosions, lightning and HUD icons. */
+/** Drawing of the power-ups: symbols on the road, missiles, bombs, oil slicks, explosions, lightning and HUD icons. */
 public final class ItemPainter {
     private static final float[] P = new float[96];
 
     private ItemPainter() {
     }
 
-    // ------------------------------------------------------------------ gift boxes
+    // ------------------------------------------------------------------ symbols on the road
 
-    private static final int[] BOX_COLORS = {0xFFE53935, 0xFF1E88E5, 0xFF43A047, 0xFF8E24AA};
-
-    /** A gift box floating above (x, y); pop 0..1 grows it back after it was taken. */
-    public static void box(Gfx g, float x, float y, int i, float time, float pop) {
+    /**
+     * A power-up symbol floating above (x, y): a glass chip with a coloured rim showing the item, held
+     * by a beam of light above a turning ring on the ground. pop 0..1 grows it back after it was taken.
+     */
+    public static void symbol(Gfx g, float x, float y, int kind, int i, float time, float pop) {
         float s = pop < 1f ? easeOut(pop) : 1f;
         if (s <= 0.02f) return;
-        float z = 8 + M.sin(time * 2.6f + i * 1.7f) * 3f;
-        float a = time * 1.3f + i * 0.9f;
-        int col = BOX_COLORS[i % BOX_COLORS.length];
-        float h = 18 * s, hx = 10 * s;
-        // glow on the ground
+        int col = Items.color(kind);
+        float z = 15 + M.sin(time * 2.4f + i * 1.3f) * 3f;
+        float gy = Proj.vy(y, 0), cy = Proj.vy(y, z);
+        float R = 14.5f * s;
+        // beam of light from the ground ring up to the chip
+        g.linearGradient(x, gy, M.alpha(col, 0.42f * s), x, cy, M.alpha(col, 0f));
+        g.fillRect(x - R * 0.55f, cy, x + R * 0.55f, gy);
+        // halo
+        g.radialGradient(x, cy, R * 1.9f, M.alpha(col, 0.5f), M.alpha(col, 0f));
+        g.fillCircle(x, cy, R * 1.9f);
+        // chip: dark glass so every symbol reads well, coloured rim, gloss
+        float sway = 0.82f + 0.18f * M.cos(time * 1.9f + i * 0.7f);
+        g.save();
+        g.translate(x, cy);
+        g.scale(sway, 1f);
+        g.radialGradient(-R * 0.3f, -R * 0.4f, R * 1.4f, 0xF0384656, 0xF00E141C);
+        g.fillCircle(0, 0, R);
+        g.setStrokeWidth(3f * s);
+        g.setColor(col);
+        g.strokeCircle(0, 0, R - 1.2f * s);
+        g.setStrokeWidth(1.2f);
+        g.setColor(M.alpha(0xFFFFFFFF, 0.55f));
+        g.strokeCircle(0, 0, R - 3.4f * s);
+        icon(g, kind, 0, 0, R * 0.62f);
+        g.setColor(0x55FFFFFF);
+        g.fillOval(-R * 0.3f, -R * 0.55f, R * 0.42f, R * 0.17f);
+        g.restore();
+        // a spark circling the chip
+        float a = time * 3.2f + i * 2.1f;
+        float sx = x + M.cos(a) * R * 1.25f * sway, sy = cy + M.sin(a) * R * 0.5f;
+        float tw = 0.6f + 0.4f * M.sin(time * 9f + i);
+        g.setColor(M.alpha(0xFFFFFFFF, tw));
+        g.fillCircle(sx, sy, 1.8f * s);
+        g.setColor(M.alpha(col, tw * 0.6f));
+        g.fillCircle(sx, sy, 3.2f * s);
+    }
+
+    /** Glowing ring on the ground below a symbol (drawn with the shadows). */
+    public static void symbolGlow(Gfx g, float x, float y, int kind, float pop, float time) {
+        float s = pop < 1f ? easeOut(pop) : 1f;
+        if (s <= 0.02f) return;
+        int col = Items.color(kind);
         g.save();
         g.translate(x, y * Proj.K);
         g.scale(1, Proj.K);
-        g.radialGradient(0, 0, 30 * s, M.alpha(col, 0.35f), M.alpha(col, 0f));
-        g.fillCircle(0, 0, 30 * s);
-        g.restore();
-        G3.boxRot(g, x, y, z, a, hx, hx, h, col);
-        int rib = 0xFFFFD54F;
-        G3.boxRot(g, x, y, z - 0.3f, a, hx + 0.6f, 2.6f * s, h + 0.8f, rib);
-        G3.boxRot(g, x, y, z - 0.3f, a, 2.6f * s, hx + 0.6f, h + 0.8f, rib);
-        // bow
-        float ty = Proj.vy(y, z + h + 1);
-        float ca = M.cos(a), sa = M.sin(a);
-        g.setColor(0xFFFFCA28);
-        g.fillOval(x + ca * 5 * s, ty + sa * 4 * s - 2 * s, 5.5f * s, 3.6f * s);
-        g.fillOval(x - ca * 5 * s, ty - sa * 4 * s - 2 * s, 5.5f * s, 3.6f * s);
-        g.setColor(0xFFFFE082);
-        g.fillCircle(x, ty - 2 * s, 2.6f * s);
-        // sparkle
-        float tw = M.sin(time * 5f + i * 2.3f);
-        if (tw > 0.6f) {
-            float sx = x + 9 * s, sy = Proj.vy(y, z + h + 6);
-            float k = (tw - 0.6f) * 2.5f;
-            g.setColor(M.alpha(0xFFFFFFFF, k));
-            g.setStrokeWidth(1.4f);
-            g.line(sx - 5 * k, sy, sx + 5 * k, sy);
-            g.line(sx, sy - 5 * k, sx, sy + 5 * k);
+        g.radialGradient(0, 0, 26 * s, M.alpha(col, 0.38f), M.alpha(col, 0f));
+        g.fillCircle(0, 0, 26 * s);
+        g.setColor(0x33000000);
+        g.fillCircle(3, 4, 9 * s);
+        g.setStrokeWidth(2.4f);
+        g.setColor(M.alpha(col, 0.85f));
+        float a0 = time * 1.6f, r = 19 * s;
+        for (int k = 0; k < 3; k++) {
+            int n = 8;
+            for (int q = 0; q <= n; q++) {
+                float a = a0 + k * M.TAU / 3 + 1.3f * q / n;
+                P[q * 2] = M.cos(a) * r;
+                P[q * 2 + 1] = M.sin(a) * r;
+            }
+            g.strokePoly(P, n + 1, false);
         }
+        g.restore();
     }
 
-    public static void boxShadow(Gfx g, float x, float y, float pop) {
-        float s = pop < 1f ? easeOut(pop) : 1f;
-        if (s <= 0.02f) return;
-        G3.shadow(g, x + 7, y + 8, 13 * s, 11 * s, 0.32f);
+    /** Pale glow and wisps around a car while the ghost power-up lasts. */
+    public static void ghostAura(Gfx g, Car c, float time) {
+        float fade = M.clamp(c.phantom / 0.8f, 0f, 1f);
+        if (c.phantom < 1.5f && ((int) (time * 8)) % 2 == 0) fade *= 0.4f;
+        float cx = c.x, cy = Proj.vy(c.y, c.z + 10);
+        float r = c.spec.length * 0.8f;
+        g.radialGradient(cx, cy, r, M.alpha(0xFFE3F2FD, 0.45f * fade), M.alpha(0xFFB3E5FC, 0f));
+        g.fillOval(cx, cy, r, r * 0.8f);
+        // wisps trailing behind
+        float bx = -M.cos(c.a), by = -M.sin(c.a);
+        for (int k = 0; k < 4; k++) {
+            float u = ((time * 1.7f + k * 0.25f) % 1f);
+            float d = c.spec.length * (0.35f + u * 0.9f);
+            float wob = M.sin(time * 6f + k * 1.9f) * 6f;
+            float wx = cx + bx * d - by * wob, wy = cy + (by * d + bx * wob) * Proj.K - u * 10f;
+            g.setColor(M.alpha(0xFFFFFFFF, (1f - u) * 0.5f * fade));
+            g.fillCircle(wx, wy, (1f - u) * 6f + 2f);
+        }
     }
 
     private static float easeOut(float t) {
@@ -511,6 +555,31 @@ public final class ItemPainter {
                     }
                     g.strokePoly(P, n + 1, false);
                 }
+                break;
+            }
+            case Items.GHOST: {
+                // a friendly little ghost: round head, wavy hem, two eyes
+                int n = 0;
+                float r = s * 0.62f, top = y - s * 0.25f;
+                for (int k = 0; k <= 10; k++) {
+                    float a = M.PI + M.PI * k / 10f;
+                    P[n++] = x + M.cos(a) * r;
+                    P[n++] = top + M.sin(a) * r;
+                }
+                P[n++] = x + r;
+                P[n++] = y + s * 0.7f;
+                for (int k = 1; k <= 6; k++) {
+                    P[n++] = x + r - 2 * r * k / 6f;
+                    P[n++] = y + s * ((k & 1) == 1 ? 0.48f : 0.78f);
+                }
+                g.linearGradient(x, y - s, 0xFFFFFFFF, x, y + s, 0xFFB3E5FC);
+                g.fillPoly(P, n / 2);
+                g.setColor(0xFF263238);
+                g.fillOval(x - s * 0.22f, y - s * 0.22f, s * 0.11f, s * 0.16f);
+                g.fillOval(x + s * 0.22f, y - s * 0.22f, s * 0.11f, s * 0.16f);
+                g.setColor(0x66F48FB1);
+                g.fillOval(x - s * 0.36f, y + s * 0.02f, s * 0.1f, s * 0.06f);
+                g.fillOval(x + s * 0.36f, y + s * 0.02f, s * 0.1f, s * 0.06f);
                 break;
             }
             default: {

@@ -27,9 +27,11 @@ public final class Game {
     public static final int KEY_BACK = 6;
     public static final int KEY_PAUSE = 7;
     public static final int KEY_FIRE = 8;
+    public static final int KEY_TURBO = 9;
 
-    /** Weather of the six championship races. */
-    static final int[] CUP_WEATHER = {Settings.SUN, Settings.RAIN, Settings.SUN, Settings.EVENING, Settings.RAIN, Settings.SUN};
+    /** Weather of the championship races, by race number. */
+    static final int[] CUP_WEATHER = {Settings.SUN, Settings.RAIN, Settings.SUN, Settings.EVENING, Settings.SUN, Settings.RAIN,
+            Settings.EVENING, Settings.SUN};
     static final int[] CUP_POINTS = {10, 6, 4, 2};
     /** Championship prize money: per race for places 1 to 3, and for the final standing. */
     static final int[] RACE_PRIZE = {60, 40, 25}, FINAL_PRIZE = {250, 150, 90, 40};
@@ -103,7 +105,7 @@ public final class Game {
     final int[] pButton = new int[MAXP];
 
     float tilt;
-    boolean kLeft, kRight, kUp, kDown;
+    boolean kLeft, kRight, kUp, kDown, kTurbo;
 
     private final int[] evBuf = new int[32];
     private final float[] evVol = new float[32];
@@ -436,7 +438,9 @@ public final class Game {
             cy = ty + thh + 70;
         }
         Ui.text(g, d.name, vw / 2, cy, 50, Gfx.ALIGN_CENTER, 0xFFFFFFFF);
-        String sub = curMode == Settings.MODE_CUP ? "Meisterschaft · Rennen " + (curTrack + 1) + " von 6" : d.subtitle;
+        String sub = curMode == Settings.MODE_CUP
+                ? "Meisterschaft · Rennen " + (Math.max(0, settings.cupRace) + 1) + " von " + settings.cupTracks.length
+                : d.subtitle;
         if (curVariant != 0) sub += "  ·  " + Settings.VARIANTS[curVariant];
         if (curWeather != Settings.SUN) sub += "  ·  " + Settings.WEATHER[curWeather];
         Ui.plainText(g, sub, vw / 2, cy + 36, 22, Gfx.ALIGN_CENTER, 0xFFB0BEC5, false);
@@ -473,9 +477,9 @@ public final class Game {
         curMode = settings.mode;
         if (curMode == Settings.MODE_CUP) {
             if (settings.cupRace < 0) newCup();
-            curTrack = settings.cupRace;
+            curTrack = settings.cupTrack();
             curVariant = 0;
-            curWeather = CUP_WEATHER[curTrack % CUP_WEATHER.length];
+            curWeather = CUP_WEATHER[settings.cupRace % CUP_WEATHER.length];
             curLaps = 3;
             curDifficulty = settings.cupDifficulty;
         } else {
@@ -834,7 +838,7 @@ public final class Game {
         }
     }
 
-    private Ui activeUi() {
+    Ui activeUi() {
         switch (screen) {
             case RACE:
                 return raceScreen.ui;
@@ -958,6 +962,9 @@ public final class Game {
                 break;
             case KEY_DOWN:
                 kDown = down;
+                break;
+            case KEY_TURBO:
+                kTurbo = down;
                 break;
             default:
                 break;

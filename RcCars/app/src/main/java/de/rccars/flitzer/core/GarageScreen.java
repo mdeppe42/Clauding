@@ -9,7 +9,7 @@ import java.util.ArrayList;
 final class GarageScreen {
     private static final int BACK = 1, CAR_PREV = 2, CAR_NEXT = 3, BUY = 10, DONE = 20, DESIGN = 21;
     private static final String[] HELP = {"Mehr Grip, bessere Lenkung", "Höheres Spitzentempo",
-            "Beschleunigung und Turbo"};
+            "Beschleunigung, längerer Turbo", "Stärkerer Turbo-Schub"};
 
     final Ui ui = new Ui();
     private final Game game;
@@ -81,18 +81,18 @@ final class GarageScreen {
         statBar(g, "Tempo", base.statSpeed(), cs.statSpeed(), ccx, 466);
         statBar(g, "Beschl.", base.statAccel(), cs.statAccel(), ccx, 496);
         statBar(g, "Grip", base.statGrip(), cs.statGrip(), ccx, 526);
-        Ui.plainText(g, "Turbo: " + Math.round(cs.turboTime() * 10) / 10f + " s", ccx, 572, 17, Gfx.ALIGN_CENTER, 0xFF455A64,
-                true);
+        Ui.plainText(g, "Turbo: " + Math.round(cs.turboTime() * 10) / 10f + " s  ·  Schub +"
+                + Math.round((cs.turboBoost() - 1f) * 100) + " %", ccx, 572, 17, Gfx.ALIGN_CENTER, 0xFF455A64, true);
 
         // ---- parts
         l = cx - 20;
         r = cx + 470;
         Ui.panel(g, l, 100, r, 604, 0xE6F5F7FA);
         Ui.plainText(g, "TUNING", (l + r) / 2, 136, 21, Gfx.ALIGN_CENTER, 0xFF546E7A, true);
-        int[] lv = {cs.tires, cs.motor, cs.battery};
-        for (int k = 0; k < 3; k++) part(g, st, k, lv[k], l + 18, 150 + k * 136, r - 18);
-        Ui.plainText(g, "Geld gibt es nur in der Meisterschaft:", (l + r) / 2, 568, 15, Gfx.ALIGN_CENTER, 0xFF6A1B9A, true);
-        Ui.plainText(g, "für Platz 1–3 in jedem Rennen und für den Endstand.", (l + r) / 2, 588, 15, Gfx.ALIGN_CENTER,
+        int[] lv = {cs.tires, cs.motor, cs.battery, cs.charger};
+        for (int k = 0; k < Settings.UP_KINDS; k++) part(g, st, k, lv[k], l + 18, 150 + k * 102, r - 18);
+        Ui.plainText(g, "Geld gibt es nur in der Meisterschaft:", (l + r) / 2, 574, 15, Gfx.ALIGN_CENTER, 0xFF6A1B9A, true);
+        Ui.plainText(g, "für Platz 1–3 in jedem Rennen und für den Endstand.", (l + r) / 2, 594, 15, Gfx.ALIGN_CENTER,
                 0xFF6A1B9A, false);
 
         if (locked) {
@@ -117,13 +117,13 @@ final class GarageScreen {
     }
 
     private void part(Gfx g, Settings st, int k, int level, float l, float y, float r) {
-        float b = y + 128;
+        float b = y + 96;
         g.setColor(flash == k && flashT > 0 ? 0x33E53935 : 0x12000000);
         g.fillRoundRect(l, y, r, b, 18);
-        Ui.plainText(g, Settings.UP_NAMES[k], l + 22, y + 36, 26, Gfx.ALIGN_LEFT, 0xFF263238, true);
-        Ui.plainText(g, HELP[k], l + 22, y + 62, 16, Gfx.ALIGN_LEFT, 0xFF607D8B, false);
+        Ui.plainText(g, Settings.UP_NAMES[k], l + 22, y + 30, 24, Gfx.ALIGN_LEFT, 0xFF263238, true);
+        Ui.plainText(g, HELP[k], l + 22, y + 52, 15, Gfx.ALIGN_LEFT, 0xFF607D8B, false);
         for (int j = 0; j < Settings.UP_MAX; j++) {
-            float x = l + 34 + j * 52, yy = y + 96;
+            float x = l + 34 + j * 52, yy = y + 76;
             g.setColor(0x22000000);
             g.fillRoundRect(x - 20, yy - 10, x + 20, yy + 10, 6);
             if (j < level) {
@@ -133,8 +133,8 @@ final class GarageScreen {
                 g.fillRoundRect(x - 18, yy - 8, x + 18, yy - 1, 4);
             }
         }
-        Ui.plainText(g, "Stufe " + level + "/" + Settings.UP_MAX, l + 200, y + 102, 17, Gfx.ALIGN_LEFT, 0xFF455A64, true);
-        float pl = r - 190, pr = r - 18, pt = y + 30, pb = y + 98;
+        Ui.plainText(g, "Stufe " + level + "/" + Settings.UP_MAX, l + 200, y + 82, 17, Gfx.ALIGN_LEFT, 0xFF455A64, true);
+        float pl = r - 190, pr = r - 18, pt = y + 16, pb = y + 80;
         if (level >= Settings.UP_MAX) {
             g.setColor(0xFF2E7D32);
             g.fillRoundRect(pl, pt, pr, pb, 34);
@@ -200,7 +200,7 @@ final class GarageScreen {
                 st.car = (st.car + 1) % CarSpec.ALL.length;
                 break;
             default:
-                if (id >= BUY && id < BUY + 3) {
+                if (id >= BUY && id < BUY + Settings.UP_KINDS) {
                     buy(id - BUY);
                     return;
                 }

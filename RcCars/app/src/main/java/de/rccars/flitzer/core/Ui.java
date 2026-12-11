@@ -34,12 +34,23 @@ public final class Ui {
     }
 
     public int hit(float x, float y) {
+        // a button that is really under the finger wins over the generous margin of a neighbour
         for (int i = buttons.size() - 1; i >= 0; i--) {
             Button bt = buttons.get(i);
-            // generous touch area
-            if (x >= bt.l - 8 && x <= bt.r + 8 && y >= bt.t - 8 && y <= bt.b + 8) return bt.id;
+            if (bt.contains(x, y)) return bt.id;
         }
-        return -1;
+        int best = -1;
+        float bestD = 1e9f;
+        for (int i = buttons.size() - 1; i >= 0; i--) {
+            Button bt = buttons.get(i);
+            float dx = Math.max(0, Math.max(bt.l - x, x - bt.r)), dy = Math.max(0, Math.max(bt.t - y, y - bt.b));
+            float d = Math.max(dx, dy);
+            if (d <= 8 && d < bestD) {
+                bestD = d;
+                best = bt.id;
+            }
+        }
+        return best;
     }
 
     public void press(int id) {

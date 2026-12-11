@@ -85,20 +85,43 @@ public final class TrackCheck {
             }
         }
         float minR = 1f / maxC;
-        System.out.println("   min radius " + Math.round(minR) + " at " + pct(t, maxCi));
-        if (minR < t.hw + t.margin + 10) {
+        float minW = Float.MAX_VALUE, maxW = 0;
+        for (int i = 0; i < t.n; i++) {
+            minW = Math.min(minW, t.hwAt(i));
+            maxW = Math.max(maxW, t.hwAt(i));
+        }
+        System.out.println("   min radius " + Math.round(minR) + " at " + pct(t, maxCi) + ", half width " + Math.round(minW)
+                + ".." + Math.round(maxW));
+        if (minR < t.hwAt(maxCi) + t.margin + 10) {
             System.out.println("   FAIL: curve too tight");
             ok = false;
         }
-        // separation of distinct parts (crossings under bridges are allowed)
+        // separation of distinct parts (crossings under bridges, over jumps and flat crossings are allowed)
         int skip = (int) (t.hw * 5 / t.spacing);
+        boolean[] nearCross = new boolean[t.n];
+        int crossings = 0;
+        for (int i = 0; i < t.n; i++) {
+            for (int j = i + skip; j < t.n; j++) {
+                if (t.n - (j - i) < skip) continue;
+                if (!segCross(t, i, j)) continue;
+                if (Math.max(t.zMain[i], t.zMain[j]) > Track.DECK_CLEAR || t.gap[i] || t.gap[j]) continue;
+                crossings++;
+                System.out.println("   flat crossing at " + pct(t, i) + " / " + pct(t, j));
+                int win = (int) ((t.hwAt(i) + t.hwAt(j)) * 2.2f / t.spacing) + 6;
+                for (int k = -win; k <= win; k++) {
+                    nearCross[t.wrap(i + k)] = true;
+                    nearCross[t.wrap(j + k)] = true;
+                }
+            }
+        }
         float minSep = Float.MAX_VALUE;
         int si = 0, sj = 0;
         for (int i = 0; i < t.n; i++) {
             for (int j = i + skip; j < t.n; j++) {
                 if (t.n - (j - i) < skip) continue;
-                if (Math.max(t.zMain[i], t.zMain[j]) > Track.DECK_CLEAR) continue;
-                float dd = M.len(t.px[i] - t.px[j], t.py[i] - t.py[j]);
+                if (Math.max(t.zMain[i], t.zMain[j]) > Track.DECK_CLEAR || t.gap[i] || t.gap[j]) continue;
+                if (nearCross[i] && nearCross[j]) continue;
+                float dd = M.len(t.px[i] - t.px[j], t.py[i] - t.py[j]) - t.hwAt(i) - t.hwAt(j);
                 if (dd < minSep) {
                     minSep = dd;
                     si = i;
@@ -106,8 +129,8 @@ public final class TrackCheck {
                 }
             }
         }
-        System.out.println("   min separation " + Math.round(minSep) + " between " + pct(t, si) + " and " + pct(t, sj));
-        if (minSep < 2 * (t.hw + t.margin) + 12) {
+        System.out.println("   min gap between road edges " + Math.round(minSep) + " between " + pct(t, si) + " and " + pct(t, sj));
+        if (minSep < 2 * t.margin + 12) {
             System.out.println("   FAIL: track parts too close");
             ok = false;
         }
@@ -138,7 +161,7 @@ public final class TrackCheck {
                         bi = j;
                     }
                 }
-                if (best < t.hw + p.hw + 2 * t.margin + 12) {
+                if (best < t.hwAt(bi) + p.hw + 2 * t.margin + 12) {
                     System.out.println("   FAIL: shortcut " + b + " too close to main at " + pct(t, bi));
                     ok = false;
                     break;
@@ -147,7 +170,7 @@ public final class TrackCheck {
         }
         for (int i = 0; i < t.n; i++) {
             float m = Math.min(Math.min(t.px[i], t.worldW - t.px[i]), Math.min(t.py[i], t.worldH - t.py[i]));
-            if (m < t.hw + t.margin + Track.WALL + 20) {
+            if (m < t.hwAt(i) + t.margin + Track.WALL + 20) {
                 System.out.println("   FAIL: too close to the border at " + pct(t, i) + " (" + Math.round(m) + ")");
                 ok = false;
                 break;
@@ -200,6 +223,18 @@ public final class TrackCheck {
         return ok;
     }
 
+    /** True if the main segments i..i+1 and j..j+1 intersect. */
+    static boolean segCross(Track t, int i, int j) {
+        int i2 = t.wrap(i + 1), j2 = t.wrap(j + 1);
+        float ax = t.px[i], ay = t.py[i], bx = t.px[i2], by = t.py[i2];
+        float cx = t.px[j], cy = t.py[j], dx = t.px[j2], dy = t.py[j2];
+        float d = (bx - ax) * (dy - cy) - (by - ay) * (dx - cx);
+        if (Math.abs(d) < 1e-6f) return false;
+        float u = ((cx - ax) * (dy - cy) - (cy - ay) * (dx - cx)) / d;
+        float v = ((cx - ax) * (by - ay) - (cy - ay) * (bx - ax)) / d;
+        return u >= 0 && u <= 1 && v >= 0 && v <= 1;
+    }
+
     static String pct(Track t, int i) {
         return Math.round(i * 1000f / t.n) / 10f + "% (" + Math.round(t.px[i]) + "," + Math.round(t.py[i]) + ")";
     }
@@ -232,6 +267,9 @@ public final class TrackCheck {
                 case Track.ICE:
                     col = 0xFF9CFF7A;
                     break;
+                case Track.GRAVEL:
+                    col = 0xFFB0A898;
+                    break;
                 default:
                     col = 0xFF888888;
             }
@@ -242,14 +280,21 @@ public final class TrackCheck {
             g.fillOval(0, 0, z.rx, z.ry);
             g.restore();
         }
-        g.setStrokeWidth(t.hw * 2);
         g.setColor(0xFF9E9E9E);
-        float[] pts = new float[(t.n + 1) * 2];
-        for (int i = 0; i <= t.n; i++) {
-            pts[i * 2] = t.px[i % t.n];
-            pts[i * 2 + 1] = t.py[i % t.n];
+        float[] quad = new float[8];
+        for (int i = 0; i < t.n; i++) {
+            int j = t.wrap(i + 1);
+            float wi = t.hwAt(i) + 1, wj = t.hwAt(j) + 1;
+            quad[0] = t.offX(i, -wi);
+            quad[1] = t.offY(i, -wi);
+            quad[2] = t.offX(j, -wj);
+            quad[3] = t.offY(j, -wj);
+            quad[4] = t.offX(j, wj);
+            quad[5] = t.offY(j, wj);
+            quad[6] = t.offX(i, wi);
+            quad[7] = t.offY(i, wi);
+            g.fillPoly(quad, 4);
         }
-        g.strokePoly(pts, t.n + 1, true);
         for (int b = 0; b < t.branches.length; b++) {
             Path p = t.branches[b].path;
             float[] bp = new float[p.n * 2];

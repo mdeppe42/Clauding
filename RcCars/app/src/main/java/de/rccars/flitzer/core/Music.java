@@ -9,7 +9,7 @@ import java.util.Random;
  */
 final class Music {
     static final int MENU = 0;
-    static final int SONGS = 7;
+    static final int SONGS = 9;
     private static final int RATE = Synth.RATE;
 
     // ------------------------------------------------------------------ tables and helpers
@@ -263,6 +263,64 @@ final class Music {
                 s.form = new int[]{0, 1, 2, 1, 0, 1, 3, 1, 4, 1, 2, 1, 0, 1, 3, 1};
                 s.seed = 66;
                 s.drumVel = 0.7f;
+                break;
+            case 7: // race circuit: fast synth rock with a pumping bass and a soaring lead
+                s.bpm = 146;
+                s.key = 57; // A minor
+                s.scale = MINOR;
+                s.chords = chords(0, MIN, 0, MIN, 8, MAJ, 10, MAJ, 5, MIN, 5, MIN, 7, MAJ, 7, DOM7,
+                        0, MIN, 3, MAJ, 10, MAJ, 5, MIN, 8, MAJ, 10, MAJ, 7, DOM7, 7, DOM7);
+                s.kick = "x...x...x...x...";
+                s.snare = "....X.......X...";
+                s.fill = "....X...X.X.XXXX";
+                s.hat = "xxxxxxxxxxxxxxxx";
+                s.ohat = "..x...x...x...x.";
+                s.bass = "RrRrRrRrRrRrRrFr";
+                s.bassInst = BASS;
+                s.comp = "x--x--x---x-x---";
+                s.compInst = POWER;
+                s.compOct = 3;
+                s.compPower = true;
+                s.compVel = 0.4f;
+                s.arp = "0.1.2.1.0.1.2.3.";
+                s.arpInst = PLUCK;
+                s.arpOct = 5;
+                s.arpVel = 0.22f;
+                s.leadInst = LEAD;
+                s.leadOct = 5;
+                s.leadVel = 0.44f;
+                s.rhythms = new String[]{"x-x-x-x-x---x-x-", "x-------x-x-x---", "x.x.x.x.x.x.x---", "x---x---x-------",
+                        "x-x-x.x.x-x-x-x-", "x-----x-x-------"};
+                s.form = new int[]{0, 1, 0, 3, 0, 1, 2, 3, 4, 5, 4, 1, 0, 1, 2, 3};
+                s.seed = 71;
+                break;
+            case 8: // jump arena: stomping big-beat with claps, clanks and a whistle hook
+                s.bpm = 132;
+                s.swing = 0.06f;
+                s.key = 50; // D
+                s.scale = MINOR;
+                s.chords = chords(0, MIN7, 0, MIN7, 5, DOM7, 5, DOM7, 0, MIN7, 0, MIN7, 7, MIN7, 10, MAJ,
+                        3, MAJ, 3, MAJ, 5, DOM7, 5, DOM7, 0, MIN7, 10, MAJ, 7, DOM7, 7, DOM7);
+                s.kick = "x..x..x...x..x..";
+                s.snare = "....x.......x...";
+                s.snareInst = CLAP;
+                s.fill = "....x...x.x.xxxx";
+                s.hat = "..x...x...x...x.";
+                s.perc = "x.......x..x..x.";
+                s.percInst = CLANK;
+                s.bass = "R..R..R.r.R..F..";
+                s.bassInst = SUB;
+                s.bassOct = 2;
+                s.comp = "..x-..x-..x-..xx";
+                s.compInst = ORGAN;
+                s.compVel = 0.26f;
+                s.leadInst = WHISTLE;
+                s.leadOct = 6;
+                s.leadVel = 0.34f;
+                s.rhythms = new String[]{"x.x.x-x.x---....", "x---x-x-x-------", "x.xx.xx.x.x.x---", "x-------x-x-x---",
+                        "..x.x.x-x-x.....", "x-x-x---x-------"};
+                s.form = new int[]{0, 1, 0, 3, 0, 1, 2, 3, 4, 5, 4, 3, 0, 1, 2, 3};
+                s.seed = 83;
                 break;
             default: // menu: upbeat pop rock
                 s.bpm = 126;

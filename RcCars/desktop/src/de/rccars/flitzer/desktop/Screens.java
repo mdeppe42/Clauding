@@ -1,5 +1,6 @@
 package de.rccars.flitzer.desktop;
 
+import de.rccars.flitzer.core.CarSpec;
 import de.rccars.flitzer.core.Game;
 import de.rccars.flitzer.core.Items;
 import de.rccars.flitzer.core.Race;
@@ -160,7 +161,7 @@ public final class Screens {
 
     private void item(Race r, int kind, float wait) {
         r.player.item = kind;
-        r.player.itemSpin = 0;
+        r.player.itemCount = 1;
         r.player.aiItemWait = 99;
         r.fire = true;
         seconds(wait);
@@ -193,7 +194,7 @@ public final class Screens {
         shotBoth("03_race");
         // power-ups
         r.player.item = Items.LIGHTNING;
-        r.player.itemSpin = 0;
+        r.player.itemCount = 2;
         r.player.aiItemWait = 99;
         seconds(0.5f);
         shot("03a_item.png");
@@ -328,7 +329,7 @@ public final class Screens {
         finishRace();
         resultsToMenu();
         // night track with the miniature look
-        st.track = 5;
+        st.track = 6;
         st.weather = Settings.SUN;
         st.tiltShift = true;
         startAndLoad();
@@ -372,7 +373,7 @@ public final class Screens {
         // variants
         st.mode = Settings.MODE_RACE;
         st.lapOption = 1;
-        st.track = 4;
+        st.track = 5;
         st.variant = 3;
         toTrackStep();
         settle();
@@ -404,7 +405,7 @@ public final class Screens {
             game.back();
             frames(2);
             // straight to the last race, with points as if the cup had been close
-            st.cupRace = TrackDefs.count() - 1;
+            st.cupRace = st.cupTracks.length - 1;
             int[] pts = {34, 30, 22, 38};
             System.arraycopy(pts, 0, st.cupPoints, 0, 4);
             st.cupDifficulty = 0; // so the autopilot makes the top three
@@ -449,10 +450,10 @@ public final class Screens {
         }
         st.mode = Settings.MODE_RACE;
         if (!allTracks) return;
-        for (int t = 1; t < 6; t++) {
+        for (int t = 1; t < TrackDefs.count(); t++) {
             st.track = t;
-            st.car = t % 3;
-            st.color = t + 1;
+            st.car = t % 4;
+            st.color = (t + 1) % CarSpec.COLORS.length;
             toTrackStep();
             settle();
             shot("07_menu_track" + t + ".png");

@@ -85,7 +85,7 @@ public final class Scenery {
             float[] cs = tr.critterSpawns.get(i);
             int type = (int) cs[0];
             if (type != Critter.SWING && type != Critter.WRECKER && type != Critter.SCYTHE) continue;
-            float span = beamSpan(tr);
+            float span = beamSpan(tr, (int) cs[6]);
             float ang = cs[3];
             float ax = -M.sin(ang), ay = M.cos(ang);
             float x1 = cs[1] - ax * span, y1 = cs[2] - ay * span, x2 = cs[1] + ax * span, y2 = cs[2] + ay * span;
@@ -101,17 +101,17 @@ public final class Scenery {
     }
 
     /** Half span of the beam over the road for pendulum hazards (posts stand at the ends). */
-    public static float beamSpan(Track tr) {
-        return tr.hw + tr.margin + 30;
+    public static float beamSpan(Track tr, int i) {
+        return tr.hwAt(i) + tr.margin + 30;
     }
 
     private void addDeck(int i0, int count) {
         Track tr = track;
         float minX = 1e9f, maxX = -1e9f, minVy = 1e9f, maxVy = -1e9f, maxY = -1e9f, maxZ = 0;
-        float w = tr.hw + StructurePainter.DECK_EDGE + 2;
         for (int k = 0; k <= count; k++) {
             int i = tr.wrap(i0 + k);
             float z = tr.zMain[i];
+            float w = tr.hwAt(i) + StructurePainter.DECK_EDGE + 2;
             maxZ = Math.max(maxZ, z);
             for (int s = -1; s <= 1; s += 2) {
                 float x = tr.offX(i, s * w), y = tr.offY(i, s * w);
@@ -230,7 +230,7 @@ public final class Scenery {
                 break;
             case FRAME: {
                 float[] cs = (float[]) ref[i];
-                CritterPainter.frame(g, a[i], cs[1], cs[2], cs[3], beamSpan(track));
+                CritterPainter.frame(g, a[i], cs[1], cs[2], cs[3], beamSpan(track, (int) cs[6]));
                 break;
             }
             default:

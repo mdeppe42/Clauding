@@ -382,7 +382,7 @@ public final class TrackTiles {
                 float maxY = -1e9f;
                 for (int e = 0; e <= 2 && c + e <= tr[1]; e++) {
                     int j = t.wrap(tr[0] + c + e);
-                    maxY = Math.max(maxY, Math.max(t.offY(j, t.hw + 18), t.offY(j, -t.hw - 18)));
+                    maxY = Math.max(maxY, Math.max(t.offY(j, t.hwAt(j) + 18), t.offY(j, -t.hwAt(j) - 18)));
                 }
                 keys[m] = Proj.depth(maxY, 8);
                 codes[m++] = (k << 12) | c;

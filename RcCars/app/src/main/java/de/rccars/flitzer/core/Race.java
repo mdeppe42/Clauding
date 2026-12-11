@@ -28,6 +28,10 @@ public final class Race {
     public int vibrate;
     /** Set by the controls: the player fires the item. */
     public boolean fire;
+    /** The player pressed the turbo button. */
+    public boolean turboFire;
+    /** How often the player fired the turbo. */
+    public int turbosUsed;
 
     public int state = COUNTDOWN;
     public float countdown = 3.5f;
@@ -133,7 +137,7 @@ public final class Race {
         int[] names = {0, 1, 2, 3, 4, 5};
         shuffle(names, r);
         float[] bias = {-0.5f, 0.35f, 0.65f, -0.15f};
-        int[] specs = {0, 1, 2, 0, 1, 2};
+        int[] specs = {0, 1, 2, 3};
         shuffle(specs, r);
         int d = M.clamp(difficulty, 0, 2);
         Car pl = null;
@@ -199,7 +203,7 @@ public final class Race {
         for (int tries = 0; tries < n * 6 && m < n; tries++) {
             int i = 24 + r.nextInt(track.n - 40);
             if (track.zMain[i] > 0.5f || track.walled[i]) continue;
-            float lat = (r.nextFloat() * 2f - 1f) * track.hw * 0.55f;
+            float lat = (r.nextFloat() * 2f - 1f) * track.hwAt(i) * 0.55f;
             float px = track.offX(i, lat), py = track.offY(i, lat);
             if (track.surfaceAt(px, py) != Track.ROAD) continue;
             boolean close = false;
@@ -391,6 +395,9 @@ public final class Race {
 
         if (fire && player != null && items.use(player)) itemsUsedByPlayer++;
         fire = false;
+        if (turboFire && player != null && !player.finished && fireTurbo(player)) turbosUsed++;
+        turboFire = false;
+        chargeTurbos(dt);
         boolean playerRacing = player != null && !player.finished;
         for (int i = 0; i < cars.length; i++) {
             Car c = cars[i];
@@ -417,6 +424,7 @@ public final class Race {
             c.speedMul = mul;
             d.drive(c, this, dt);
             items.ai(c, dt, difficulty);
+            aiTurbo(c);
             // watchdog: a computer car that makes no headway for a while is put back on the road
             if (c.progress > progMark[i] + 160f || c.respawn > 0 || c.finished) {
                 progMark[i] = c.progress;
@@ -440,6 +448,53 @@ public final class Race {
         if (options.trial && player != null && state != COUNTDOWN && !player.finished) lapRec.track(timeMs() - player.lapStartMs, player);
         items.update(dt);
         rank();
+    }
+
+    // ------------------------------------------------------------------ turbo
+
+    /** Fills every car's turbo meter while the race runs; a burning turbo empties it. */
+    private void chargeTurbos(float dt) {
+        if (state == COUNTDOWN) return;
+        for (int i = 0; i < cars.length; i++) {
+            Car c = cars[i];
+            if (c.turbo > 0 && !c.turboItem) {
+                c.turboCharge = Math.max(0, c.turbo / c.spec.turboTime());
+                c.turboFull = 0;
+                continue;
+            }
+            if (c.turbo > 0) continue;
+            if (c.finished || c.respawn > 0) continue;
+            float rate = 1f / CarSpec.TURBO_CHARGE;
+            // drifting and flying fill it a little faster
+            if (c.air) rate *= 1.8f;
+            else if (c.skid > 110f && c.speed() > 160f) rate *= 1.5f;
+            c.turboCharge = Math.min(1f, c.turboCharge + rate * dt);
+            if (c.turboCharge >= 1f) c.turboFull += dt;
+        }
+    }
+
+    /** Fires the turbo of car c if its meter is full; it then burns until the meter is empty. */
+    boolean fireTurbo(Car c) {
+        if (state != RUNNING || c.turboCharge < 1f || c.turbo > 0 || c.respawn > 0) return false;
+        c.turbo = c.spec.turboTime();
+        c.turboItem = false;
+        c.turboFull = 0;
+        event(Sfx.TURBO, volumeFor(c, 1f));
+        if (c == player) showBanner("TURBO!", 0.9f, 0xFFFFEB3B);
+        return true;
+    }
+
+    /** Computer drivers fire a full turbo on a straight, before loose ground or when they fall behind. */
+    private void aiTurbo(Car c) {
+        if (c.turboCharge < 1f || c.air || c.respawn > 0 || c.finished || c.br >= 0) return;
+        boolean straight = track.maxCurvAhead(c.idx, 24) < 1f / 280f;
+        boolean slowAhead = false;
+        for (int k = 4; k < 26 && !slowAhead; k += 3) {
+            int i = track.wrap(c.idx + k);
+            int s = track.surfaceAt(track.px[i], track.py[i]);
+            if (s == Track.GRAVEL || s == Track.SAND || s == Track.MUD) slowAhead = true;
+        }
+        if (slowAhead || straight && (c.turboFull > 1.5f || c.place > 1) || c.turboFull > 6f) fireTurbo(c);
     }
 
     /** The player's controls, blended with the steering assist if it is on. */
@@ -525,6 +580,8 @@ public final class Race {
         boolean wasAir = c.air;
         float impact = c.stepHeight(dt, g);
         if (wasAir && impact > 0) landed(c, impact);
+        if (!wasAir && c.air && c.br < 0) jumpLaunch(c);
+        if (!c.air && c.level == 0 && c.z < 2f && c.br < 0 && fellOffJump(c)) return;
         if (!c.air && c.level == 0 && track.wallDist(c.x, c.y) > track.margin + 30f) {
             // squeezed through a wall somehow: back onto the road
             startRespawn(c, false);
@@ -545,12 +602,47 @@ public final class Race {
                 }
             }
         }
-        if (!c.air && c.br < 0 && (s == Track.ROAD) && Math.abs(track.lateral(c.idx, c.x, c.y)) < track.hw) c.safeIdx = c.idx;
+        if (!c.air && c.br < 0 && (s == Track.ROAD) && Math.abs(track.lateral(c.idx, c.x, c.y)) < track.hwAt(c.idx)) c.safeIdx = c.idx;
+    }
+
+    /**
+     * Leaving the lip of a jump: a car that is fast enough gets the lift it needs to reach the landing,
+     * so the gap is cleared by everyone who takes it with some speed.
+     */
+    private void jumpLaunch(Car c) {
+        int k = track.jumpAt(c.idx);
+        if (k < 0) return;
+        int[] jr = track.jumpRanges.get(k);
+        int toLip = track.wrap(jr[1] - c.idx), past = track.wrap(c.idx - jr[1]);
+        if (toLip > 3 && past > track.wrap(jr[2] - jr[1])) return;
+        float v = c.vx * track.tx[c.idx] + c.vy * track.ty[c.idx];
+        if (v < 150f) return;
+        float dist = (track.wrap(jr[2] - c.idx) + 1) * track.spacing - track.along(c.idx, c.x, c.y);
+        float t = dist / v;
+        float need = (jr[5] + 6f - c.z + 0.5f * Car.GRAVITY * t * t) / t;
+        if (need > c.vz) c.vz = Math.min(need, 560f);
+    }
+
+    /** A car that drops into the gap of a jump or short of its landing is put down behind the jump. */
+    private boolean fellOffJump(Car c) {
+        int k = track.jumpAt(c.idx);
+        if (k < 0) return false;
+        int[] jr = track.jumpRanges.get(k);
+        if (!track.gap[c.idx] && !(track.solid[c.idx] && track.zMain[c.idx] > 14f)) return false;
+        c.safeIdx = track.wrap(jr[3] + 3);
+        startRespawn(c, false);
+        event(Sfx.FALL, volumeFor(c, 0.8f));
+        return true;
     }
 
     private boolean onBridge(Car c) {
-        if (c.br >= 0 || track.zMain[c.idx] < 0.5f) return false;
-        if (Math.abs(track.lateral(c.idx, c.x, c.y)) > track.hw + 26) return false;
+        if (c.br >= 0) return false;
+        if (track.gap[c.idx]) {
+            // flying over the gap of a jump: above the road below, it counts as on the jump
+            return c.z > 14f && Math.abs(track.lateral(c.idx, c.x, c.y)) <= track.hwAt(c.idx) + 26;
+        }
+        if (track.zMain[c.idx] < 0.5f) return false;
+        if (Math.abs(track.lateral(c.idx, c.x, c.y)) > track.hwAt(c.idx) + 26) return false;
         return c.z >= track.bridgeHeight(c.idx, c.x, c.y) - 14f;
     }
 
@@ -590,9 +682,12 @@ public final class Race {
         // keep a little distance from cars near the spot
         for (int k = 0; k < cars.length; k++) {
             Car o = cars[k];
-            if (o != c && M.len(o.x - track.px[i], o.y - track.py[i]) < 50) lat = -track.hw * 0.45f;
+            if (o != c && M.len(o.x - track.px[i], o.y - track.py[i]) < 50) lat = -track.hwAt(i) * 0.45f;
         }
         c.place(track.offX(i, lat), track.offY(i, lat), (float) Math.atan2(track.ty[i], track.tx[i]));
+        // back on a bridge or ramp: on its deck, not under it
+        c.z = track.gap[i] ? 0 : track.zMain[i];
+        c.level = c.z > 0.5f ? 1 : 0;
         c.br = -1;
         c.idx = i;
         c.ghost = 1.6f;
@@ -795,7 +890,9 @@ public final class Race {
                         Critter cr = critters[j];
                         if (cr.type >= Critter.BIRD && cr.type != Critter.GOLFBALL || cr.type == Critter.PIT) continue;
                         if (c.z > cr.z + 30) continue;
-                        if (circleContact(cx, cy, rad, cr.contactX(), cr.contactY(), cr.r)) cr.touch(c, this, cn[0], cn[1], cn[2]);
+                        // the windmill only blocks the lane while a blade sweeps through it
+                        if (cr.type == Critter.WINDMILL && cr.val <= 0) continue;
+                        if (c.phantom <= 0 && circleContact(cx, cy, rad, cr.contactX(), cr.contactY(), cr.r)) cr.touch(c, this, cn[0], cn[1], cn[2]);
                     }
                 }
             }
@@ -812,7 +909,7 @@ public final class Race {
         if (!track.walled[i]) return;
         float lat = track.lateral(i, cx, cy);
         float latC = track.lateral(i, c.x, c.y);
-        float edge = track.hw + 6;
+        float edge = track.hwAt(i) + 6;
         float nxr = -track.ty[i], nyr = track.tx[i];
         if (Math.abs(latC) <= edge) {
             if (lat + rad > edge) hitStatic(c, cx, cy, -nxr, -nyr, lat + rad - edge, rad);
@@ -897,7 +994,7 @@ public final class Race {
     }
 
     private void carCar(Car a, Car b) {
-        if (a.respawn > 0 || b.respawn > 0 || a.ghost > 0 || b.ghost > 0) return;
+        if (a.respawn > 0 || b.respawn > 0 || a.ghost > 0 || b.ghost > 0 || a.phantom > 0 || b.phantom > 0) return;
         if (Math.abs(a.z - b.z) > 22 || a.level != b.level) return;
         float fax = M.cos(a.a), fay = M.sin(a.a), fbx = M.cos(b.a), fby = M.sin(b.a);
         float oa = a.circleOffset(), ob = b.circleOffset();
@@ -954,7 +1051,7 @@ public final class Race {
         if (c.br < 0) {
             idx = track.nearestLocal(c.x, c.y, prev, 10);
             float d2 = track.distSq(idx, c.x, c.y);
-            float far = track.hw * 2.6f;
+            float far = track.hwAt(idx) * 2.6f;
             if (d2 > far * far) {
                 int g = track.nearestGlobal(c.x, c.y);
                 if (track.distSq(g, c.x, c.y) < d2 * 0.3f) idx = g;
@@ -983,7 +1080,7 @@ public final class Race {
             float md = track.distSq(mi, c.x, c.y);
             boolean atEnd = j >= br.path.n - 3;
             boolean atStart = j <= 1;
-            if ((atEnd || atStart) && md < bd * 1.2f || md < bd * 0.35f && md < track.hw * track.hw) {
+            if ((atEnd || atStart) && md < bd * 1.2f || md < bd * 0.35f && md < track.hwAt(mi) * track.hwAt(mi)) {
                 c.br = -1;
                 idx = mi;
             } else {
@@ -1108,7 +1205,8 @@ public final class Race {
                     || (c.inBrake > 0 && c.forwardSpeed() > 220f)
                     || ((c.surface == Track.OIL || c.surface == Track.ICE) && sp > 110f));
             if (c.surface == Track.WATER || c.surface == Track.DEEP) skidding = false;
-            boolean soft = c.surface == Track.MUD || c.surface == Track.SAND || c.surface == Track.GROUND;
+            boolean soft = c.surface == Track.MUD || c.surface == Track.SAND || c.surface == Track.GROUND
+                    || c.surface == Track.GRAVEL;
             boolean grassy = c.surface == Track.GROUND && th.grass;
             boolean trail = ground && sp > 60f && ((soft && th.tracksOffroad) || grassy || c.surface == Track.MUD);
             if ((skidding || trail) && wasSkidding[i]) {
@@ -1152,7 +1250,14 @@ public final class Race {
                 continue;
             }
             int s = c.surface;
-            if ((s == Track.GROUND || s == Track.SAND || s == Track.MUD) && sp > 110f && rnd.nextFloat() < dt * sp * 0.05f) {
+            if (s == Track.GRAVEL && sp > 70f && rnd.nextFloat() < dt * sp * 0.08f) {
+                // flying pebbles
+                particles.spawn(bx + (rnd.nextFloat() - 0.5f) * 12, by + (rnd.nextFloat() - 0.5f) * 12, 3,
+                        -c.vx * 0.25f + (rnd.nextFloat() - 0.5f) * 90, -c.vy * 0.25f + (rnd.nextFloat() - 0.5f) * 90,
+                        140 + rnd.nextFloat() * 80, 0.5f, 2f, 0, rnd.nextBoolean() ? 0xFF8F8A80 : 0xFFB5AEA2, Particles.GRAVITY);
+            }
+            if ((s == Track.GROUND || s == Track.SAND || s == Track.MUD || s == Track.GRAVEL) && sp > 110f
+                    && rnd.nextFloat() < dt * sp * 0.05f) {
                 int col = s == Track.SAND ? th.sandDust : (s == Track.MUD ? 0xCC4E342E : (rnd.nextBoolean() ? th.dust : th.dust2));
                 particles.spawn(bx + (rnd.nextFloat() - 0.5f) * 14, by + (rnd.nextFloat() - 0.5f) * 14, 3,
                         -c.vx * 0.15f + (rnd.nextFloat() - 0.5f) * 60, -c.vy * 0.15f + (rnd.nextFloat() - 0.5f) * 60,

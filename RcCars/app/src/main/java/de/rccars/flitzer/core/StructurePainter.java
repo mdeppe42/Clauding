@@ -22,6 +22,10 @@ public final class StructurePainter {
                 return 0xFF5A4A3C;
             case TrackDef.THEME_YARD:
                 return 0xFFB38A5A;
+            case TrackDef.THEME_CIRCUIT:
+                return 0xFF9A9A98;
+            case TrackDef.THEME_ARENA:
+                return 0xFF9B7250;
             default:
                 return 0xFF9C7A52;
         }
@@ -37,17 +41,21 @@ public final class StructurePainter {
                 return 0xFF2B2420;
             case TrackDef.THEME_YARD:
                 return 0xFFF5F5F5;
+            case TrackDef.THEME_CIRCUIT:
+                return 0xFFC9CDD2;
+            case TrackDef.THEME_ARENA:
+                return 0xFF262626;
             default:
                 return 0xFF7A5634;
         }
     }
 
     private static float edgeX(Track t, int i, float side) {
-        return t.offX(i, side * (t.hw + DECK_EDGE));
+        return t.offX(i, side * (t.hwAt(i) + DECK_EDGE));
     }
 
     private static float edgeY(Track t, int i, float side) {
-        return t.offY(i, side * (t.hw + DECK_EDGE));
+        return t.offY(i, side * (t.hwAt(i) + DECK_EDGE));
     }
 
     /** Which side of the bridge faces the camera at sample i (+1 right, -1 left). */
@@ -62,7 +70,7 @@ public final class StructurePainter {
         for (int k = 0; k < count; k++) {
             int i = t.wrap(i0 + k), j = t.wrap(i0 + k + 1);
             float zi = t.zMain[i], zj = t.zMain[j];
-            if (zi < 1 && zj < 1) continue;
+            if (zi < 1 && zj < 1 || t.gap[i] || t.gap[j]) continue;
             P[0] = edgeX(t, i, -1) + zi * Proj.SX;
             P[1] = (edgeY(t, i, -1) + zi * Proj.SY) * Proj.K;
             P[2] = edgeX(t, j, -1) + zj * Proj.SX;
@@ -83,25 +91,33 @@ public final class StructurePainter {
         // far railing first
         for (int k = 0; k < count; k++) {
             int i = t.wrap(i0 + k), j = t.wrap(i0 + k + 1);
-            if (t.zMain[i] < 1.5f && t.zMain[j] < 1.5f) continue;
+            if (t.zMain[i] < 1.5f && t.zMain[j] < 1.5f || t.gap[i] || t.gap[j]) continue;
             railing(g, t, i, j, -frontSide(t, i), rail, theme, k == 0);
         }
         for (int k = 0; k < count; k++) {
             int i = t.wrap(i0 + k), j = t.wrap(i0 + k + 1);
             float zi = t.zMain[i], zj = t.zMain[j];
+            if (t.gap[i]) continue;
+            if (t.gap[j]) {
+                // the lip of a jump: its face looks at the camera when the jump heads down the screen
+                if (t.ty[i] > 0) endFace(g, t, i, zi, col, 1);
+                continue;
+            }
             if (zi < 0.5f && zj < 0.5f) continue;
             int fs = frontSide(t, i);
-            // front fascia
+            boolean earth = t.solid[i];
+            // front fascia (a jump ramp is solid down to the ground)
             P[0] = edgeX(t, i, fs);
             P[1] = G3.vy(edgeY(t, i, fs), zi);
             P[2] = edgeX(t, j, fs);
             P[3] = G3.vy(edgeY(t, j, fs), zj);
             P[4] = P[2];
-            P[5] = G3.vy(edgeY(t, j, fs), Math.max(0, zj - DECK_THICK));
+            P[5] = G3.vy(edgeY(t, j, fs), earth ? 0 : Math.max(0, zj - DECK_THICK));
             P[6] = P[0];
-            P[7] = G3.vy(edgeY(t, i, fs), Math.max(0, zi - DECK_THICK));
-            g.setColor(Proj.lit(col, 0.6f));
+            P[7] = G3.vy(edgeY(t, i, fs), earth ? 0 : Math.max(0, zi - DECK_THICK));
+            g.setColor(Proj.lit(earth ? sideColor(theme, col) : col, 0.6f));
             g.fillStrokePoly(P, 4);
+            if (earth) rampSide(g, t, i, j, fs, zi, zj, theme);
             // deck surface
             P[0] = edgeX(t, i, -1);
             P[1] = G3.vy(edgeY(t, i, -1), zi);
@@ -118,6 +134,68 @@ public final class StructurePainter {
             g.fillStrokePoly(P, 4);
             deckDetail(g, t, i, j, zi, zj, theme, col);
         }
+        // the landing ramp's front edge over the gap, if it faces the camera
+        for (int k = 1; k <= count; k++) {
+            int i = t.wrap(i0 + k);
+            if (t.gap[t.wrap(i - 1)] && !t.gap[i] && t.ty[i] < 0) endFace(g, t, i, t.zMain[i], col, -1);
+        }
+    }
+
+    /** Color of the earth sides of jump ramps. */
+    private static int sideColor(int theme, int deck) {
+        switch (theme) {
+            case TrackDef.THEME_ARENA:
+            case TrackDef.THEME_SITE:
+            case TrackDef.THEME_FARM:
+                return 0xFF7A5536;
+            default:
+                return deck;
+        }
+    }
+
+    /** Wooden boards or packed earth layers on the solid side of a jump ramp. */
+    private static void rampSide(Gfx g, Track t, int i, int j, int fs, float zi, float zj, int theme) {
+        float x1 = edgeX(t, i, fs), y1 = edgeY(t, i, fs), x2 = edgeX(t, j, fs), y2 = edgeY(t, j, fs);
+        g.setStrokeWidth(1f);
+        g.setColor(0x30000000);
+        for (float h = 8; h < Math.max(zi, zj); h += 9) {
+            if (h > zi || h > zj) continue;
+            g.line(x1, G3.vy(y1, h), x2, G3.vy(y2, h));
+        }
+        if ((i & 3) == 0) {
+            g.setColor(0x40000000);
+            g.line(x1, G3.vy(y1, 0), x1, G3.vy(y1, zi));
+        }
+        // the top edge, lit
+        g.setColor(0x55FFFFFF);
+        g.setStrokeWidth(1.5f);
+        g.line(x1, G3.vy(y1, zi), x2, G3.vy(y2, zj));
+    }
+
+    /** The vertical face at the lip of a jump (dir 1) or at the top of its landing (dir -1). */
+    private static void endFace(Gfx g, Track t, int i, float z, int col, int dir) {
+        if (z < 1) return;
+        P[0] = edgeX(t, i, -1);
+        P[1] = G3.vy(edgeY(t, i, -1), z);
+        P[2] = edgeX(t, i, 1);
+        P[3] = G3.vy(edgeY(t, i, 1), z);
+        P[4] = P[2];
+        P[5] = G3.vy(edgeY(t, i, 1), 0);
+        P[6] = P[0];
+        P[7] = G3.vy(edgeY(t, i, -1), 0);
+        g.setColor(Proj.lit(sideColor(t.def.theme, col), 0.72f));
+        g.fillStrokePoly(P, 4);
+        // boards across the face and a striped warning edge
+        g.setStrokeWidth(1f);
+        g.setColor(0x30000000);
+        for (float h = 9; h < z; h += 9) g.line(P[0], G3.vy(edgeY(t, i, -1), h), P[2], G3.vy(edgeY(t, i, 1), h));
+        g.setStrokeWidth(3f);
+        int seg = 6;
+        for (int k = 0; k < seg; k++) {
+            float a = k / (float) seg, b = (k + 1) / (float) seg;
+            g.setColor((k & 1) == 0 ? 0xFFF5F5F5 : 0xFFE53935);
+            g.line(M.lerp(P[0], P[2], a), M.lerp(P[1], P[3], a) + 1.5f, M.lerp(P[0], P[2], b), M.lerp(P[1], P[3], b) + 1.5f);
+        }
     }
 
     private static void deckDetail(Gfx g, Track t, int i, int j, float zi, float zj, int theme, int col) {
@@ -127,7 +205,7 @@ public final class StructurePainter {
             g.setStrokeWidth(1f);
             g.line(edgeX(t, i, -1), G3.vy(edgeY(t, i, -1), zi), edgeX(t, i, 1), G3.vy(edgeY(t, i, 1), zi));
             for (int s = -1; s <= 1; s += 2) {
-                float w = t.hw + DECK_EDGE - 5;
+                float w = t.hwAt(i) + DECK_EDGE - 5;
                 g.setColor((i & 1) == 0 ? 0xFFFFC107 : 0xFF212121);
                 g.setStrokeWidth(4f);
                 g.line(t.offX(i, s * w), G3.vy(t.offY(i, s * w), zi + 0.3f), t.offX(j, s * w), G3.vy(t.offY(j, s * w), zj + 0.3f));
@@ -139,7 +217,7 @@ public final class StructurePainter {
             g.setColor(0x22000000);
             g.setStrokeWidth(1f);
             g.line(edgeX(t, i, -1), G3.vy(edgeY(t, i, -1), zi), edgeX(t, i, 1), G3.vy(edgeY(t, i, 1), zi));
-            float w = t.hw - 4;
+            float w = t.hwAt(i) - 4;
             P[0] = t.offX(i, -w);
             P[1] = G3.vy(t.offY(i, -w), zi + 0.3f);
             P[2] = t.offX(j, -w);
@@ -166,7 +244,7 @@ public final class StructurePainter {
         g.setColor(0x18000000);
         g.setStrokeWidth(9f);
         for (int s = -1; s <= 1; s += 2) {
-            float w = t.hw * 0.42f * s;
+            float w = t.hwAt(i) * 0.42f * s;
             g.line(t.offX(i, w), G3.vy(t.offY(i, w), zi), t.offX(j, w), G3.vy(t.offY(j, w), zj));
         }
         if (theme == TrackDef.THEME_HAUNT && ((i * 7) % 11) == 0) {
@@ -183,8 +261,8 @@ public final class StructurePainter {
     /** Railing on one side between samples i and j. */
     public static void railing(Gfx g, Track t, int i, int j, int side, int col, int theme, boolean firstPost) {
         float zi = t.zMain[i], zj = t.zMain[j];
-        float w = t.hw + DECK_EDGE - 3;
-        float x1 = t.offX(i, side * w), y1 = t.offY(i, side * w), x2 = t.offX(j, side * w), y2 = t.offY(j, side * w);
+        float w = t.hwAt(i) + DECK_EDGE - 3, wj = t.hwAt(j) + DECK_EDGE - 3;
+        float x1 = t.offX(i, side * w), y1 = t.offY(i, side * w), x2 = t.offX(j, side * wj), y2 = t.offY(j, side * wj);
         float h = RAIL_H;
         if (theme == TrackDef.THEME_SITE) {
             // steel guard rail with a striped plank
@@ -248,7 +326,7 @@ public final class StructurePainter {
         int rail = railColor(theme);
         for (int k = 0; k < count; k++) {
             int i = t.wrap(i0 + k), j = t.wrap(i0 + k + 1);
-            if (t.zMain[i] < 1.5f && t.zMain[j] < 1.5f) continue;
+            if (t.zMain[i] < 1.5f && t.zMain[j] < 1.5f || t.gap[i] || t.gap[j]) continue;
             railing(g, t, i, j, frontSide(t, i), rail, theme, k == 0);
         }
     }
@@ -275,7 +353,7 @@ public final class StructurePainter {
         g.setStrokeWidth(0.8f);
         for (int k = 0; k <= count; k++) {
             int i = t.wrap(i0 + k), j = t.wrap(i0 + k + 1);
-            float w = t.hw + 14;
+            float w = t.hwAt(i) + 14;
             P[0] = t.offX(i, -w);
             P[1] = t.offY(i, -w) * Proj.K;
             P[2] = t.offX(j, -w);
@@ -296,7 +374,7 @@ public final class StructurePainter {
      */
     public static void tunnelRoof(Gfx g, Track t, int i0, int count, int a, int b, int style, float alpha, float time) {
         float z = roofZ(style);
-        float w = t.hw + 18;
+        float w = t.maxHw(i0, count) + 18;
         int col;
         switch (style) {
             case TrackDef.TUNNEL_TABLE:
@@ -458,7 +536,7 @@ public final class StructurePainter {
         g.fillPoly(P, n / 2);
         // opening
         n = 0;
-        float wi = t.hw + 4, zi = z * 0.82f;
+        float wi = w - 14, zi = z * 0.82f;
         for (int k = 0; k <= seg; k++) {
             float f = k / (float) seg;
             float lat = -wi + 2 * wi * f;

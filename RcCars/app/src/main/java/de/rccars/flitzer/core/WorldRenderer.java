@@ -137,7 +137,7 @@ public final class WorldRenderer {
             if (pop <= 0) continue;
             float px = it.boxX[i], py = it.boxY[i];
             if (px < ml || px > mr || py * Proj.K < mt || py * Proj.K > mb) continue;
-            ItemPainter.boxShadow(g, px, py, pop);
+            ItemPainter.symbolGlow(g, px, py, it.boxKind[i], pop, time);
         }
         for (int i = 0; i < Items.MAXP; i++) {
             if (it.pType[i] == Items.NONE) continue;
@@ -161,7 +161,7 @@ public final class WorldRenderer {
             Car c = race.cars[i];
             if (!carVisible(c)) continue;
             int deck = deckRange(c);
-            float key = c.level == 1 || deck >= 0 ? Proj.depth(c.y + 2 * track.hw + 40, c.z) : Proj.depth(c.y, c.z);
+            float key = c.level == 1 || deck >= 0 ? Proj.depth(c.y + 2 * track.hwAt(c.idx) + 40, c.z) : Proj.depth(c.y, c.z);
             add(T_CAR, i, key);
             float hl = c.spec.length * 0.62f + 6;
             nMarked = markOccluders(c.x - hl, Proj.vy(c.y - hl, c.z + 40), c.x + hl, Proj.vy(c.y + hl, c.z), key, nMarked, deck);
@@ -189,7 +189,7 @@ public final class WorldRenderer {
             if (boxPop(i) <= 0) continue;
             float px = it.boxX[i], py = it.boxY[i];
             if (px < ml || px > mr || py * Proj.K < mt || py * Proj.K > mb) continue;
-            add(T_PICK, i, Proj.depth(py, 14));
+            add(T_PICK, i, Proj.depth(py, 16));
         }
         for (int i = 0; i < Items.MAXP; i++) {
             if (it.pType[i] == Items.NONE) continue;
@@ -236,7 +236,7 @@ public final class WorldRenderer {
                     PropPainter.draw(g, race.dynamics.get(idx), time);
                     break;
                 case T_PICK:
-                    ItemPainter.box(g, it.boxX[idx], it.boxY[idx], idx, time, boxPop(idx));
+                    ItemPainter.symbol(g, it.boxX[idx], it.boxY[idx], it.boxKind[idx], idx, time, boxPop(idx));
                     break;
                 case T_PROJ:
                     if (it.pType[idx] == Items.MISSILE) ItemPainter.missile(g, it.pX[idx], it.pY[idx], it.pZ[idx], it.pA[idx], time);
@@ -289,7 +289,7 @@ public final class WorldRenderer {
             crosshair(g, tg, s, sw, sh, it.missileLocked(i) ? 1f : 0.5f, in, true);
         }
         Car p = race.player;
-        if (p != null && p.item == Items.MISSILE && p.itemSpin <= 0 && !p.finished && race.state == Race.RUNNING) {
+        if (p != null && p.item == Items.MISSILE && !p.finished && race.state == Race.RUNNING) {
             Car tg = it.aimFor(p);
             if (tg != null && carVisible(tg)) crosshair(g, tg, s, sw, sh, 0f, 1f, false);
         }
@@ -497,7 +497,7 @@ public final class WorldRenderer {
      */
     private int deckRange(Car c) {
         if (c.br >= 0 || c.respawn > 0 || track.bridgeRanges.isEmpty()) return -1;
-        if (Math.abs(track.lateral(c.idx, c.x, c.y)) > track.hw + 26) return -1;
+        if (Math.abs(track.lateral(c.idx, c.x, c.y)) > track.hwAt(c.idx) + 26) return -1;
         for (int k = 0; k < track.bridgeRanges.size(); k++) {
             int[] rg = track.bridgeRanges.get(k);
             if (track.wrap(c.idx - rg[0]) > rg[1] + 1 && track.wrap(rg[0] - c.idx) > 1) continue;
@@ -525,8 +525,12 @@ public final class WorldRenderer {
             extraR = lastRoll[i];
         }
         CarSprites sp = sprites != null && i < sprites.length ? sprites[i] : null;
+        // a ghost car is see-through
+        float ga = c.phantom > 0 ? 0.42f + 0.1f * M.sin(time * 5f) + 0.5f * M.clamp(1f - c.phantom / 0.5f, 0f, 1f) : 1f;
+        if (ga < 1f) g.setAlpha(ga);
         if (sp != null) sp.draw(g, c, c.pitch + extraP, c.roll + extraR, time, shaders ? lightsFor(i) : null);
         else CarRenderer.draw(g, c, extraP, extraR);
+        if (ga < 1f) g.setAlpha(1f);
         if (c == race.player && race.player != null && race.cars.length > 1) {
             // small marker above the player's car
             float mx = c.x, my = Proj.vy(c.y, c.z + 42);
@@ -556,7 +560,7 @@ public final class WorldRenderer {
     }
 
     private float gantryFrontY() {
-        float ny = track.tx[0], w = track.hw + 18;
+        float ny = track.tx[0], w = track.hwAt(0) + 18;
         return track.py[0] + Math.abs(ny * w);
     }
 
@@ -566,7 +570,7 @@ public final class WorldRenderer {
      */
     private void drawGantry(Gfx g) {
         float x0 = track.px[0], y0 = track.py[0], tx = track.tx[0], ty = track.ty[0];
-        float nx = -ty, ny = tx, w = track.hw + 18;
+        float nx = -ty, ny = tx, w = track.hwAt(0) + 18;
         float ax = x0 + nx * w, ay = y0 + ny * w, bx = x0 - nx * w, by = y0 - ny * w;
         // posts, the one further back first
         boolean aBack = ay < by;
@@ -661,7 +665,7 @@ public final class WorldRenderer {
                 float maxY = -1e9f;
                 for (int e = 0; e <= 2 && c + e <= tr[1]; e++) {
                     int j = track.wrap(tr[0] + c + e);
-                    maxY = Math.max(maxY, Math.max(track.offY(j, track.hw + 18), track.offY(j, -track.hw - 18)));
+                    maxY = Math.max(maxY, Math.max(track.offY(j, track.hwAt(j) + 18), track.offY(j, -track.hwAt(j) - 18)));
                 }
                 add(T_ROOF, (k << 12) | c, Proj.depth(maxY, 8));
             }
@@ -677,7 +681,7 @@ public final class WorldRenderer {
 
     // ------------------------------------------------------------------ power-ups
 
-    /** 0 while a gift box is gone, rising to 1 when it pops back, 1 while it waits. */
+    /** 0 while a symbol is gone, rising to 1 when it pops back, 1 while it waits. */
     private float boxPop(int i) {
         float bt = race.items.boxT[i];
         if (bt <= 0) return 1f;
@@ -707,6 +711,7 @@ public final class WorldRenderer {
             if (!carVisible(c)) continue;
             if (c.shock > 0) ItemPainter.shockArcs(g, c, time);
             if (c.shield > 0) ItemPainter.shieldBubble(g, c, time);
+            if (c.phantom > 0) ItemPainter.ghostAura(g, c, time);
             if (c.magnetTarget != null && c.magnetPull > 0) ItemPainter.magnetBeam(g, c, c.magnetTarget, time);
             if (c.jammed > 0) ItemPainter.jammedSparks(g, c, time);
         }

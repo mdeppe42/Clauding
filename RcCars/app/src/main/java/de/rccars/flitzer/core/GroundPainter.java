@@ -8,19 +8,26 @@ package de.rccars.flitzer.core;
 public final class GroundPainter {
     private final Track t;
     private final Theme th;
-    private final float hw;
     private final int gw, gh;
-    private final float[] road, zv;
+    private final float[] road, zv, mainRoad;
+    /** 0..1 per main sample: how much of a corner it is (for the kerbs of the race circuit). */
+    private final float[] kerb;
     private final byte[] zt;
     private static final float[] P = new float[64];
 
     public GroundPainter(Track t) {
         this.t = t;
         this.th = Theme.of(t.def.theme);
-        hw = t.hw;
         gw = t.gw;
         gh = t.gh;
         road = t.roadField;
+        mainRoad = t.mainField;
+        kerb = new float[t.n];
+        for (int i = 0; i < t.n; i++) {
+            float m = 0;
+            for (int k = -8; k <= 8; k++) m = Math.max(m, Math.abs(t.curv[t.wrap(i + k)]));
+            kerb[i] = smooth(1f / 520f, 1f / 330f, m);
+        }
         zv = t.zoneVal;
         zt = t.zoneType;
         java.util.ArrayList<TrackDef.Decor> fl = new java.util.ArrayList<TrackDef.Decor>();
@@ -276,6 +283,10 @@ public final class GroundPainter {
     }
 
     private float roadAt(float x, float y) {
+        return fieldAt(road, x, y);
+    }
+
+    private float fieldAt(float[] road, float x, float y) {
         float fx = x / Track.GRID, fy = y / Track.GRID;
         int c = (int) fx, r = (int) fy;
         if (fx < 0 || fy < 0 || c >= gw - 1 || r >= gh - 1) return Track.FIELD;
@@ -341,9 +352,16 @@ public final class GroundPainter {
             }
             float a = th.edgeSoft <= 2f ? (dd < 0 ? 1 : 0) : smooth(th.edgeSoft, -th.edgeSoft, dd);
             if (a > 0) {
-                int rc = roadColor(x, y, d, n1, n2, gr);
-                if (weather == Settings.RAIN) rc = wet(rc, x, y, d);
-                base = mix(base, rc, a);
+                float hw = t.widthNear(x, y);
+                float dm = mainRoad != null ? fieldAt(mainRoad, x, y) : d;
+                if (dm > d + 1f && dm > 0) {
+                    // a hidden shortcut: no road, only a trodden path through the ground with two ruts
+                    base = trail(base, x, y, d, dd, hw, n1, n2, gr);
+                } else {
+                    int rc = roadColor(x, y, d, n1, n2, gr, hw);
+                    if (weather == Settings.RAIN) rc = wet(rc, x, y, d, hw);
+                    base = mix(base, rc, a);
+                }
             }
         }
         if (weather == Settings.RAIN && d >= th.edgeSoft) base = mul(base, 0.9f);
@@ -362,7 +380,7 @@ public final class GroundPainter {
     }
 
     /** Rain: the road is darker and mirrors the grey sky in glossy patches, most in the wheel tracks. */
-    private int wet(int c, float x, float y, float d) {
+    private int wet(int c, float x, float y, float d, float hw) {
         c = mul(c, 0.72f);
         float patch = Noise.fbm(x * 0.05f + 300, y * 0.05f + 120);
         float tracks = (float) Math.exp(-sq((d + hw * 0.45f) / 9f)) + (float) Math.exp(-sq((d + hw * 0.85f) / 7f)) * 0.6f;
@@ -407,9 +425,50 @@ public final class GroundPainter {
         return c;
     }
 
-    private int roadColor(float x, float y, float d, float n1, float n2, float gr) {
+    /** Worn path of a hidden shortcut: trampled ground, two wheel ruts, ragged edges. */
+    private int trail(int base, float x, float y, float d, float dd, float hw, float n1, float n2, float gr) {
+        float a = smooth(4f, -hw * 0.5f, dd + (n1 - 0.5f) * 18f);
+        if (a <= 0) return base;
+        int worn = th.grass ? mix(mix(th.g1, th.rEdge, 0.35f), 0xFF6B5A43, 0.35f) : mul(th.g1, 0.86f);
+        worn = mul(worn, 0.92f + gr * 0.16f + (n2 - 0.5f) * 0.12f);
+        float rut = (float) Math.exp(-sq((d + hw * 0.42f) / 6f));
+        worn = mul(worn, 1f - rut * 0.16f);
+        // tufts survive in the middle
+        if (th.grass) {
+            float mid = smooth(-hw * 0.2f, -hw * 0.75f, d) * smooth(0.45f, 0.75f, n2);
+            worn = mix(worn, th.g2, mid * 0.6f);
+        }
+        return mix(base, worn, a * 0.78f);
+    }
+
+    private int roadColor(float x, float y, float d, float n1, float n2, float gr, float hw) {
         int c;
         switch (th.roadType) {
+            case Theme.ROAD_ASPHALT: {
+                c = mix(th.r1, th.r2, 0.2f + 0.6f * n2);
+                c = mul(c, 0.9f + gr * 0.2f);
+                if (gr > 0.965f) c = mix(c, 0xFFA5A7AA, 0.45f);
+                else if (gr < 0.03f) c = mix(c, 0xFF2B2C30, 0.5f);
+                // rubbered racing line, darker in the wheel tracks
+                float rut = (float) Math.exp(-sq((d + hw * 0.45f) / 10f));
+                c = mul(c, 1f - rut * 0.1f);
+                int i = t.sampleNear(x, y);
+                float k = i >= 0 ? kerb[i] : 0f;
+                float kw = 15f;
+                if (k > 0.05f && d > -kw) {
+                    // red and white kerb in the corners
+                    float arc = i * t.spacing + t.main.along(i, x, y);
+                    boolean red = ((int) Math.floor(arc / 16f) & 1) == 0;
+                    int kc = red ? 0xFFD32F2F : 0xFFF5F5F5;
+                    float u = (d + kw) / kw;
+                    kc = mul(kc, 0.9f + 0.1f * (1f - Math.abs(u - 0.5f) * 2f) + gr * 0.05f);
+                    c = mix(c, kc, k * smooth(0f, 0.12f, u));
+                } else if (d > -9f && d < -4f) {
+                    // white edge line
+                    c = mix(c, th.rEdge, 0.9f * smooth(-9f, -8f, d) * smooth(-4f, -5f, d));
+                }
+                return c;
+            }
             case Theme.ROAD_GRAVEL: {
                 float n3 = Noise.fbm(x * 2.2f + 5, y * 2.2f + 9);
                 c = mix(th.r1, th.r2, n3);
@@ -581,6 +640,24 @@ public final class GroundPainter {
                 }
                 return mix(base, c, a);
             }
+            case Track.GRAVEL: {
+                // deep loose gravel: coarse grey-brown stones in a raised bed
+                float a = smooth(-4f, 7f, z);
+                if (a <= 0) return base;
+                float sx = x * 0.42f, sy = y * 0.42f;
+                int cx = (int) Math.floor(sx), cy = (int) Math.floor(sy);
+                float h = Noise.hash(cx + 911, cy + 377);
+                float u = sx - cx - 0.5f, v = sy - cy - 0.5f;
+                float stone = 1f - smooth(0.18f, 0.32f, u * u + v * v);
+                int c = mix(0xFF8F8A80, 0xFFB5AEA2, h);
+                if (h > 0.82f) c = mix(c, 0xFF7A6A58, 0.6f);
+                c = mul(c, 0.72f + 0.34f * stone + (0.25f - u * 0.5f - v * 0.6f) * 0.2f * stone);
+                c = mul(c, 0.94f + 0.12f * n2);
+                // tracks dug in by the wheels
+                float dig = smooth(0.55f, 0.75f, Noise.fbm(x * 0.03f + 4, y * 0.12f + 9));
+                c = mul(c, 1f - dig * 0.14f);
+                return mix(base, c, a);
+            }
             case Track.OIL: {
                 float a = smooth(-2f, 8f, z);
                 int c = mix(0xFF1A1A22, 0xFF2E2A3A, n2);
@@ -617,10 +694,10 @@ public final class GroundPainter {
         java.util.Random r = new java.util.Random(t.def.name.hashCode());
         java.util.ArrayList<float[]> out = new java.util.ArrayList<float[]>();
         int n = t.n;
-        float hw = t.hw;
         int strokes = Math.round(t.length / 38f);
         for (int k = 0; k < strokes; k++) {
             int i0 = r.nextInt(n);
+            float hw = t.hwAt(i0);
             // more marks in the corners, where cars slide
             float c = Math.abs(t.curv[i0]) * 90f;
             if (r.nextFloat() > 0.35f + c) continue;
@@ -676,7 +753,7 @@ public final class GroundPainter {
     private void startLine(Gfx g) {
         int i = 0;
         float tx = t.tx[i], ty = t.ty[i], nx = -ty, ny = tx;
-        float w = t.hw, cell = 9f;
+        float w = t.hwAt(0), cell = 9f;
         int cells = Math.round(2 * w / cell);
         float cw = 2 * w / cells;
         for (int row = 0; row < 2; row++) {

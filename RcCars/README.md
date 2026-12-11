@@ -1,15 +1,18 @@
 # RC Flitzer
 
 Ein Android-Rennspiel mit ferngesteuerten Spielzeugautos in schräger Draufsicht (2,5D):
-Vier kleine RC-Flitzer rasen über sechs Strecken – am Seerosenteich, quer über eine Baustelle,
-über einen Bauernhof, durch einen Hinterhof, über Minigolfbahnen und nachts über einen Spukfriedhof.
-Mit Sprungschanzen, Brücken, Tunneln, Abkürzungen, Schlamm, Sand, Wasser und Glibber, mit
-Tieren und beweglichen Hindernissen, die einem in die Quere kommen, und mit Extras aus
-Überraschungskisten: zielsuchende Rakete, Bombe, Blitz, Ölfleck, Turbo, Schutzschild, Magnet,
-Sprungfeder und Störsender.
+Vier kleine RC-Flitzer – Monstertruck, Stadium Truck, Baja Bug und Buggy – rasen über acht Strecken:
+als Acht um den Seerosenteich, quer über eine Baustelle, über einen Bauernhof, durch den Garten (mit
+einer riesigen Katze), über den verschlungenen Kurvenring, über Minigolfbahnen um einen Teich mit
+Meerjungfrau, nachts über einen Spukfriedhof und durch die Sprung-Arena, in der man über andere
+Streckenabschnitte springt. Mit Sprungschanzen, Brücken, Tunneln, versteckten Abkürzungen, Schotter,
+Schlamm, Sand, Wasser und Glibber, mit Tieren und beweglichen Hindernissen, die einem in die Quere
+kommen, mit einer **Turbo-Anzeige**, die sich beim Fahren auflädt, und mit Extras, die als schwebende
+**Symbole** auf der Fahrbahn liegen: Turbo, zielsuchende Rakete, Bombe, Blitz, Ölfleck, Schutzschild,
+Magnet, Sprungfeder, Störsender und Geist.
 
 Gefahren wird ein einzelnes Rennen, ein **Zeitfahren gegen den eigenen Geist** oder eine
-**Meisterschaft** über alle sechs Strecken. Jede Strecke gibt es **normal, rückwärts, gespiegelt**
+von **vier Meisterschaften** (Strecken 1–4, Strecken 5–8, alle acht oder vier zufällige). Jede Strecke gibt es **normal, rückwärts, gespiegelt**
 und gespiegelt-rückwärts, bei **Sonne, Regen** (Pfützen, weniger Grip) oder am **Abend** mit
 Scheinwerfern. Mit dem **Preisgeld aus der Meisterschaft** werden in der **Werkstatt** Reifen, Motor
 und Akku verbessert – auch zwischen den Rennen einer Meisterschaft; Auto und Gestaltung stehen dagegen
@@ -19,10 +22,13 @@ gibt es eine **Wiederholung**, und im **Streckeneditor** baut man eigene Strecke
 Jedes Menü hat einen eigenen, räumlichen **Hintergrund** aus mehreren Ebenen, die sich gegeneinander
 verschieben: die Rennstrecke mit Tribüne, die Werkstatt, die Lackierhalle, die Ruhmeshalle und das Stadion.
 
-Die Strecken sind frei geschwungene Rundkurse wie echte Rennstrecken – mit Geraden, schnellen
-Bögen, Haarnadeln, Schikanen und Doppelkurven – und werden von Strecke 1 bis 6 immer anspruchsvoller:
-breite Fahrbahn und weite Kurven am Seerosenteich, enge Kehren, Schikanen und Glatteis auf dem
-Geisterfriedhof. Jede Fahrbahn ist durchgehend eingefasst (Holzpalisaden, Strohballen, Reifenstapel,
+Die Strecken sind frei geschwungene Rundkurse wie echte Rennstrecken – ohne starres Raster, mit Geraden,
+schnellen Bögen, Haarnadeln, Schikanen und Doppelkurven mit ganz unterschiedlichen Radien – und werden von
+Strecke 1 bis 8 immer anspruchsvoller. Auch die **Fahrbahnbreite** wechselt: breite Abschnitte zum
+Überholen und **Nadelöhre**, am Seerosenteich großzügig, auf dem Geisterfriedhof und in der Arena eng.
+Jede Strecke hat eine **versteckte Abkürzung**, die nicht auf der Minikarte steht und sich in die
+Umgebung einfügt (ein Trampelpfad über Baumstämme, eine Lücke in der Hecke, ein Weg zwischen
+Heuballen …). Jede Fahrbahn ist durchgehend eingefasst (Holzpalisaden, Strohballen, Reifenstapel,
 Betonbaken, Mauern, Hecken, Eisenzaun …), und dazwischen stehen dicht an dicht Bäume, Büsche, Kisten,
 Fässer und andere Deko.
 Wasser glitzert und kräuselt sich, Schilf wiegt sich im Wind, Fahnen wehen, Warnlampen blinken,
@@ -32,7 +38,7 @@ dem Boden liegen Reifenspuren.
 Den eigenen Flitzer kann man in der **Lackiererei** selbst gestalten: neun Lackierungen (Streifen,
 Flammen, Punkte, Karo, Blitz, Tarnung …) in 16 Farben mit Startnummer, oder man **malt selbst** mit
 dem Pinsel auf ein Raster, das um das ganze Auto läuft. Dazu Reifen (Standard, Slicks, Stollen, breit),
-Felgen, Spoiler, Antenne mit Fähnchen, Helm für den Buggy-Fahrer, Unterbodenlicht, Turboflamme und
+Felgen, Spoiler, Antenne (mit Fähnchen, mit Zielflagge oder ganz normal), Helm für den Buggy-Fahrer, Unterbodenlicht, Turboflamme und
 Scheinwerferfarbe.
 
 Alles (Grafik, Musik, Sound, Strecken) wird im Code erzeugt: Boden, Wasser, Schatten, 3D-Autos und
@@ -44,7 +50,7 @@ Alle Strecken, Autos und Grafiken sind eigene Entwürfe.
 
 ![Rennen](docs/race.jpg)
 
-![Extras](docs/items.jpg)
+![Extras als Symbole auf der Strecke, Extra-Knopf mit Stapelzähler und Turbo-Knopf mit Ladering](docs/items.jpg)
 
 ![Rakete: Zielmarke vor dem Abschuss, rotes Fadenkreuz auf dem verfolgten Auto](docs/missile.jpg)
 
@@ -60,13 +66,13 @@ Alle Strecken, Autos und Grafiken sind eigene Entwürfe.
 
 ![Lackiererei: Lackierung, selbst malen, Teile, Sonderdesigns aus Erfolgen](docs/design.jpg)
 
-![Autos: Lackierungen, Teile, Gegner](docs/cars.jpg)
+![Autos von oben nach unten: Monstertruck, Stadium Truck, Baja Bug, Buggy mit Lackierungen und Teilen; unten verschiedene Gegner](docs/cars.jpg)
 
 ![Licht: Abend mit Scheinwerfern, Nacht mit Miniatur-Look, Siegerehrung](docs/light.jpg)
 
 ![Shader-Effekte: Wasser, Regen, Abend, Nacht – links ohne, rechts mit](docs/shaders.jpg)
 
-![Strecken](docs/tracks.jpg)
+![Die acht Strecken: Seerosenteich, Baustelle, Bauernhof, Garten (mit Katze), Kurvenring, Minigolf, Geisterfriedhof, Sprung-Arena](docs/tracks.jpg)
 
 ## Spielen
 
@@ -78,37 +84,51 @@ Alle Strecken, Autos und Grafiken sind eigene Entwürfe.
 | Lenken | ◀ ▶ links unten, stufenloser Daumen-Joystick oder Handy neigen (Optionen → Lenkung) | ← → / A D / Steuerkreuz |
 | Gas | GAS rechts unten | ↑ / W / R2 / A |
 | Bremse / Rückwärts | BREMSE (gedrückt halten fährt rückwärts) | ↓ / S / L2 / X |
-| Extra auslösen | Extra-Knopf links über der Lenkung | E / Strg / Umschalt / R1 / L1 / B / Y |
+| Extra auslösen | Extra-Knopf links über der Lenkung | E / Umschalt / L1 / B / Y |
+| Turbo zünden | Turbo-Knopf links neben dem Extra-Knopf (der Ring zeigt die Ladung) | T / Strg / R1 |
 | Pause | ❚❚ oben rechts oder Zurück-Taste | Esc / P / Start |
 
-* **6 Strecken** (eigene Entwürfe), nach Schwierigkeit geordnet – das Menü zeigt die Stufe an:
-  * **Seerosenteich** (leicht) – breite Fahrbahn, weite Bögen rund um den Seerosenteich, Holzbrücke über den
-    Zulauf, Furt durch den Bach, ein paar Frösche, Enten auf dem Teich
-  * **Baustelle** (leicht) – eine Acht mit Überführung über die Kreuzung, Schikane mit Schlammloch,
-    Betonrohr-Tunnel, Sprungschanze, eine Abrissbirne und eine Walze, Hütchen und Fässer
-  * **Bauernhof** (mittel) – lange Gerade mit Bodenwellen, Durchfahrt durch die Scheune, Haarnadel,
-    Bach-Furt am Ententeich, Reifenschaukeln, Maulwürfe und Hühner
-  * **Hinterhof** (mittel) – enge Kehren und schräge Geraden, Tunnel unter dem Gartentisch, Sprungschanze,
-    Hund an der Hundehütte (Achtung, er schnappt!), Katzen, Sandkasten und Planschbecken
-  * **Minigolf** (schwer) – Acht mit Brücke, schneller Bogen durch die Windmühle (Flügel abpassen!),
-    kurvige Westschleife mit Bunker-Abkürzung, Schanze über das Wasserhindernis, rollende Golfbälle
-  * **Geisterfriedhof** (Profi) – schmale Fahrbahn, Schikanen mit Glibber-Glätte in den Kehren, Gruft-Tunnel,
-    Sensenpendel, Fallgruben, Hände aus dem Boden, Geister und Fledermäuse, nachts mit Laternen und Nebel
-* **3 Autos:** *Blitz* (schnell, rutschig), *Buggy* (beschleunigt stark, fährt gut im Gelände),
-  *Brummi* (schwer, griffig, schiebt andere weg) – jeweils in 8 Farben
+* **8 Strecken** (eigene Entwürfe), nach Schwierigkeit geordnet – das Menü zeigt die Stufe an:
+  * **Seerosenteich** (leicht) – eine Acht, die sich einmal flach kreuzt (Vorsicht, Gegenverkehr!),
+    breite Fahrbahn und weite Bögen um den Teich, Furt durch den Bach, Sumpf, Frösche und Enten;
+    versteckt: ein Pfad über Baumstämme
+  * **Baustelle** (leicht) – Überführung, **Schotterbett** auf der Diagonale (bremst stark – am besten
+    mit Turbo drüber), Betonrohr-Tunnel, Sprungschanze, Abrissbirne und Walze, Schlamm und Sand;
+    versteckt: ein Weg über Bretter
+  * **Bauernhof** (mittel) – Durchfahrt durch die Scheune, Bach-Furt am Ententeich, Bodenwellen,
+    Reifenschaukeln, Maulwürfe und Hühner; versteckt: ein Weg zwischen den Heuballen am Feldrand
+  * **Garten** (mittel) – Tunnel unter dem Gartentisch, Sprungschanze, Pool, Sandkasten, Pfützen, Hund an
+    der Hundehütte und **drei riesige Katzen**, die nach jedem Auto schlagen, das ihnen zu nahe kommt;
+    versteckt: eine Lücke in der Hecke quer über den Rasen
+  * **Kurvenring** (schwer, neu) – eine verschlungene Rennstrecke, deren Abschnitte dicht nebeneinander
+    und gegenläufig laufen: Haarnadeln, S-Kurven, Randsteine, Kiesbetten, Reifenstapel, Tribünen,
+    Werbebanden und Flutlicht; versteckt: eine Servicestraße durch eine Haarnadel
+  * **Minigolf** (schwer) – ein Teich in der Mitte mit einer **Meerjungfrau** auf dem Stein, Windmühle
+    (Flügel abpassen!), Schanze über das Wasserhindernis, rollende Golfbälle und Leuchttürme;
+    versteckt: ein Bunker hinter der Hecke
+  * **Geisterfriedhof** (Profi) – Nadelöhre, Glatteis und Glibber in den Kehren, Gruft-Tunnel,
+    Sensenpendel, Fallgruben, Hände aus dem Boden, Geister und Fledermäuse, nachts mit Laternen und
+    Nebel; versteckt: ein Durchschlupf in der Hecke
+  * **Sprung-Arena** (Profi, neu) – zwei große **Sprünge über andere Streckenabschnitte**, Buckelpiste,
+    Schlamm, Reifenwände, Tribünen rundherum und Flutlicht; versteckt: eine Lücke zwischen den Heuballen
+* **4 Autos:** *Monstertruck* (Riesenräder, schwer, schiebt alles weg), *Stadium Truck* (ausgewogen,
+  federt Sprünge weg), *Baja Bug* (schnell, driftet gern), *Buggy* (zieht stark, kann Gelände) –
+  jeweils in 8 Farben
 * **3 computergesteuerte Gegner**, Schwierigkeit Leicht / Mittel / Schwer, 2, 3 oder 5 Runden; auf den
   leichten Strecken fahren die Gegner etwas gemütlicher, und die Begrenzungen bremsen beim Anstreifen weniger
 * **Menü in Schritten:** erst den **Modus** wählen (Meisterschaft, Einzelrennen, Zeitfahren), dann
   das **Auto** (Drehteller, Werte, Farbe, Tuning, Gestalten), dann die **Strecke** mit Variante, Wetter,
-  Gegnern und Runden – bzw. in der Meisterschaft die Übersicht mit nächstem Rennen und Tabelle. Die
+  Gegnern und Runden – bzw. in der Meisterschaft die Übersicht mit Streckenauswahl, nächstem Rennen
+  und Tabelle. Die Knöpfe Weiter und Zurück reagieren jetzt zuverlässig. Die
   Streckenvorschau fliegt über die Strecke, und dein eigenes Auto fährt darin eine Runde mit (mit
   Schatten, Sprüngen und Tunneln). Zurück geht es jeweils einen Schritt mit ◀ oder der Zurück-Taste.
 * **Spielmodi** (der Geist fährt nur im Zeitfahren mit):
   * **Einzelrennen** – gegen drei Computergegner, Variante, Wetter, Gegnerstärke und Runden frei wählbar
   * **Zeitfahren** – allein, ohne Extras; die beste Runde fährt als durchsichtiger **Geist** mit, die
     Anzeige zeigt nach jeder Runde den Abstand zum Geist
-  * **Meisterschaft** – die sechs Strecken nacheinander mit festem Wetter (Sonne, Regen, Abend),
-    Punkte 10/6/4/2; wer mindestens Dritter wird, schaltet das nächste Rennen frei. Auto, Farbe und
+  * **Meisterschaft** – vier zur Wahl: **Strecken 1–4**, **Strecken 5–8**, **alle Strecken** oder
+    **4 zufällige** (vier verschiedene Strecken, in der Reihenfolge ihrer Schwierigkeit). Die Rennen
+    haben festes Wetter (Sonne, Regen, Abend), Punkte 10/6/4/2; wer mindestens Dritter wird, schaltet das nächste Rennen frei. Auto, Farbe und
     Gestaltung werden beim Start festgelegt und bleiben bis zum Ende gleich – zwischen den Rennen kann
     man in der Werkstatt nur tunen. Nach dem letzten Rennen folgt die **Siegerehrung** im Abendstadion:
     Die Kamera fährt auf die Bühne zu, der Dritte, der Zweite und zuletzt der Sieger landen auf dem
@@ -123,7 +143,8 @@ Alle Strecken, Autos und Grafiken sind eigene Entwürfe.
   für Platz 1 / 2 / 3 und am Ende für den Gesamtplatz 250 / 150 / 90 / 40 – mal 0,8 (Leicht), 1 (Mittel)
   oder 1,3 (Schwer). Einzelrennen und Zeitfahren bringen kein Geld. In der **Werkstatt** (Autoauswahl →
   Tuning oder in der Meisterschaft zwischen den Rennen) lassen sich pro Auto **Reifen** (Grip, Lenkung),
-  **Motor** (Spitzentempo) und **Akku** (Beschleunigung, längerer Turbo) in drei Stufen verbessern.
+  **Motor** (Spitzentempo), **Akku** (Beschleunigung, längerer Turbo) und **Turbolader** (stärkerer
+  Turbo-Schub) in drei Stufen verbessern.
   Bereits gesammelte Münzen bleiben erhalten.
 * **Erfolge:** 15 Herausforderungen (z. B. saubere Runde ohne Wandkontakt, alle Abkürzungen in einem
   Rennen, im Regen gewinnen, eine Sekunde Flugzeit, Geist schlagen, Meister werden). Jeder Erfolg
@@ -133,10 +154,13 @@ Alle Strecken, Autos und Grafiken sind eigene Entwürfe.
   Lackiererei unter „Sonder“ und lassen sich danach weiter verändern.
 * **Wiederholung:** Nach dem Rennen lässt sich das Rennen noch einmal ansehen (Kamera folgt dir)
 * **Streckeneditor:** Kreise auf einem Gartenplan setzen, verschieben, vergrößern und die Kurvenrichtung
-  umschalten – die Strecke läuft als Band um die Kreise, die Geraden ergeben sich als Tangenten. Der
-  Editor prüft, ob die Strecke fahrbar ist (Rand, enge Kurven, Berührungen), legt Begrenzungen, Deko
-  passend zum Thema, Bodenwelle und Extrakisten automatisch an. Drei Speicherplätze; gespeicherte
-  Strecken stehen im Menü hinter den sechs festen und lassen sich in allen Modi fahren.
+  umschalten – die Strecke läuft als Band um die Kreise, die Geraden ergeben sich als Tangenten. Pro
+  Kreis lässt sich die **Fahrbahnbreite** wählen (schmal, normal, breit), dazu eines von acht Themen
+  (auch Rennstrecke und Arena). Die **Extras** setzt der Editor **automatisch** oder man legt sie **von
+  Hand** auf die Fahrbahn (antippen setzt oder entfernt ein Symbol). Der Editor prüft, ob die Strecke
+  fahrbar ist (Rand, enge Kurven, Berührungen), und legt Begrenzungen, Deko passend zum Thema und
+  Bodenwelle automatisch an. Drei Speicherplätze; gespeicherte Strecken stehen im Menü hinter den acht
+  festen und lassen sich in allen Modi fahren.
 * **Optionen:** Ton, Musik, Lenkung (Tasten / Joystick / Neigen), Lenkhilfe, Grafikqualität
   (Niedrig / Mittel / Hoch), **Shader-Effekte** (nur bei Grafik „Hoch“ und ab Android 13),
   **Miniatur-Look** (Tilt-Shift-Unschärfe oben und unten, nur bei Grafik „Hoch“ und ab Android 12)
@@ -182,26 +206,35 @@ Alle Strecken, Autos und Grafiken sind eigene Entwürfe.
       blaue Nacht
     * Druckwelle, die bei Explosionen das Bild verzerrt
     * Vignette am Bildrand
-* **Extras:** Wer durch eine Überraschungskiste fährt, bekommt per Glücksrad ein Extra, das mit dem
-  Extra-Knopf ausgelöst wird (wer hinten liegt, bekommt eher die starken Extras):
+* **Turbo:** Jedes Auto hat eine **Turbo-Anzeige**, die sich während des Rennens auflädt (beim Driften
+  und Springen schneller). Erst wenn sie voll ist, zündet der Turbo-Knopf; dann brennt der Turbo, bis die
+  Anzeige leer ist. Der **Turbolader** aus der Werkstatt macht den Schub stärker – auf der höchsten Stufe
+  so stark wie das Turbo-Extra.
+* **Extras:** Die Extras schweben als leuchtende **Symbole** über der Fahrbahn – einzeln oder höchstens
+  zu zweit nebeneinander, sodass man ihnen auch ausweichen kann. Man sieht vorher, was man bekommt. Ein
+  neues Extra ersetzt das alte; dasselbe Extra noch einmal **stapelt sich bis 3×** (die Anzeige zeigt
+  „x2“, „x3“). Ausgelöst wird mit dem Extra-Knopf:
+  * **Turbo** – kurzer, kräftiger Schub nach vorn (so stark wie der voll getunte eingebaute Turbo)
   * **Rakete** – folgt der Strecke und sucht sich das nächste Auto vor dir, Explosion wirft es in die Luft
   * **Bombe** – wird nach hinten geworfen, tickt kurz und explodiert (auch bei Berührung)
   * **Blitz** – Blitze schlagen in alle Autos in der Nähe ein und machen sie einige Sekunden lang langsam
   * **Ölfleck** – bleibt hinter dir auf der Fahrbahn liegen, wer drüberfährt, dreht sich
-  * **Turbo** – kurzer Schub nach vorn
   * **Schutzschild** – eine Blase hält einige Sekunden Raketen, Bomben, Blitze, Öl und Störsender ab
   * **Magnet** – zieht dich an das Auto vor dir heran (Windschatten-Sog)
   * **Sprungfeder** – katapultiert dich in die Luft, über Hindernisse und Gegner hinweg
   * **Störsender** – Funkstörung für alle Autos in der Nähe: Lenkung zuckt, Gas setzt aus
+  * **Geist** – einige Sekunden durchscheinend und unverwundbar: keine gegnerische Waffe trifft, und
+    nichts bremst – weder Pfützen, Schlamm, Sand und Schotter noch Öl oder die Krallen der Katze
 
   Die Computergegner setzen die Extras ebenfalls ein. Explosionen hinterlassen Brandflecken.
 * Hindernisse zum Wegschubsen (Hütchen, Fässer, Bälle, Kürbisse …)
-* **Untergründe:** Schlamm bremst, Sand ebenso, Wasser spritzt, Eis/Glibber ist rutschig, tiefes Wasser heißt „Platsch!“
+* **Untergründe:** Schlamm bremst, Sand ebenso, loser Schotter noch mehr, Wasser spritzt, Eis/Glibber ist rutschig, tiefes Wasser heißt „Platsch!“
 * Bestzeiten (Runde und Rennen) werden pro Strecke und Variante gespeichert, Siege pro Strecke
 * **Musik:** Jede Strecke hat ein eigenes, passendes Stück (eigene Kompositionen, live synthetisiert):
   Seerosenteich – gemütlicher Swing mit Marimba, Baustelle – Rock mit Powerchords und Amboss,
-  Bauernhof – Bluegrass mit Banjo und Fiddle, Hinterhof – Surf-Pop, Minigolf – Bossa Nova,
-  Geisterfriedhof – Gruselwalzer mit Cembalo, Orgel und Theremin; dazu Menümusik.
+  Bauernhof – Bluegrass mit Banjo und Fiddle, Garten – Surf-Pop, Kurvenring – schneller Synth-Rock,
+  Minigolf – Bossa Nova, Geisterfriedhof – Gruselwalzer mit Cembalo, Orgel und Theremin,
+  Sprung-Arena – stampfender Big Beat mit Klatschen und Pfiff; dazu Menümusik.
   Musik und Ton lassen sich im Menü getrennt abschalten.
 * **Sound:** summender Elektromotor mit Getriebesingen und Fahrtregler-Pfeifen (abhängig von Tempo und
   Gas), Reifengeräusch je nach Untergrund (Asphalt, Erde, Sand, Gras, Wasser, Schlamm …), Rutschen,
@@ -267,7 +300,7 @@ app/src/main/java/de/rccars/flitzer/
   core/PropPainter, CarRenderer, CritterPainter, StructurePainter  Requisiten, 3D-Autos, Tiere, Brücken/Tunnel
   core/WallPainter, Ambient                                        Streckenbegrenzungen, Animationen (Wasser, Lampen, Wolken, Nebel)
   core/Scenery, TrackTiles, WorldRenderer                          Tiefensortierung, Bildkacheln, Bildaufbau
-  core/Items, ItemPainter                                          Extras (Rakete, Bombe, Blitz, Ölfleck, Turbo, Schild, Magnet, Feder, Störsender)
+  core/Items, ItemPainter                                          Extras als Symbole (Turbo, Rakete, Bombe, Blitz, Ölfleck, Schild, Magnet, Feder, Störsender, Geist)
   core/Particles, SkidMarks, Wakes, Synth, Sfx, Music              Effekte, Spuren, Bugwellen, Sound-Synthese, Musik
 desktop/src/de/rccars/flitzer/desktop/                             Desktop-Fenster, Tests, Screenshots, Icons,
                                                                    SoftShaders (Shader auf der CPU für Screenshots)
@@ -275,10 +308,40 @@ desktop/src/de/rccars/flitzer/desktop/                             Desktop-Fenst
 
 Eine neue Strecke wird in `TrackDefs` wie ein Band um eine Kette frei platzierter Kreise gelegt (`belt(...)`:
 Kreisradius und Vorzeichen bestimmen Kurvenradius und -richtung, die Tangenten dazwischen sind die Geraden;
-daraus wird ein geschlossener Spline). Dazu kommen Brücken, Tunnel, Rampen, Abkürzungen, Zonen (Wasser,
+daraus wird ein geschlossener Spline; `path(...)` legt pro Kreis die Fahrbahnbreite fest). Dazu kommen
+Sprünge über andere Abschnitte (`jump(...)`), versteckte Abkürzungen (`hidden(...)`), Extra-Symbole (`pickups(...)`), Brücken, Tunnel, Rampen, Abkürzungen, Zonen (Wasser,
 Schlamm, Sand, Eis), Tiere, Hindernisse und Deko sowie die Schwierigkeit (`difficulty(stufe, kiTempo, weicheWände)`).
 `./build.sh test` meldet zu enge Kurven, zu nahe Streckenteile oder Hindernisse auf der Fahrbahn und legt
 Plan- und Vorschaubilder unter `build/preview` ab.
+
+## Rennkommentator mit Sprachausgabe: Bewertung
+
+**Kurz: machbar, ohne Bibliotheken und ohne Internet – als abschaltbare Option empfehlenswert, mit
+ein paar Einschränkungen. Noch nicht eingebaut.**
+
+* **Technik:** Android bringt mit `android.speech.tts.TextToSpeech` eine Sprachausgabe mit, die auf
+  fast allen Geräten offline eine deutsche Stimme hat (Google-Sprachdienste oder Herstellerstimme). Das
+  passt zur Regel „keine Bibliotheken, keine Dateien“: Die Sätze entstehen im Code, das Gerät spricht sie.
+  Auf dem Desktop-Testsystem bliebe der Kommentator stumm (nur Textausgabe für die Tests).
+* **Anlässe**, die das Rennen schon kennt: Startampel, Überholmanöver und Führungswechsel, Treffer mit
+  Rakete, Bombe oder Blitz, Katze oder Windmühle erwischt jemanden, Abkürzung gefunden, großer Sprung,
+  Turbo gezündet, letzte Runde, knappe Zieleinfahrt, Rundenrekord, Sieg in der Meisterschaft.
+* **Umsetzung (Aufwand etwa 1–2 Tage):** eine Schnittstelle `Speech` im Kern (Android: TextToSpeech,
+  Desktop: leer), ein `Commentator`, der die Ereignisse des Rennens bewertet und pro Anlass mehrere
+  Satzvarianten mit Fahrernamen kennt („Turbo-Tina zieht vorbei!“), Prioritäten (Führungswechsel vor
+  Hütchen umgefahren) und eine Pause von ein paar Sekunden zwischen zwei Sätzen, damit er nicht
+  dauernd redet. Während er spricht, wird die Musik leiser. Eine Option „Kommentator: Aus / Wenig / Viel“.
+* **Einschränkungen:**
+  * Die Gerätestimme klingt sachlich und etwas roboterhaft, nicht wie ein aufgeregter Sportreporter;
+    Tonhöhe und Tempo lassen sich anheben, Begeisterung nur begrenzt.
+  * Der erste Satz kommt mit etwas Verzögerung (Stimme laden), danach meist nach 0,1–0,3 s. Für
+    schnelle Ereignisse wie Überholmanöver reicht das, für ein „Jetzt!“ genau im Moment nicht.
+  * Ist keine deutsche Stimme installiert, bleibt der Kommentator stumm (die Option zeigt das an).
+  * Bei 3 Gegnern und kurzen Runden passiert viel – ohne strenge Auswahl wird es schnell zu viel
+    Gerede. Die Satzlisten brauchen genug Abwechslung, sonst wiederholt es sich.
+* **Alternative:** vorher aufgenommene Sprachschnipsel klingen lebendiger, widersprechen aber der
+  Regel „keine Dateien“ und vergrößern die App; Sprachsynthese im eigenen Code (wie bei der Musik)
+  wäre kaum verständlich. Darum: Geräte-Sprachausgabe.
 
 ## Grafikbeschleunigung (3D): Bewertung
 

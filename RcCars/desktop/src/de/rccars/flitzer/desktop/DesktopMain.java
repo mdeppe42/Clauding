@@ -64,10 +64,12 @@ public final class DesktopMain {
                 return Game.KEY_PAUSE;
             case KeyEvent.VK_BACK_SPACE:
                 return Game.KEY_BACK;
-            case KeyEvent.VK_CONTROL:
             case KeyEvent.VK_SHIFT:
             case KeyEvent.VK_E:
                 return Game.KEY_FIRE;
+            case KeyEvent.VK_CONTROL:
+            case KeyEvent.VK_T:
+                return Game.KEY_TURBO;
             default:
                 return 0;
         }

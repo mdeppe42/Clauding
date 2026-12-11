@@ -19,7 +19,8 @@ public final class CarShots {
         File out = new File(args.length > 0 ? args[0] : "build/shots/cars.png");
         out.getParentFile().mkdirs();
         DesktopPlatform p = new DesktopPlatform(null);
-        int cols = 9, rows = 4;
+        int cars = CarSpec.ALL.length;
+        int cols = 9, rows = cars + 1;
         float cell = 190, q = 2.6f;
         J2DImage sheet = new J2DImage((int) (cols * cell), (int) (rows * cell), true);
         Gfx g = sheet.graphics();
@@ -27,7 +28,7 @@ public final class CarShots {
         g.fillRect(0, 0, cols * cell, rows * cell);
         Proj.setSun(0, false);
         long t0 = System.nanoTime();
-        for (int r = 0; r < 3; r++) {
+        for (int r = 0; r < cars; r++) {
             CarSpec cs = CarSpec.ALL[r];
             for (int c = 0; c < cols; c++) {
                 Design d = Design.defaults(r);
@@ -37,7 +38,7 @@ public final class CarShots {
                 d.tires = c % 4;
                 d.rims = c % 6;
                 d.spoiler = c % 4;
-                d.antenna = c % 3;
+                d.antenna = c % Design.ANTENNAS.length;
                 d.helmet = (c * 5) % 16;
                 if (c == Design.P_PAINT) {
                     for (int y = 0; y < Design.GH; y++)
@@ -46,7 +47,7 @@ public final class CarShots {
                 }
                 d.touch();
                 int color = CarSpec.COLORS[(c + r * 3) % CarSpec.COLORS.length];
-                CarSprites sp = CarSprites.get(p, cs.style, cs.length, cs.width, color, d, 0, 48, q, 2, r == 2 && c > 5, false);
+                CarSprites sp = CarSprites.get(p, cs.style, cs.length, cs.width, color, d, 0, 48, q, 2, r == cars - 1 && c > 5, false);
                 g.save();
                 g.translate(c * cell + cell / 2, r * cell + cell * 0.62f);
                 g.scale(q, q);
@@ -57,11 +58,11 @@ public final class CarShots {
         }
         // the standard look of the opponents (number, sticker), with mud
         for (int c = 0; c < cols; c++) {
-            CarSpec cs = CarSpec.ALL[c % 3];
+            CarSpec cs = CarSpec.ALL[c % cars];
             CarSprites sp = CarSprites.get(p, cs.style, cs.length, cs.width, CarSpec.COLORS[c % CarSpec.COLORS.length], null,
                     c + 1, 48, q, 2, false, true);
             g.save();
-            g.translate(c * cell + cell / 2, 3 * cell + cell * 0.62f);
+            g.translate(c * cell + cell / 2, cars * cell + cell * 0.62f);
             g.scale(q, q);
             float a = M.PI * 0.25f + c * 0.7f;
             sp.drawBody(g, 0, 0, 0, a, 0, 0, c / (float) (cols - 1), true);

@@ -14,6 +14,10 @@ public final class TrackDef {
     public static final int THEME_YARD = 3;
     public static final int THEME_GOLF = 4;
     public static final int THEME_HAUNT = 5;
+    public static final int THEME_CIRCUIT = 6;
+    public static final int THEME_ARENA = 7;
+    /** Number of themes. */
+    public static final int THEMES = 8;
 
     public final String name;
     public final String subtitle;
@@ -49,6 +53,7 @@ public final class TrackDef {
             case 4:
                 return "Mittel";
             case 5:
+            case 6:
                 return "Schwer";
             default:
                 return "Profi";
@@ -64,6 +69,7 @@ public final class TrackDef {
             case 4:
                 return 0xFFEF6C00;
             case 5:
+            case 6:
                 return 0xFFD32F2F;
             default:
                 return 0xFF6A1B9A;
@@ -204,6 +210,15 @@ public final class TrackDef {
 
     // ------------------------------------------------------------------ track features
 
+    /** Road width along the lap: (fraction, factor of the half width) keys; empty = the same everywhere. */
+    public final ArrayList<float[]> widths = new ArrayList<float[]>();
+
+    /** The road has factor times the normal width at fraction frac (smoothly joined to the next keys). */
+    public TrackDef width(float frac, float factor) {
+        widths.add(new float[]{((frac % 1f) + 1f) % 1f, factor});
+        return this;
+    }
+
     public final ArrayList<float[]> pickups = new ArrayList<float[]>();
 
     public TrackDef pickup(float frac, float lateral) {
@@ -226,6 +241,11 @@ public final class TrackDef {
     }
 
     public final ArrayList<BranchDef> branches = new ArrayList<BranchDef>();
+    /**
+     * Hidden shortcuts: painted as a worn trail through the surroundings instead of a road and left
+     * off the map, so only those who look closely find them.
+     */
+    public boolean hiddenShortcuts;
 
     /** @param width half width as a fraction of the main road's; pts are the waypoints in between */
     public TrackDef shortcut(float fromFrac, float toFrac, float width, float aiChance, float... pts) {
@@ -238,6 +258,17 @@ public final class TrackDef {
 
     public TrackDef bridge(float from, float to, float height, float ramp) {
         bridges.add(new float[]{from, to, height, ramp});
+        return this;
+    }
+
+    /**
+     * Jumps over another part of the track: from, lip, landing top and end of the ramps (fractions of the
+     * lap), height of the lip and of the landing top. Between lip and landing there is no deck.
+     */
+    public final ArrayList<float[]> jumps = new ArrayList<float[]>();
+
+    public TrackDef jump(float from, float lip, float land, float to, float lipZ, float landZ) {
+        jumps.add(new float[]{from, lip, land, to, lipZ, landZ});
         return this;
     }
 

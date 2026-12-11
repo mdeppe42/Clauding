@@ -3,11 +3,12 @@ package de.rccars.flitzer.core;
 /**
  * Track editor: a plan of the garden with the circles the road winds around. Tap to add a circle,
  * drag its middle to move it, drag its rim to resize it; the panel switches the turning direction,
- * the theme and the save slot, and starts a test drive.
+ * the road width, the theme, how the power-ups are placed (automatically or by tapping on the road)
+ * and the save slot, and starts a test drive.
  */
 final class EditorScreen {
     private static final int BACK = 1, SLOT = 10, THEME = 20, R_MINUS = 21, R_PLUS = 22, DIR = 23, REMOVE = 24, SAVE = 25,
-            DELETE = 26, TEST = 27;
+            DELETE = 26, TEST = 27, WIDTH = 28, ITEMS = 29;
     private static final int NONE = 0, MOVE = 1, RADIUS = 2, ADD = 3;
 
     final Ui ui = new Ui();
@@ -18,6 +19,10 @@ final class EditorScreen {
     private int selected = -1;
     private boolean changed;
     private float[] ctrl;
+    /** Centerline with widths, road edges (left then right reversed) for drawing, power-up spots. */
+    private Path path;
+    private float[] band, bandEdge, bandShadow;
+    private java.util.ArrayList<float[]> spots = new java.util.ArrayList<float[]>();
     private String problem;
     private boolean dirty = true;
     private float validateT;
@@ -52,6 +57,35 @@ final class EditorScreen {
         ctrl = null;
     }
 
+    /** Rebuilds the drawing data of the road after a change. */
+    private void rebuild() {
+        ctrl = model.ctrl();
+        path = model.path(ctrl, 0);
+        band = band(path, 0);
+        bandEdge = band(path, 6);
+        bandShadow = band(path, 13);
+        spots = model.itemSpots(path);
+    }
+
+    private static float[] band(Path p, float extra) {
+        int n = p.n;
+        float[] b = new float[(n + 1) * 4];
+        int k = 0;
+        for (int i = 0; i <= n; i++) {
+            int j = i % n;
+            float w = p.w[j] + extra;
+            b[k++] = p.offX(j, -w);
+            b[k++] = p.offY(j, -w);
+        }
+        for (int i = n; i >= 0; i--) {
+            int j = i % n;
+            float w = p.w[j] + extra;
+            b[k++] = p.offX(j, w);
+            b[k++] = p.offY(j, w);
+        }
+        return b;
+    }
+
     private void edited() {
         changed = true;
         touch();
@@ -68,7 +102,7 @@ final class EditorScreen {
             dirty = false;
             validateT = 0.12f;
         }
-        if (ctrl == null) ctrl = model.ctrl();
+        if (ctrl == null) rebuild();
     }
 
     // ------------------------------------------------------------------ drawing
@@ -87,8 +121,9 @@ final class EditorScreen {
         ox = 16 + (aw - Editor.W * s) / 2;
         oy = 96;
         plan(g);
-        Ui.plainText(g, "Tippen: Kreis setzen  ·  Mitte ziehen: verschieben  ·  Rand ziehen: Größe", ox + Editor.W * s / 2,
-                Game.VH - 12, 16, Gfx.ALIGN_CENTER, 0xFF90A4AE, false);
+        String help = model.autoItems ? "Tippen: Kreis setzen  ·  Mitte ziehen: verschieben  ·  Rand ziehen: Größe"
+                : "Auf die Straße tippen: Power-up setzen oder entfernen  ·  daneben: Kreis setzen";
+        Ui.plainText(g, help, ox + Editor.W * s / 2, Game.VH - 12, 16, Gfx.ALIGN_CENTER, 0xFF90A4AE, false);
         panel(g, vw - 286, vw - 16);
     }
 
@@ -112,19 +147,38 @@ final class EditorScreen {
         g.fillRect(Editor.W - b, 0, Editor.W, Editor.H);
 
         float[] c = ctrl;
-        if (c != null && c.length >= 6) {
+        if (c != null && c.length >= 6 && band != null) {
             int n = c.length / 2;
             g.setColor(0x40000000);
-            g.setStrokeWidth(Editor.HW * 2 + 26);
-            g.strokePoly(c, n, true);
+            g.fillPoly(bandShadow, bandShadow.length / 2);
             g.setColor(th.rEdge);
-            g.setStrokeWidth(Editor.HW * 2 + 12);
-            g.strokePoly(c, n, true);
+            g.fillPoly(bandEdge, bandEdge.length / 2);
             g.setColor(th.r2);
-            g.setStrokeWidth(Editor.HW * 2);
-            g.strokePoly(c, n, true);
+            g.fillPoly(band, band.length / 2);
             arrows(g, c, n);
             if (problem == null) startLine(g);
+            // power-ups
+            for (int i = 0; i < spots.size(); i++) {
+                float[] it = spots.get(i);
+                float pr = 15 / s;
+                g.setColor(0x66000000);
+                g.fillCircle(it[0] + 2 / s, it[1] + 3 / s, pr);
+                g.setColor(model.autoItems ? 0xCCFFB300 : 0xFFFFB300);
+                g.fillCircle(it[0], it[1], pr);
+                g.setColor(0xFFFFFFFF);
+                g.setStrokeWidth(2.5f / s);
+                g.strokeCircle(it[0], it[1], pr);
+                g.text("?", it[0], it[1] + 7 / s, 19 / s, Gfx.ALIGN_CENTER, true);
+            }
+            if (!model.autoItems) {
+                // hand-set spots that are no longer on the road
+                for (int i = 0; i < model.items.size(); i++) {
+                    float[] it = model.items.get(i);
+                    if (model.onRoad(path, it[0], it[1])) continue;
+                    g.setColor(0xAAE53935);
+                    g.fillCircle(it[0], it[1], 12 / s);
+                }
+            }
         }
         // circles
         for (int i = 0; i < model.circles.size(); i++) {
@@ -230,56 +284,63 @@ final class EditorScreen {
         Ui.panel(g, l, 22, r, 704, 0xE6F5F7FA);
         float cx = (l + r) / 2, x0 = l + 14, x1 = r - 14;
         int dark = 0xFF37474F, off = 0xFFB0BEC5;
-        Ui.plainText(g, "Speicherplatz", x0, 52, 17, Gfx.ALIGN_LEFT, 0xFF546E7A, true);
+        Ui.plainText(g, "Speicherplatz", x0, 46, 16, Gfx.ALIGN_LEFT, 0xFF546E7A, true);
         float pw = (x1 - x0 - 16) / 3;
         for (int i = 0; i < Editor.SLOTS; i++) {
             float pl = x0 + i * (pw + 8);
             boolean has = game.hasTrack(TrackDefs.count() + i);
-            Ui.pill(g, ui, SLOT + i, pl, 62, pl + pw, 104, String.valueOf(i + 1), i == slot ? 0xFF00897B : (has ? 0xFF607D8B : 0xFFB0BEC5),
+            Ui.pill(g, ui, SLOT + i, pl, 54, pl + pw, 92, String.valueOf(i + 1), i == slot ? 0xFF00897B : (has ? 0xFF607D8B : 0xFFB0BEC5),
                     0xFFFFFFFF, 20);
             if (has) {
                 g.setColor(0xFFFFD740);
-                g.fillCircle(pl + pw - 14, 74, 4.5f);
+                g.fillCircle(pl + pw - 14, 66, 4.5f);
             }
         }
-        Ui.plainText(g, "Thema", x0, 134, 17, Gfx.ALIGN_LEFT, 0xFF546E7A, true);
-        Ui.pill(g, ui, THEME, x0, 144, x1, 188, Editor.THEME_NAMES[model.theme], dark, 0xFFFFFFFF, 20);
+        Ui.plainText(g, "Thema", x0, 116, 16, Gfx.ALIGN_LEFT, 0xFF546E7A, true);
+        Ui.pill(g, ui, THEME, x0, 124, x1, 162, Editor.THEME_NAMES[model.theme], dark, 0xFFFFFFFF, 19);
 
         boolean sel = selected >= 0 && selected < model.circles.size();
-        Ui.plainText(g, sel ? "Kreis " + (selected + 1) : "Kreis antippen", x0, 218, 17, Gfx.ALIGN_LEFT,
+        Ui.plainText(g, sel ? "Kreis " + (selected + 1) : "Kreis antippen", x0, 188, 16, Gfx.ALIGN_LEFT,
                 0xFF546E7A, true);
         float hw = (x1 - x0 - 8) / 2;
         int c1 = sel ? dark : off;
-        Ui.pill(g, ui, R_MINUS, x0, 228, x0 + hw, 272, "Kleiner", c1, 0xFFFFFFFF, 19);
-        Ui.pill(g, ui, R_PLUS, x1 - hw, 228, x1, 272, "Größer", c1, 0xFFFFFFFF, 19);
-        String dir = sel ? (model.circles.get(selected)[2] > 0 ? "Rechtskurve" : "Linkskurve") : "Richtung";
+        Ui.pill(g, ui, R_MINUS, x0, 196, x0 + hw, 234, "Kleiner", c1, 0xFFFFFFFF, 18);
+        Ui.pill(g, ui, R_PLUS, x1 - hw, 196, x1, 234, "Größer", c1, 0xFFFFFFFF, 18);
+        String dir = sel ? (model.circles.get(selected)[2] > 0 ? "Rechts" : "Links") : "Richtung";
         int dc = sel ? (model.circles.get(selected)[2] > 0 ? 0xFF1E88E5 : 0xFFEF6C00) : off;
-        Ui.pill(g, ui, DIR, x0, 282, x1, 326, dir, dc, 0xFFFFFFFF, 19);
+        Ui.pill(g, ui, DIR, x0, 242, x0 + hw, 280, dir, dc, 0xFFFFFFFF, 18);
+        String wn = sel ? Editor.WIDTH_NAMES[model.widthStep(selected)] : "Breite";
+        int wc = sel ? new int[]{0xFF8E24AA, 0xFF546E7A, 0xFF00897B}[model.widthStep(selected)] : off;
+        Ui.pill(g, ui, WIDTH, x1 - hw, 242, x1, 280, wn, wc, 0xFFFFFFFF, 18);
         boolean canRemove = sel && model.circles.size() > Editor.MIN_CIRCLES;
-        Ui.pill(g, ui, REMOVE, x0, 336, x1, 380, "Kreis entfernen", canRemove ? 0xFF8D6E63 : off, 0xFFFFFFFF, 19);
+        Ui.pill(g, ui, REMOVE, x0, 288, x1, 326, "Kreis entfernen", canRemove ? 0xFF8D6E63 : off, 0xFFFFFFFF, 18);
+
+        Ui.plainText(g, "Power-ups", x0, 352, 16, Gfx.ALIGN_LEFT, 0xFF546E7A, true);
+        String im = model.autoItems ? "Automatisch" : "Von Hand (" + model.items.size() + ")";
+        Ui.pill(g, ui, ITEMS, x0, 360, x1, 398, im, model.autoItems ? 0xFFFF8F00 : 0xFF6D4C41, 0xFFFFFFFF, 18);
 
         // status
-        float sy = 396;
+        float sy = 410;
         boolean ok = problem == null;
         int box = ok ? 0x2243A047 : (flashT > 0 && (int) (flashT * 8) % 2 == 0 ? 0x55E53935 : 0x22E53935);
         g.setColor(box);
-        g.fillRoundRect(x0, sy, x1, sy + 86, 14);
+        g.fillRoundRect(x0, sy, x1, sy + 82, 14);
         if (ok) {
-            Ui.plainText(g, "Fahrbereit", cx, sy + 30, 21, Gfx.ALIGN_CENTER, 0xFF2E7D32, true);
-            Ui.plainText(g, "Rundenlänge: " + Math.round(model.lapLength * 0.008f) + " m", cx, sy + 56, 15,
+            Ui.plainText(g, "Fahrbereit", cx, sy + 28, 21, Gfx.ALIGN_CENTER, 0xFF2E7D32, true);
+            Ui.plainText(g, "Rundenlänge: " + Math.round(model.lapLength * 0.008f) + " m", cx, sy + 52, 15,
                     Gfx.ALIGN_CENTER, 0xFF455A64, false);
             String st = savedT > 0 ? "Gespeichert" : (changed ? "Noch nicht gespeichert" : "");
-            Ui.plainText(g, st, cx, sy + 76, 15, Gfx.ALIGN_CENTER, 0xFF00897B, true);
+            Ui.plainText(g, st, cx, sy + 72, 15, Gfx.ALIGN_CENTER, 0xFF00897B, true);
         } else {
-            Ui.plainText(g, "Noch nicht fahrbar", cx, sy + 30, 20, Gfx.ALIGN_CENTER, 0xFFC62828, true);
-            wrap(g, problem, cx, sy + 56, 16, 0xFF455A64);
+            Ui.plainText(g, "Noch nicht fahrbar", cx, sy + 28, 20, Gfx.ALIGN_CENTER, 0xFFC62828, true);
+            wrap(g, problem, cx, sy + 52, 16, 0xFF455A64);
         }
-        Ui.pill(g, ui, SAVE, x0, 496, x0 + hw, 542, "Speichern", ok ? 0xFF1565C0 : off, 0xFFFFFFFF, 19);
-        Ui.pill(g, ui, DELETE, x1 - hw, 496, x1, 542, confirmT > 0 ? "Sicher?" : "Löschen", confirmT > 0 ? 0xFFC62828 : 0xFF78909C,
+        Ui.pill(g, ui, SAVE, x0, 504, x0 + hw, 546, "Speichern", ok ? 0xFF1565C0 : off, 0xFFFFFFFF, 19);
+        Ui.pill(g, ui, DELETE, x1 - hw, 504, x1, 546, confirmT > 0 ? "Sicher?" : "Löschen", confirmT > 0 ? 0xFFC62828 : 0xFF78909C,
                 0xFFFFFFFF, 19);
-        Ui.pill(g, ui, TEST, x0, 562, x1, 628, "Testfahrt", ok ? 0xFF43A047 : off, 0xFFFFFFFF, 30);
-        Ui.plainText(g, "Gespeicherte Strecken stehen", cx, 664, 14, Gfx.ALIGN_CENTER, 0xFF78909C, false);
-        Ui.plainText(g, "im Menü nach den sechs festen.", cx, 684, 14, Gfx.ALIGN_CENTER, 0xFF78909C, false);
+        Ui.pill(g, ui, TEST, x0, 558, x1, 620, "Testfahrt", ok ? 0xFF43A047 : off, 0xFFFFFFFF, 30);
+        Ui.plainText(g, "Gespeicherte Strecken stehen", cx, 660, 14, Gfx.ALIGN_CENTER, 0xFF78909C, false);
+        Ui.plainText(g, "im Menü nach den acht festen.", cx, 680, 14, Gfx.ALIGN_CENTER, 0xFF78909C, false);
     }
 
     /** Draws a message on up to two lines. */
@@ -324,6 +385,25 @@ final class EditorScreen {
                     return;
                 }
                 model.circles.get(selected)[2] *= -1;
+                edited();
+                break;
+            case WIDTH: {
+                if (!sel) {
+                    deny();
+                    return;
+                }
+                int k = (model.widthStep(selected) + 1) % Editor.WIDTHS.length;
+                model.circles.get(selected)[3] = Editor.WIDTHS[k];
+                edited();
+                break;
+            }
+            case ITEMS:
+                model.autoItems = !model.autoItems;
+                if (!model.autoItems && model.items.isEmpty() && path != null) {
+                    // start from the automatic spots, so there is something to move around
+                    java.util.ArrayList<float[]> auto = new Editor().itemSpotsOf(model, path);
+                    for (int i = 0; i < auto.size(); i++) model.items.add(auto.get(i).clone());
+                }
                 edited();
                 break;
             case REMOVE:
@@ -485,6 +565,26 @@ final class EditorScreen {
         if (px < 0 || py < 0 || px > Editor.W || py > Editor.H) {
             selected = -1;
             return;
+        }
+        if (!model.autoItems && path != null) {
+            // power-ups by hand: a tap on a spot removes it, a tap on the road adds one
+            int hit = model.itemNear(px, py, 28 / s);
+            if (hit >= 0) {
+                model.items.remove(hit);
+                edited();
+                game.sfx(Sfx.CLICK, 0.8f);
+                return;
+            }
+            if (model.onRoad(path, px, py)) {
+                if (model.items.size() >= Editor.MAX_ITEMS) {
+                    deny();
+                    return;
+                }
+                model.items.add(new float[]{px, py});
+                edited();
+                game.sfx(Sfx.GOT, 0.6f);
+                return;
+            }
         }
         if (selected >= 0) {
             // first tap on empty ground only deselects

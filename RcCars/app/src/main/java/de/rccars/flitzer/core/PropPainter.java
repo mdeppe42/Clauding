@@ -26,6 +26,10 @@ public final class PropPainter {
                 return 30;
             case Obstacle.LANTERN:
                 return 40;
+            case Obstacle.FLOODLIGHT:
+                return 46;
+            case Obstacle.MERMAID:
+                return o.r + 22;
             case Obstacle.REEDS:
                 return o.r + 14;
             default:
@@ -43,6 +47,10 @@ public final class PropPainter {
             case Obstacle.EXCAVATOR:
                 return o.height + 60;
             case Obstacle.LANTERN:
+                return o.height + 30;
+            case Obstacle.FLOODLIGHT:
+                return o.height + 26;
+            case Obstacle.GRANDSTAND:
                 return o.height + 30;
             default:
                 return o.height + 12;
@@ -70,6 +78,10 @@ public final class PropPainter {
             case Obstacle.LANTERN:
             case Obstacle.SIGN:
                 G3.shadow(g, o.x + h * 0.3f * Proj.SX, o.y + h * 0.3f * Proj.SY, 14, 10, 0.3f);
+                return;
+            case Obstacle.FLOODLIGHT:
+                G3.shadow(g, o.x + h * 0.35f * Proj.SX, o.y + h * 0.35f * Proj.SY, 30, 14, 0.25f);
+                G3.shadow(g, o.x + 4, o.y + 4, 12, 10, 0.35f);
                 return;
             default:
                 break;
@@ -265,6 +277,21 @@ public final class PropPainter {
                 break;
             case Obstacle.PILLAR:
                 G3.box(g, x, y, 0, r, r, h, c != 0 ? c : 0xFF8D8A84);
+                break;
+            case Obstacle.TIRESTACK:
+                tireStack(g, x, y, r, h, c, v);
+                break;
+            case Obstacle.FLOODLIGHT:
+                floodlight(g, x, y, h, time + v);
+                break;
+            case Obstacle.GRANDSTAND:
+                grandstand(g, o, time);
+                break;
+            case Obstacle.BILLBOARD:
+                billboard(g, o);
+                break;
+            case Obstacle.MERMAID:
+                mermaid(g, x, y, r, time + v * 1.7f);
                 break;
             default:
                 G3.box(g, x, y, 0, o.hw, o.hh, h, 0xFF888888);
@@ -1193,5 +1220,236 @@ public final class PropPainter {
         P[5] = cy - 18;
         g.setColor(0xFF263238);
         g.fillPoly(P, 3);
+    }
+
+    // ------------------------------------------------------------------ race circuit, arena, mermaid
+
+    /** Stack of old tyres, now and then painted red and white. */
+    private static void tireStack(Gfx g, float x, float y, float r, float h, int col, int v) {
+        int n = Math.max(2, Math.round(h / 8f));
+        float th = h / n;
+        for (int k = 0; k < n; k++) {
+            float z = k * th;
+            float dx = ((k * 7 + v * 3) % 5 - 2) * 0.8f;
+            int c = col != 0 && (k + v) % 2 == 0 ? col : 0xFF26272B;
+            G3.cylinder(g, x + dx, y, z, r, th - 0.6f, c, Proj.lit(c, 1.2f));
+        }
+        float ct = G3.vy(y, h);
+        g.setColor(0xFF111114);
+        g.fillOval(x, ct, r * 0.5f, r * 0.5f * Proj.K);
+        g.setColor(0x33FFFFFF);
+        g.setStrokeWidth(1.2f);
+        g.strokeCircle(x, ct, r * 0.78f);
+    }
+
+    /** A tall light mast with a bank of lamps that glows. */
+    private static void floodlight(Gfx g, float x, float y, float h, float time) {
+        float base = G3.vy(y, 0), top = G3.vy(y, h);
+        g.linearGradient(x - 4, 0, 0xFF9EA4AA, x + 4, 0, 0xFF5D6369);
+        g.fillRect(x - 3.5f, top + 10, x + 3.5f, base);
+        g.setColor(0xFF4A5056);
+        g.fillRect(x - 6, base - 6, x + 6, base);
+        // lattice steps
+        g.setColor(0x55000000);
+        g.setStrokeWidth(1f);
+        for (float yy = top + 24; yy < base - 10; yy += 14) g.line(x - 3.5f, yy, x + 3.5f, yy - 6);
+        // lamp bank
+        g.setColor(0xFF37474F);
+        g.fillRoundRect(x - 26, top - 12, x + 26, top + 12, 3);
+        float flick = 0.92f + 0.08f * M.sin(time * 3.1f);
+        g.radialGradient(x, top + 6, 70, M.alpha(0xFFFFF8E1, 0.32f * flick), 0x00FFF8E1);
+        g.fillCircle(x, top + 6, 70);
+        for (int row = 0; row < 2; row++) {
+            for (int k = 0; k < 4; k++) {
+                float lx = x - 19 + k * 12.6f, ly = top - 5 + row * 11;
+                g.setColor(0xFFFFFDE7);
+                g.fillCircle(lx, ly, 4.2f);
+                g.setColor(0x88FFFFFF);
+                g.fillCircle(lx - 1.2f, ly - 1.2f, 1.6f);
+            }
+        }
+    }
+
+    private static final int[] FANS = {0xFFE53935, 0xFF1E88E5, 0xFFFDD835, 0xFF43A047, 0xFFFFFFFF, 0xFF8E24AA, 0xFFFF7043};
+
+    /** Covered stand with rows of tiny toy spectators who cheer and wave. */
+    private static void grandstand(Gfx g, Obstacle o, float time) {
+        float x = o.x, y = o.y, hw = o.hw, hh = o.hh, h = o.height;
+        int rows = 5;
+        float step = hh * 2 / rows;
+        // stepped concrete, the back row highest
+        for (int k = 0; k < rows; k++) {
+            float yy = y - hh + step * (k + 0.5f);
+            float zz = h * 0.55f * (rows - k) / rows;
+            G3.box(g, x, yy, 0, hw, step * 0.5f, zz, 0xFFB0B4B8);
+            // spectators on this step
+            float sy = G3.vy(yy, zz);
+            int n = Math.max(3, (int) (hw * 2 / 9));
+            for (int q = 0; q < n; q++) {
+                float sx = x - hw + 5 + q * (hw * 2 - 10) / Math.max(1, n - 1);
+                int seed = q * 31 + k * 17 + o.variant * 7;
+                if (seed % 7 == 3) continue;
+                float jump = M.sin(time * (5f + seed % 3) + seed) > 0.75f ? 3f : 0f;
+                g.setColor(FANS[seed % FANS.length]);
+                g.fillRoundRect(sx - 3, sy - 9 - jump, sx + 3, sy - 2 - jump, 1.5f);
+                g.setColor((seed & 1) == 0 ? 0xFFFFCC9E : 0xFF8D5A3B);
+                g.fillCircle(sx, sy - 11.5f - jump, 2.6f);
+                if (jump > 0 && (seed & 2) != 0) {
+                    g.setColor(FANS[(seed + 2) % FANS.length]);
+                    g.fillRect(sx + 2, sy - 22 - jump, sx + 3.4f, sy - 12 - jump);
+                    g.fillRect(sx + 3.4f, sy - 22 - jump, sx + 10, sy - 17 - jump);
+                }
+            }
+        }
+        // roof on posts
+        float rz = h;
+        g.setColor(0xFF607D8B);
+        g.setStrokeWidth(3f);
+        for (int s = -1; s <= 1; s += 2) {
+            float px = x + s * (hw - 3);
+            g.line(px, G3.vy(y - hh + 2, 0), px, G3.vy(y - hh + 2, rz));
+        }
+        P[0] = x - hw - 6;
+        P[1] = G3.vy(y - hh - 6, rz);
+        P[2] = x + hw + 6;
+        P[3] = G3.vy(y - hh - 6, rz);
+        P[4] = x + hw + 6;
+        P[5] = G3.vy(y + hh * 0.1f, rz - 8);
+        P[6] = x - hw - 6;
+        P[7] = G3.vy(y + hh * 0.1f, rz - 8);
+        int roof = o.color != 0 ? o.color : 0xFFD32F2F;
+        g.linearGradient(x, P[1], Proj.lit(roof, 1.15f), x, P[5], Proj.lit(roof, 0.8f));
+        g.fillPoly(P, 4);
+        g.setColor(0xCCFFFFFF);
+        g.setStrokeWidth(2f);
+        for (float sx = x - hw; sx < x + hw; sx += 22) g.line(sx, P[5] - 1, sx + 6, P[1] + 1);
+    }
+
+    private static final String[] ADS = {"TURBO", "FLITZER", "SPEED", "VOLLGAS", "RC"};
+    private static final int[] AD_COLORS = {0xFF1565C0, 0xFFE53935, 0xFF2E7D32, 0xFFFF8F00, 0xFF6A1B9A};
+
+    /** An advertising board on two legs facing the track. */
+    private static void billboard(Gfx g, Obstacle o) {
+        float x = o.x, y = o.y, hw = o.hw, h = o.height;
+        boolean along = o.hw >= o.hh;
+        float w = along ? hw : o.hh;
+        int k = o.variant + (Math.round(o.x / 97f) & 3);
+        int col = o.color != 0 ? o.color : AD_COLORS[k % AD_COLORS.length];
+        float z0 = h * 0.3f;
+        g.setColor(0xFF455A64);
+        g.setStrokeWidth(3f);
+        g.line(x - w * 0.7f, G3.vy(y, 0), x - w * 0.7f, G3.vy(y, z0));
+        g.line(x + w * 0.7f, G3.vy(y, 0), x + w * 0.7f, G3.vy(y, z0));
+        float top = G3.vy(y, h), bot = G3.vy(y, z0);
+        if (!along) {
+            // seen from the side: a thin slab
+            G3.box(g, x, y, z0, 3, o.hh, h - z0, col);
+            return;
+        }
+        g.setColor(0xFFECEFF1);
+        g.fillRect(x - w - 2, top - 2, x + w + 2, bot + 2);
+        g.linearGradient(x, top, Proj.lit(col, 1.2f), x, bot, Proj.lit(col, 0.85f));
+        g.fillRect(x - w, top, x + w, bot);
+        g.setColor(0x44FFFFFF);
+        P[0] = x - w;
+        P[1] = top;
+        P[2] = x - w * 0.2f;
+        P[3] = top;
+        P[4] = x - w * 0.55f;
+        P[5] = bot;
+        P[6] = x - w;
+        P[7] = bot;
+        g.fillPoly(P, 4);
+        g.setColor(0xFFFFFFFF);
+        float size = Math.min((bot - top) * 0.72f, w * 2 / Math.max(3, ADS[k % ADS.length].length()) * 1.5f);
+        g.text(ADS[k % ADS.length], x, (top + bot) / 2 + size * 0.36f, size, Gfx.ALIGN_CENTER, true);
+    }
+
+    /** A mermaid sitting on a rock in the pond, combing her hair and waving her tail fin. */
+    private static void mermaid(Gfx g, float x, float y, float r, float time) {
+        // rock
+        G3.ellipsoid(g, x, y, r * 0.35f, r, r * 0.85f, r * 0.55f, 0xFF8C8F92);
+        g.setColor(0x33FFFFFF);
+        g.fillOval(x - r * 0.3f, G3.vy(y, r * 0.75f), r * 0.35f, r * 0.12f);
+        float seat = r * 0.8f;
+        float by = G3.vy(y, seat);
+        // tail curling down the rock with a fin that flicks
+        float flick = M.sin(time * 2.2f) * 0.35f;
+        g.setColor(0xFF1E9E8A);
+        P[0] = x - 4;
+        P[1] = by - 2;
+        P[2] = x + 9;
+        P[3] = by - 3;
+        P[4] = x + r * 0.75f;
+        P[5] = by + 10;
+        P[6] = x + r * 0.9f;
+        P[7] = by + 16;
+        P[8] = x + r * 0.55f;
+        P[9] = by + 13;
+        P[10] = x + 2;
+        P[11] = by + 7;
+        g.fillPoly(P, 6);
+        g.setColor(0x5539D1B4);
+        for (int k = 0; k < 4; k++) g.fillCircle(x + 4 + k * r * 0.17f, by + 2 + k * 2.6f, 1.8f);
+        float fx = x + r * 0.9f, fy = by + 16;
+        g.save();
+        g.translate(fx, fy);
+        g.rotate(flick);
+        g.setColor(0xFF26C6A9);
+        P[0] = 0;
+        P[1] = 0;
+        P[2] = 12;
+        P[3] = -9;
+        P[4] = 9;
+        P[5] = 1;
+        P[6] = 14;
+        P[7] = 8;
+        g.fillPoly(P, 4);
+        g.restore();
+        // body
+        float ty = by - 20;
+        g.setColor(0xFFFFCFA8);
+        g.fillRoundRect(x - 5.5f, ty, x + 5.5f, by - 1, 4);
+        // shell top
+        g.setColor(0xFFB39DDB);
+        g.fillCircle(x - 2.6f, ty + 5, 2.8f);
+        g.fillCircle(x + 2.6f, ty + 5, 2.8f);
+        // arm raised, combing the hair
+        float wave = M.sin(time * 3.4f) * 2.5f;
+        g.setColor(0xFFFFCFA8);
+        g.setStrokeWidth(3f);
+        g.line(x + 5, ty + 3, x + 10, ty - 6 + wave);
+        g.line(x - 5, ty + 3, x - 9, ty + 12);
+        g.setColor(0xFFFFD54F);
+        g.fillRect(x + 8, ty - 9 + wave, x + 13, ty - 7 + wave);
+        // head and long red hair
+        float hy = ty - 6;
+        g.setColor(0xFFD84315);
+        P[0] = x - 7;
+        P[1] = hy - 3;
+        P[2] = x + 7;
+        P[3] = hy - 3;
+        P[4] = x + 6;
+        P[5] = hy + 14 + M.sin(time * 1.5f) * 1.5f;
+        P[6] = x - 8;
+        P[7] = hy + 16;
+        g.fillPoly(P, 4);
+        g.setColor(0xFFFFCFA8);
+        g.fillCircle(x, hy, 5.6f);
+        g.setColor(0xFFD84315);
+        g.fillOval(x, hy - 3.5f, 6.4f, 3.4f);
+        g.setColor(0xFF263238);
+        g.fillCircle(x - 2, hy + 0.5f, 0.9f);
+        g.fillCircle(x + 2, hy + 0.5f, 0.9f);
+        // sparkles on the water now and then
+        float tw = M.sin(time * 4.3f);
+        if (tw > 0.7f) {
+            float k2 = (tw - 0.7f) * 3.3f;
+            g.setColor(M.alpha(0xFFFFFFFF, k2));
+            g.setStrokeWidth(1.2f);
+            float sx = x - r * 1.1f, sy = G3.vy(y + r * 0.4f, 0);
+            g.line(sx - 4 * k2, sy, sx + 4 * k2, sy);
+            g.line(sx, sy - 4 * k2, sx, sy + 4 * k2);
+        }
     }
 }

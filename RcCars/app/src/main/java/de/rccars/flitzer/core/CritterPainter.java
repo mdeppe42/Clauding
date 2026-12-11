@@ -24,6 +24,8 @@ public final class CritterPainter {
                 return 60;
             case Critter.GHOST:
                 return c.z + 50;
+            case Critter.CAT:
+                return 150;
             default:
                 return c.z + 30;
         }
@@ -39,6 +41,8 @@ public final class CritterPainter {
                 return 60;
             case Critter.PIT:
                 return c.r * 2.8f;
+            case Critter.CAT:
+                return Critter.CAT_REACH + 40;
             default:
                 return c.r + 14;
         }
@@ -63,6 +67,10 @@ public final class CritterPainter {
             case Critter.HAND:
                 return;
             case Critter.DUCK:
+                return;
+            case Critter.CAT:
+                G3.shadow(g, c.hx + 60 * Proj.SX - c.rdx * 4, c.hy + 60 * Proj.SY - c.rdy * 4, 46, 40, 0.4f);
+                if (c.state == 1) G3.shadow(g, c.pawX + c.pawZ * Proj.SX, c.pawY + c.pawZ * Proj.SY, 12, 10, 0.3f);
                 return;
             case Critter.ROLLER:
                 G3.shadowRot(g, c.x + 20, c.y + 22, c.trackAng, 46, 38, 0.45f);
@@ -372,7 +380,143 @@ public final class CritterPainter {
         g.line(hx - ca * 4 - sa * 5, G3.vy(hy - sa * 4 + ca * 5, z + 21), hx - ca * 4 + sa * 5, G3.vy(hy - sa * 4 - ca * 5, z + 21));
     }
 
+    /**
+     * The big garden cat, sitting upright and facing the road: ginger tabby with a white chest, muzzle and
+     * paws; the head follows the cars, the tail swishes, one front leg strikes.
+     */
     private static void cat(Gfx g, Critter c, float time) {
+        float x = c.hx, y = c.hy, a = c.a;
+        float ca = M.cos(a), sa = M.sin(a);
+        float sx = -sa, sy = ca;
+        int fur = 0xFFD9893A, dark = 0xFFA45A20, white = 0xFFF5EDE0, pink = 0xFFF2A0A8;
+        boolean back = sa < -0.3f; // seen from behind: the tail is in front
+        if (!back) catTail(g, c, x, y, ca, sa, sx, sy, time, fur, dark);
+        // haunches and hind paws
+        for (int s = -1; s <= 1; s += 2) G3.ellipsoidRot(g, x - ca * 6 + sx * s * 22, y - sa * 6 + sy * s * 22, 8, a, 16, 7, 7, white);
+        G3.ellipsoidRot(g, x - ca * 12, y - sa * 12, 26, a, 32, 30, 26, fur);
+        g.setColor(0x55000000 | (dark & 0xFFFFFF));
+        g.setStrokeWidth(3.5f);
+        for (int k = -1; k <= 1; k++) {
+            float px = x - ca * (12 + k * 10), py = y - sa * (12 + k * 10);
+            g.line(px - sx * 24, G3.vy(py - sy * 24, 30), px - sx * 8, G3.vy(py - sy * 8, 46));
+            g.line(px + sx * 24, G3.vy(py + sy * 24, 30), px + sx * 8, G3.vy(py + sy * 8, 46));
+        }
+        // upright chest
+        G3.ellipsoidRot(g, x + ca * 8, y + sa * 8, 58, a, 20, 22, 34, fur);
+        G3.ellipsoidRot(g, x + ca * 20, y + sa * 20, 56, a, 8, 13, 24, white);
+        // front legs: one strikes
+        for (int s = -1; s <= 1; s += 2) {
+            float shx = x + ca * 18 + sx * s * 11, shy = y + sa * 18 + sy * s * 11;
+            float fx, fy, fz;
+            if (c.state == 1 && s == c.pawSide) {
+                fx = c.pawX;
+                fy = c.pawY;
+                fz = c.pawZ;
+            } else {
+                fx = x + ca * 32 + sx * s * 11;
+                fy = y + sa * 32 + sy * s * 11;
+                fz = 0;
+            }
+            g.setColor(fur);
+            g.setStrokeWidth(12f);
+            g.line(shx, G3.vy(shy, 62), fx, G3.vy(fy, fz + 6));
+            G3.ellipsoidRot(g, fx, fy, fz + 5, a, 9, 8, 5, white);
+            if (c.state == 1 && s == c.pawSide && c.val > 0.4f) {
+                // claws out
+                g.setColor(0xFFFFFFFF);
+                g.setStrokeWidth(1.6f);
+                for (int k = -1; k <= 1; k++) {
+                    float bx = fx + ca * 8 + sx * k * 4, by = fy + sa * 8 + sy * k * 4;
+                    g.line(bx, G3.vy(by, fz + 5), bx + ca * 5, G3.vy(by + sa * 5, fz + 3));
+                }
+            }
+        }
+        // head
+        float ha = a + c.catLook;
+        float hca = M.cos(ha), hsa = M.sin(ha), hsx = -hsa, hsy = hca;
+        float hx = x + ca * 16, hy = y + sa * 16, hz = 104;
+        boolean face = hsa > -0.35f;
+        for (int s = -1; s <= 1; s += 2) {
+            // ears
+            float ex = hx + hsx * s * 12 - hca * 3, ey = hy + hsy * s * 12 - hsa * 3;
+            P[0] = ex - hsx * s * 8;
+            P[1] = G3.vy(ey - hsy * s * 8, hz + 12);
+            P[2] = ex + hsx * s * 7;
+            P[3] = G3.vy(ey + hsy * s * 7, hz + 10);
+            P[4] = ex + hsx * s * 2;
+            P[5] = G3.vy(ey + hsy * s * 2, hz + 34);
+            g.setColor(fur);
+            g.fillPoly(P, 3);
+            if (face) {
+                P[0] = ex - hsx * s * 4 + hca * 1.5f;
+                P[1] = G3.vy(ey - hsy * s * 4 + hsa * 1.5f, hz + 14);
+                P[2] = ex + hsx * s * 4 + hca * 1.5f;
+                P[3] = G3.vy(ey + hsy * s * 4 + hsa * 1.5f, hz + 13);
+                P[4] = ex + hsx * s * 1.5f + hca * 1.5f;
+                P[5] = G3.vy(ey + hsy * s * 1.5f + hsa * 1.5f, hz + 28);
+                g.setColor(pink);
+                g.fillPoly(P, 3);
+            }
+        }
+        G3.sphere(g, hx, hy, hz, 21, fur);
+        // forehead stripes
+        g.setColor(0x88000000 | (dark & 0xFFFFFF));
+        g.setStrokeWidth(2.5f);
+        for (int k = -1; k <= 1; k++) {
+            float bx = hx + hsx * k * 6 + hca * 6, by = hy + hsy * k * 6 + hsa * 6;
+            g.line(bx, G3.vy(by, hz + 18), bx - hca * 4, G3.vy(by - hsa * 4, hz + 10));
+        }
+        if (face) {
+            float mx = hx + hca * 15, my = hy + hsa * 15;
+            G3.ellipsoidRot(g, mx, my, hz - 7, ha, 8, 11, 7, white);
+            for (int s = -1; s <= 1; s += 2) {
+                float ex = hx + hca * 14 + hsx * s * 8, ey = hy + hsa * 14 + hsy * s * 8;
+                float evy = G3.vy(ey, hz + 4);
+                g.setColor(0xFF9CCC3C);
+                g.fillOval(ex, evy, 4.2f, 3.6f);
+                g.setColor(0xFF1B1B1B);
+                g.fillOval(ex + hca * 0.8f, evy, 1.1f, 3.2f);
+                g.setColor(0xCCFFFFFF);
+                g.fillCircle(ex - 1.2f, evy - 1.2f, 0.9f);
+                // whiskers
+                g.setColor(0xCCFFFFFF);
+                g.setStrokeWidth(0.9f);
+                for (int k = 0; k < 3; k++) {
+                    float wx = mx + hsx * s * 5, wy = my + hsy * s * 5;
+                    g.line(wx, G3.vy(wy, hz - 6), wx + hsx * s * 18 + hca * 3, G3.vy(wy + hsy * s * 18 + hsa * 3, hz - 3 - k * 3));
+                }
+            }
+            g.setColor(pink);
+            g.fillCircle(mx + hca * 6, G3.vy(my + hsa * 6, hz - 2), 2.6f);
+            if (c.state == 1) {
+                // hissing: an open mouth
+                g.setColor(0xFF5A1F24);
+                g.fillOval(mx + hca * 6, G3.vy(my + hsa * 6, hz - 10), 4f, 2.6f);
+            }
+        }
+        if (back) catTail(g, c, x, y, ca, sa, sx, sy, time, fur, dark);
+    }
+
+    private static void catTail(Gfx g, Critter c, float x, float y, float ca, float sa, float sx, float sy, float time,
+                                int fur, int dark) {
+        float sw = M.sin(time * (c.state == 1 ? 9f : 2.4f) + c.phase) * (c.state == 0 ? 0.6f : 1.1f);
+        float px = x - ca * 38, py = y - sa * 38, pz = 8;
+        g.setStrokeWidth(10f);
+        for (int k = 1; k <= 8; k++) {
+            float f = k / 8f;
+            float ang = sw * f * 1.6f;
+            float nx = x - ca * (38 + 30 * f) + sx * M.sin(ang) * 34 * f;
+            float ny = y - sa * (38 + 30 * f) + sy * M.sin(ang) * 34 * f;
+            float nz = 8 + 34 * f * f;
+            g.setColor(k > 6 ? dark : fur);
+            g.line(px, G3.vy(py, pz), nx, G3.vy(ny, nz));
+            px = nx;
+            py = ny;
+            pz = nz;
+        }
+    }
+
+    private static void smallCat(Gfx g, Critter c, float time) {
         float x = c.x, y = c.y, z = c.z, a = c.a;
         float ca = M.cos(a), sa = M.sin(a);
         boolean walk = c.state == 1 || c.state == 3;
