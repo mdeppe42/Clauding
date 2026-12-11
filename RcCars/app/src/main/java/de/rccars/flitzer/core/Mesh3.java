@@ -10,8 +10,8 @@ import de.rccars.flitzer.core.gl.GlMesh;
  */
 public final class Mesh3 {
     public static final int STRIDE = 8;
-    /** Material kinds: matte, glossy (paint, plastic), foliage (swaying, soft light), lamp (unlit), metal. */
-    public static final int MATTE = 0, GLOSSY = 1, FOLIAGE = 2, LAMP = 3, METAL = 4;
+    /** Material kinds: matte, glossy (paint, plastic), foliage (swaying, soft light), lamp (unlit), metal, glow (lit and shining). */
+    public static final int MATTE = 0, GLOSSY = 1, FOLIAGE = 2, LAMP = 3, METAL = 4, GLOW = 5;
 
     private int[] v = new int[STRIDE * 512];
     private int nv;
@@ -39,6 +39,9 @@ public final class Mesh3 {
     public void clear() {
         nv = ni = 0;
         sp = 0;
+        stripeF = 0;
+        jitter = 0;
+        sway = 0;
         identity();
         minX = minY = minZ = 1e9f;
         maxX = maxY = maxZ = -1e9f;
@@ -63,6 +66,19 @@ public final class Mesh3 {
     /** Varies the brightness of the following vertices a little by their position (leaves, stone). */
     public Mesh3 jitter(float j) {
         jitter = j;
+        return this;
+    }
+
+    private int stripeCol;
+    private float stripeF, stripeX, stripeY, stripeZ;
+
+    /** Darker bands (tabby fur) across the direction (dx, dy, dz), freq radians per unit; 0 switches them off. */
+    public Mesh3 stripes(int dark, float freq, float dx, float dy, float dz) {
+        stripeCol = dark;
+        stripeF = freq;
+        stripeX = dx;
+        stripeY = dy;
+        stripeZ = dz;
         return this;
     }
 
@@ -172,7 +188,7 @@ public final class Mesh3 {
         float c0 = m[5] * m[10] - m[6] * m[9], c1 = m[6] * m[8] - m[4] * m[10], c2 = m[4] * m[9] - m[5] * m[8];
         float c3 = m[2] * m[9] - m[1] * m[10], c4 = m[0] * m[10] - m[2] * m[8], c5 = m[1] * m[8] - m[0] * m[9];
         float c6 = m[1] * m[6] - m[2] * m[5], c7 = m[2] * m[4] - m[0] * m[6], c8 = m[0] * m[5] - m[1] * m[4];
-        float tx = c0 * nx + c3 * ny + c6 * nz, ty = c1 * nx + c4 * ny + c7 * nz, tz = c2 * nx + c5 * ny + c8 * nz;
+        float tx = c0 * nx + c1 * ny + c2 * nz, ty = c3 * nx + c4 * ny + c5 * nz, tz = c6 * nx + c7 * ny + c8 * nz;
         float l = (float) Math.sqrt(tx * tx + ty * ty + tz * tz);
         if (det() < 0) l = -l;
         if (l != 0) {
@@ -193,6 +209,16 @@ public final class Mesh3 {
             int r = M.clamp(Math.round(((argb >> 16) & 255) * k), 0, 255);
             int gg = M.clamp(Math.round(((argb >> 8) & 255) * k), 0, 255);
             int bb = M.clamp(Math.round((argb & 255) * k), 0, 255);
+            argb = (argb & 0xFF000000) | (r << 16) | (gg << 8) | bb;
+        }
+        if (stripeF > 0) {
+            float u = (wx * stripeX + wy * stripeY + wz * stripeZ) * stripeF
+                    + 1.6f * Noise.hash(Math.round(wx * 0.3f) * 7 + Math.round(wz * 0.3f), Math.round(wy * 0.3f) * 5);
+            float sv = M.sin(u);
+            float k = M.clamp((sv - 0.25f) / 0.5f, 0f, 1f) * 0.75f;
+            int r = Math.round(M.lerp((argb >> 16) & 255, (stripeCol >> 16) & 255, k));
+            int gg = Math.round(M.lerp((argb >> 8) & 255, (stripeCol >> 8) & 255, k));
+            int bb = Math.round(M.lerp(argb & 255, stripeCol & 255, k));
             argb = (argb & 0xFF000000) | (r << 16) | (gg << 8) | bb;
         }
         // ABGR byte order (RGBA in memory)

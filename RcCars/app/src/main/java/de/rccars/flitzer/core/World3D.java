@@ -160,6 +160,16 @@ public final class World3D {
             if (ls == 4) s.addLight(lp[k * 3], lp[k * 3 + 1], lp[k * 3 + 2], 70f, 0.5f, 1.1f, 0.1f, 0, 0, 0, 0);
             else s.addLight(lp[k * 3], lp[k * 3 + 1], lp[k * 3 + 2], 70f, 1.3f, 0.12f, 0.15f, 0, 0, 0, 0);
         }
+        for (int i = 0; i < race.critters.length; i++) {
+            Critter c = race.critters[i];
+            if (c.type == Critter.GHOST && c.alpha > 0.1f && near(c.x, c.y, 300)) {
+                float k = c.alpha * (th.night ? 1f : 0.5f);
+                s.addLight(c.x, c.y, c.z + 10, 120f, 0.45f * k, 0.9f * k, 0.85f * k, 0, 0, 0, 0);
+            } else if (c.type == Critter.PIT && (c.state == 2 || c.state == 3) && c.val > 0.3f && near(c.x, c.y, 300)) {
+                float k = c.val * (0.75f + 0.25f * M.sin(time * 6));
+                s.addLight(c.x, c.y, 6f, 80f, 0.35f * k, 1.2f * k, 0.15f * k, 0, 0, 0, 0);
+            }
+        }
         boolean dark = th.night || wr.evening;
         if (th.night) {
             for (int i = 0; i < race.statics.size(); i++) {
@@ -239,6 +249,8 @@ public final class World3D {
             }
             dp.use();
             drawDynamics(gg, dp, scene.lightVP);
+            drawCritters(gg, dp, Crit3.SHADOW);
+            drawItems(gg, dp);
             gl.bindVertexArray(0);
             scene.endShadow(gg);
         }
@@ -262,8 +274,19 @@ public final class World3D {
         struct.draw(gg, mp, scene.vp);
         Scene3.draw(gg, mp, struct.lamps[lampState()], null);
         drawDynamics(gg, mp, scene.vp);
+        drawCritters(gg, mp, Crit3.SOLID);
+        drawItems(gg, mp);
         gl.bindVertexArray(0);
         for (int i = 0; i < race.cars.length; i++) drawCar(gg, i, wet);
+        if (ghosts) {
+            // see-through ghosts over everything solid
+            GlProgram gp = scene.beginMeshes(gg);
+            gl.enable(Gl.BLEND);
+            gl.blendFunc(Gl.ONE, Gl.ONE_MINUS_SRC_ALPHA);
+            drawCritters(gg, gp, Crit3.GHOSTS);
+            gl.disable(Gl.BLEND);
+            gl.bindVertexArray(0);
+        }
         gl.disable(Gl.CULL_FACE);
         gl.enable(Gl.BLEND);
         gl.blendFunc(Gl.ONE, Gl.ONE_MINUS_SRC_ALPHA);
@@ -500,6 +523,40 @@ public final class World3D {
         }
     }
 
+    private final Crit3 crit3 = new Crit3();
+    private boolean ghosts;
+
+    private void drawCritters(GlGfx gg, GlProgram p, int pass) {
+        if (pass == Crit3.SOLID) ghosts = false;
+        for (int i = 0; i < race.critters.length; i++) {
+            Critter c = race.critters[i];
+            if (!Crit3.has(c)) continue;
+            float cx = c.type == Critter.CAT || c.type == Critter.MOLE || c.type == Critter.HAND || c.type == Critter.WINDMILL ? c.hx : c.x;
+            float cy = c.type == Critter.CAT || c.type == Critter.MOLE || c.type == Critter.HAND || c.type == Critter.WINDMILL ? c.hy : c.y;
+            if (!near(cx, cy, CritterPainter.extent(c) + 60)) continue;
+            if (c.type == Critter.GHOST) {
+                if (pass == Crit3.SOLID && c.alpha > 0.02f) ghosts = true;
+                if (pass != Crit3.GHOSTS) continue;
+            }
+            crit3.draw(gg, p, c, time, pass);
+        }
+    }
+
+    /** Power-up chips over the road, missiles and bombs. */
+    private void drawItems(GlGfx gg, GlProgram p) {
+        Items it = race.items;
+        for (int i = 0; i < it.boxX.length; i++) {
+            float pop = wr.boxPop(i);
+            if (pop <= 0 || !near(it.boxX[i], it.boxY[i], 40)) continue;
+            crit3.chip(gg, p, it.boxX[i], it.boxY[i], it.boxKind[i], i, time, pop);
+        }
+        for (int i = 0; i < Items.MAXP; i++) {
+            if (it.pType[i] == Items.NONE || !near(it.pX[i], it.pY[i], 40)) continue;
+            if (it.pType[i] == Items.MISSILE) crit3.missile(gg, p, it.pX[i], it.pY[i], it.pZ[i], it.pA[i], time);
+            else crit3.bomb(gg, p, it.pX[i], it.pY[i], it.pZ[i], it.pLife[i], time);
+        }
+    }
+
     private void drawCar(GlGfx gg, int i, float wet) {
         Car c = race.cars[i];
         if (!wr.carVisible(c) || !near(c.x, c.y, 200)) return;
@@ -531,7 +588,9 @@ public final class World3D {
             Critter c = race.critters[i];
             float vy = c.y * Proj.K;
             if (c.x < ml || c.x > mr || vy < mt || vy > mb) continue;
-            CritterPainter.shadow(g, c);
+            if (c.type == Critter.DUCK) CritterPainter.ripple(g, c, time);
+            // modelled critters cast real shadows; the see-through ghost keeps its soft one
+            if (!Crit3.has(c) || c.type == Critter.GHOST) CritterPainter.shadow(g, c);
         }
         for (int i = 0; i < race.dynamics.size(); i++) {
             Obstacle o = race.dynamics.get(i);
@@ -546,13 +605,6 @@ public final class World3D {
             float px = it.boxX[i], py = it.boxY[i];
             if (px < ml || px > mr || py * Proj.K < mt || py * Proj.K > mb) continue;
             ItemPainter.symbolGlow(g, px, py, it.boxKind[i], pop, time);
-        }
-        for (int i = 0; i < Items.MAXP; i++) {
-            if (it.pType[i] == Items.NONE) continue;
-            float px = it.pX[i], py = it.pY[i];
-            if (px < ml || px > mr || py * Proj.K < mt || py * Proj.K > mb) continue;
-            float gz = it.pLevel[i] == 1 ? 0 : track.rampHeight(px, py);
-            ItemPainter.shadow(g, px, py, it.pZ[i] - gz, it.pType[i] == Items.BOMB ? 9f : 7f);
         }
         wr.underglow(g);
     }
@@ -584,7 +636,7 @@ public final class World3D {
             Critter c = race.critters[i];
             float vy = c.y * Proj.K;
             float e = CritterPainter.extent(c);
-            if (c.x + e < ml || c.x - e > mr || vy < mt || vy - CritterPainter.top(c) * Proj.H > mb + 200) continue;
+            if (c.x + e < ml || c.x - e > mr || vy < mt || vy - CritterPainter.top(c) * Proj.H > mb + 200 || Crit3.has(c)) continue;
             add(C_CRIT, i, wr.critterKey(c) / Proj.CY);
         }
         for (int i = 0; i < race.dynamics.size(); i++) {
@@ -598,7 +650,7 @@ public final class World3D {
             if (wr.boxPop(i) <= 0) continue;
             float px = it.boxX[i], py = it.boxY[i];
             if (px < ml || px > mr || py * Proj.K < mt || py * Proj.K > mb) continue;
-            add(C_PICK, i, py + 8);
+            add(C_PICK, i, py + 1.8f);
         }
         for (int i = 0; i < Items.MAXP; i++) {
             if (it.pType[i] == Items.NONE) continue;
@@ -624,11 +676,11 @@ public final class World3D {
                     PropPainter.draw(g, race.dynamics.get(idx), time);
                     break;
                 case C_PICK:
-                    ItemPainter.symbol(g, it.boxX[idx], it.boxY[idx], it.boxKind[idx], idx, time, wr.boxPop(idx));
+                    ItemPainter.symbolFace(g, it.boxX[idx], it.boxY[idx], it.boxKind[idx], idx, time, wr.boxPop(idx));
                     break;
                 case C_PROJ:
-                    if (it.pType[idx] == Items.MISSILE) ItemPainter.missile(g, it.pX[idx], it.pY[idx], it.pZ[idx], it.pA[idx], time);
-                    else ItemPainter.bomb(g, it.pX[idx], it.pY[idx], it.pZ[idx], it.pLife[idx], time);
+                    if (it.pType[idx] == Items.MISSILE) ItemPainter.missileFx(g, it.pX[idx], it.pY[idx], it.pZ[idx], it.pA[idx], time);
+                    else ItemPainter.bombFx(g, it.pX[idx], it.pY[idx], it.pZ[idx], it.pLife[idx], time);
                     break;
                 default:
                     break;

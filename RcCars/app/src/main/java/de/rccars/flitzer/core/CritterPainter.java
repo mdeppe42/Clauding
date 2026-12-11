@@ -607,19 +607,24 @@ public final class CritterPainter {
         g.fillCircle(x + ca * 3 + sa * 1.2f, G3.vy(y + sa * 3 - ca * 1.2f, z + 1.5f), 0.7f);
     }
 
-    private static void duck(Gfx g, Critter c, float time) {
-        float x = c.x, y = c.y, a = c.a;
-        float ca = M.cos(a), sa = M.sin(a);
-        float bob = M.sin(time * 2.5f + c.phase) * 0.8f;
-        // ripples
+    /** The ring spreading on the water behind a swimming duck. */
+    public static void ripple(Gfx g, Critter c, float time) {
+        float ca = M.cos(c.a), sa = M.sin(c.a);
         g.setColor(0x44FFFFFF);
         g.setStrokeWidth(1.2f);
         float rp = (time * 0.8f + c.phase) % 1f;
         g.save();
-        g.translate(x - ca * 8, y * Proj.K - sa * 8 * Proj.K);
+        g.translate(c.x - ca * 8, c.y * Proj.K - sa * 8 * Proj.K);
         g.scale(1, Proj.K);
         g.strokeCircle(0, 0, 10 + rp * 16);
         g.restore();
+    }
+
+    private static void duck(Gfx g, Critter c, float time) {
+        float x = c.x, y = c.y, a = c.a;
+        float ca = M.cos(a), sa = M.sin(a);
+        float bob = M.sin(time * 2.5f + c.phase) * 0.8f;
+        ripple(g, c, time);
         boolean male = ((int) (c.phase * 10)) % 2 == 0;
         int body = male ? 0xFF9E9A8E : 0xFF8D6E4F;
         G3.ellipsoidRot(g, x, y, 3 + bob, a, 11, 6.5f, 5f, body);

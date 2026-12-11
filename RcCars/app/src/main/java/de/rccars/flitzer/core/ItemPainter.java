@@ -53,6 +53,39 @@ public final class ItemPainter {
         g.fillCircle(sx, sy, 3.2f * s);
     }
 
+    /**
+     * The flat parts of a power-up symbol for the 3D world, drawn on an upright plane on the face of the
+     * modelled chip: the beam of light, the icon, the gloss and the circling spark.
+     */
+    public static void symbolFace(Gfx g, float x, float y, int kind, int i, float time, float pop) {
+        float s = pop < 1f ? easeOut(pop) : 1f;
+        if (s <= 0.02f) return;
+        int col = Items.color(kind);
+        float z = Crit3.chipZ(i, time);
+        float gy = Proj.vy(y, 0), cy = Proj.vy(y, z);
+        float R = Crit3.CHIP_R * s;
+        g.linearGradient(x, gy, M.alpha(col, 0.42f * s), x, cy + R, M.alpha(col, 0f));
+        g.fillRect(x - R * 0.55f, cy + R, x + R * 0.55f, gy);
+        float sway = M.cos(Crit3.chipTurn(i, time));
+        g.save();
+        g.translate(x, cy);
+        g.scale(sway, 1f);
+        g.setStrokeWidth(1.2f);
+        g.setColor(M.alpha(0xFFFFFFFF, 0.45f));
+        g.strokeCircle(0, 0, R - 3.6f * s);
+        icon(g, kind, 0, 0, R * 0.6f);
+        g.setColor(0x44FFFFFF);
+        g.fillOval(-R * 0.3f, -R * 0.55f, R * 0.42f, R * 0.17f);
+        g.restore();
+        float a = time * 3.2f + i * 2.1f;
+        float sx = x + M.cos(a) * R * 1.25f * sway, sy = cy + M.sin(a) * R * 0.5f;
+        float tw = 0.6f + 0.4f * M.sin(time * 9f + i);
+        g.setColor(M.alpha(0xFFFFFFFF, tw));
+        g.fillCircle(sx, sy, 1.8f * s);
+        g.setColor(M.alpha(col, tw * 0.6f));
+        g.fillCircle(sx, sy, 3.2f * s);
+    }
+
     /** Glowing ring on the ground below a symbol (drawn with the shadows). */
     public static void symbolGlow(Gfx g, float x, float y, int kind, float pop, float time) {
         float s = pop < 1f ? easeOut(pop) : 1f;
@@ -100,7 +133,7 @@ public final class ItemPainter {
         }
     }
 
-    private static float easeOut(float t) {
+    static float easeOut(float t) {
         t = M.clamp(t, 0f, 1f);
         float u = 1f - t;
         return 1f - u * u * u + M.sin(t * M.PI) * 0.15f;
@@ -142,6 +175,38 @@ public final class ItemPainter {
         g.setColor(0xCCFFFFFF);
         g.setStrokeWidth(1.6f);
         g.line(bx - s * 3.3f, Proj.vy(by + c * 3.3f, z + 1), bx + s * 3.3f, Proj.vy(by - c * 3.3f, z + 1));
+    }
+
+    /** Whether a bomb's warning light is lit: it blinks faster as the fuse burns down. */
+    static boolean bombLampOn(float life, float time) {
+        float period = life > 2f ? 0.5f : (life > 1f ? 0.25f : 0.12f);
+        return (time % period) < period * 0.5f;
+    }
+
+    /** The glows of a modelled missile: its flame. */
+    public static void missileFx(Gfx g, float x, float y, float z, float a, float time) {
+        float c = M.cos(a), s = M.sin(a);
+        float fx = x - c * 16, fy = y - s * 16;
+        float fl = 1f + 0.25f * M.sin(time * 60f);
+        float fvy = Proj.vy(fy, z);
+        g.radialGradient(fx, fvy, 14 * fl, 0xAAFFE082, 0x00FF6D00);
+        g.fillCircle(fx, fvy, 14 * fl);
+        g.radialGradient(fx, fvy, 5 * fl, 0xEEFFFDE7, 0x00FFE082);
+        g.fillCircle(fx, fvy, 5 * fl);
+    }
+
+    /** The glows of a modelled bomb: the burning fuse and the blinking light. */
+    public static void bombFx(Gfx g, float x, float y, float z, float life, float time) {
+        float cz = z + 9;
+        float tx = x + 10, ty = Proj.vy(y - 1, cz + 14.5f);
+        float sp = 0.7f + 0.3f * M.sin(time * 40f);
+        g.radialGradient(tx, ty, 7 * sp, 0xFFFFF59D, 0x00FF9100);
+        g.fillCircle(tx, ty, 7 * sp);
+        if (bombLampOn(life, time)) {
+            float lx = x + Crit3.LAMP_X, ly = Proj.vy(y + Crit3.LAMP_Y, cz + Crit3.LAMP_Z);
+            g.radialGradient(lx, ly, 10, 0x88FF1744, 0x00FF1744);
+            g.fillCircle(lx, ly, 10);
+        }
     }
 
     public static void bomb(Gfx g, float x, float y, float z, float life, float time) {

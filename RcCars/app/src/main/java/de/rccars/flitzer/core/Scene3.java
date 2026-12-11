@@ -115,6 +115,7 @@ public final class Scene3 {
                     + "  if (!gl_FrontFacing) n = -n;\n"
                     + "  float sv = sunShadow(vWorld, n);\n"
                     + "  vec3 c = lit(alb, n, vWorld, vCol.a, vMat.y, sv, kind == 2 ? 0.6 : 0.0);\n"
+                    + "  if (kind == 5) c = c * 0.55 + alb * 0.7;\n"
                     + "  if (kind == 4) {\n"
                     + "    vec3 V = vec3(normalize(uEye - vWorld));\n"
                     + "    vec3 R = reflect(-V, n);\n"
