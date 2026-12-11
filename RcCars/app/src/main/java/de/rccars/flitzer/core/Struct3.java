@@ -1098,4 +1098,16 @@ public final class Struct3 {
             Scene3.draw(g, p, cells[i], null);
         }
     }
+
+    /** Frees the GPU buffers of all static models (they are uploaded again when drawn). */
+    public void release(GlGfx g) {
+        release(g, cells);
+        release(g, roofs);
+        release(g, lamps);
+    }
+
+    private static void release(GlGfx g, GlMesh[] ms) {
+        if (ms == null) return;
+        for (GlMesh m : ms) if (m != null) m.release(g.gl, g.generation);
+    }
 }

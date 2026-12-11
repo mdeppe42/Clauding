@@ -11,6 +11,11 @@ import java.awt.image.BufferedImage;
 public interface FrameRenderer {
     BufferedImage render(Game game, int w, int h);
 
+    /** What the renderer holds on the GPU (empty when it cannot tell). */
+    default String stats() {
+        return "";
+    }
+
     /** The OpenGL renderer if it is on the class path and a context can be made, else null. */
     static FrameRenderer openGl() {
         try {

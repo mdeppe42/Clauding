@@ -505,6 +505,11 @@ public final class Ground3 {
         if (maskTex != 0) gl.deleteTexture(maskTex);
         if (detailTex != 0) gl.deleteTexture(detailTex);
         if (tileMesh != null) for (GlMesh m : tileMesh) if (m != null) m.release(gl, g.generation);
+        if (prog != null && progGen == g.generation) prog.delete();
+        prog = null;
+        progGen = -1;
+        java.util.Arrays.fill(tileTex, 0);
+        maskTex = detailTex = 0;
         gen = -1;
     }
 }

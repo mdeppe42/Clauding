@@ -258,6 +258,7 @@ public final class Game {
                 tilesKey = -1;
             }
             if (ground3 != null && ground3Key / 10 / 3 / 4 == i) {
+                releaseTrack3();
                 ground3.dispose();
                 ground3 = null;
                 struct3 = null;
@@ -683,6 +684,8 @@ public final class Game {
                 gr = null;
             } else {
                 if (ground3 != null) {
+                    releaseWorld3();
+                    releaseTrack3();
                     ground3.dispose();
                     ground3 = null;
                     struct3 = null;
@@ -846,6 +849,7 @@ public final class Game {
     }
 
     private void newRace(Race r, CarSprites[] sp) {
+        releaseWorld3();
         race = r;
         boolean gl3 = usesGl() && ground3 != null && struct3 != null;
         world = new WorldRenderer(race, scenery(curTrack, curVariant), gl3 ? null : tiles);
@@ -884,6 +888,7 @@ public final class Game {
         boolean fromTest = testDrive;
         testDrive = false;
         screen = fromTest ? EDITOR : MENU;
+        releaseWorld3();
         race = null;
         world = null;
         Proj.setSun(Settings.SUN, false);
@@ -1130,6 +1135,21 @@ public final class Game {
     public void glContextCreated(de.rccars.flitzer.core.gl.GlGfx g) {
         glGfx = g;
         glGeneration++;
+    }
+
+    /**
+     * Frees the GPU objects of the race shown so far (shadow map, programs, models of animals and
+     * objects). Only on the GL thread with the context alive; drawing that world again remakes them.
+     */
+    private void releaseWorld3() {
+        if (glGfx != null && world != null && world.w3 != null) world.w3.release(glGfx);
+    }
+
+    /** Frees the GPU objects of the current track's ground and static models. */
+    private void releaseTrack3() {
+        if (glGfx == null) return;
+        if (ground3 != null) ground3.release(glGfx);
+        if (struct3 != null) struct3.release(glGfx);
     }
 
     /** OpenGL failed: from now on the game is drawn on the canvas. */

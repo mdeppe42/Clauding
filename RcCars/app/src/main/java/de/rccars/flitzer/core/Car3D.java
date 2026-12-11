@@ -197,6 +197,7 @@ public final class Car3D {
     static float dirt;
 
     static GlProgram program(GlGfx g) {
+        CarModel.purge(g);
         if (prog == null || progOwner != g || progGen != g.generation) {
             prog = GlProgram.build(g.gl, "car", VS, FS);
             progOwner = g;

@@ -133,4 +133,9 @@ public final class GlHarness implements FrameRenderer {
         game.render(gfx, w, h);
         return end();
     }
+
+    @Override
+    public String stats() {
+        return GL.stats();
+    }
 }

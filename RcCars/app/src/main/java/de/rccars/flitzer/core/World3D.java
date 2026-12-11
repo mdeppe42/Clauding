@@ -841,7 +841,13 @@ public final class World3D {
         g.setStrokeWidth(1f);
     }
 
+    /**
+     * Frees what this race made on the GPU: programs, shadow map, animal and object models. The ground
+     * and the static models belong to the track and are freed with it.
+     */
     public void release(GlGfx g) {
-        ground.release(g);
+        scene.release(g);
+        crit3.release(g);
+        if (dynMesh != null) for (GlMesh m : dynMesh) if (m != null) m.release(g.gl, g.generation);
     }
 }

@@ -486,6 +486,11 @@ final class Crit3 {
 
     // ------------------------------------------------------------------ building
 
+    /** Frees the GPU buffers of the models built so far (they are uploaded again when drawn). */
+    void release(GlGfx gg) {
+        for (int i = 0; i < NP; i++) if (parts[i] != null) parts[i].release(gg.gl, gg.generation);
+    }
+
     private GlMesh mesh(int id) {
         if (!built[id]) {
             built[id] = true;

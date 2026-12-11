@@ -84,7 +84,40 @@ public final class Screens {
         int h = args.length > 2 ? Integer.parseInt(args[2]) : 1080;
         SoftShaders.preview = !(args.length > 4 && args[4].equals("noshaders"));
         Screens s = new Screens(w, h, dir);
+        if (args.length > 3 && args[3].startsWith("scan")) {
+            s.scan(Integer.parseInt(args[3].substring(4)), args.length > 5 ? Integer.parseInt(args[5]) : 120);
+            return;
+        }
         s.run(args.length > 3 && (args[3].equals("tracks") || args[3].equals("all")));
+    }
+
+    /**
+     * Drives one track on autopilot and saves a picture every half second (scan_NNN.png), with the
+     * share of almost black pixels in the world area printed for each: finds rendering errors that only
+     * show at some places or moments.
+     */
+    private void scan(int track, int pictures) throws Exception {
+        Settings st = game.settings();
+        st.mode = Settings.MODE_RACE;
+        st.track = track;
+        frames(2);
+        startAndLoad();
+        for (int i = 0; i < pictures; i++) {
+            seconds(0.5f);
+            render();
+            int dark = 0, n = 0;
+            for (int y = frame.getHeight() / 8; y < frame.getHeight() * 7 / 8; y += 2) {
+                for (int x = frame.getWidth() / 5; x < frame.getWidth() * 4 / 5; x += 2) {
+                    int c = frame.getRGB(x, y);
+                    int l = ((c >> 16) & 255) * 3 + ((c >> 8) & 255) * 6 + (c & 255);
+                    if (l < 10 * 30) dark++;
+                    n++;
+                }
+            }
+            String name = String.format("scan_%03d.png", i);
+            ImageIO.write(frame, "png", new File(dir, name));
+            System.out.println(name + " dark " + String.format("%.3f", dark / (float) n) + " x " + (int) game.race().player.x + " y " + (int) game.race().player.y);
+        }
     }
 
     private void waitLoading() throws InterruptedException {
@@ -472,6 +505,10 @@ public final class Screens {
             }
             finishRace();
             resultsToMenu();
+            if (glFrames != null) {
+                render();
+                System.out.println("gpu after track " + t + ": " + glFrames.stats());
+            }
         }
     }
 }

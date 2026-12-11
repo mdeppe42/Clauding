@@ -79,8 +79,25 @@ final class CarModel {
         CarModel m = new CarModel(style, len, wid, color, d, number, k);
         m.build();
         cache.add(m);
-        while (cache.size() > CACHE) cache.remove(0);
+        while (cache.size() > CACHE) evicted.add(cache.remove(0));
         return m;
+    }
+
+    /** Models dropped from the cache whose GPU objects are still to be freed (on the GL thread). */
+    private static final ArrayList<CarModel> evicted = new ArrayList<CarModel>();
+
+    /** Frees the GPU objects of the models dropped from the cache (call on the GL thread). */
+    static synchronized void purge(de.rccars.flitzer.core.gl.GlGfx g) {
+        for (int i = 0; i < evicted.size(); i++) {
+            CarModel m = evicted.get(i);
+            if (cache.contains(m)) continue;
+            if (m.body != null) m.body.release(g.gl, g.generation);
+            for (int k = 0; k < m.wheels.size(); k++) m.wheels.get(k).mesh.release(g.gl, g.generation);
+            if (m.texGen == g.generation && m.tex != 0) g.gl.deleteTexture(m.tex);
+            m.texGen = -1;
+            m.tex = 0;
+        }
+        evicted.clear();
     }
 
     static CarModel forCar(Car c) {

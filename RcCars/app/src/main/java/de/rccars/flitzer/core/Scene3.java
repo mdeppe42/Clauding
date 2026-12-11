@@ -203,6 +203,24 @@ public final class Scene3 {
         }
     }
 
+    /** Frees the programs and the shadow map (drawing again makes them anew). */
+    public void release(GlGfx g) {
+        Gl gl = g.gl;
+        if (owner == g && progGen == g.generation) {
+            if (meshProg != null) meshProg.delete();
+            if (depthProg != null) depthProg.delete();
+        }
+        if (shadowGen == g.generation) {
+            if (shadowTex != 0) gl.deleteTexture(shadowTex);
+            if (shadowFbo != 0) gl.deleteFramebuffer(shadowFbo);
+        }
+        meshProg = depthProg = null;
+        owner = null;
+        progGen = -1;
+        shadowGen = -1;
+        shadowTex = shadowFbo = 0;
+    }
+
     public GlProgram meshProgram() {
         return meshProg;
     }
@@ -283,6 +301,11 @@ public final class Scene3 {
         Gl gl = g.gl;
         if (shadowMode == 0) return false;
         if (shadowGen != g.generation || shadowAlloc != shadowSize) {
+            if (shadowGen == g.generation) {
+                // a new size: the old map goes first
+                if (shadowTex != 0) gl.deleteTexture(shadowTex);
+                if (shadowFbo != 0) gl.deleteFramebuffer(shadowFbo);
+            }
             shadowGen = g.generation;
             shadowAlloc = shadowSize;
             shadowTex = gl.genTexture();
@@ -299,11 +322,15 @@ public final class Scene3 {
             gl.framebufferTexture2D(Gl.FRAMEBUFFER, Gl.DEPTH_ATTACHMENT, Gl.TEXTURE_2D, shadowTex, 0);
             gl.drawBuffers(1, new int[]{0});
             if (gl.checkFramebufferStatus(Gl.FRAMEBUFFER) != Gl.FRAMEBUFFER_COMPLETE) {
-                shadowMode = 0;
-                shadowTex = 0;
+                // no shadow map here (or no memory for it): no shadows rather than wrong ones
+                gl.bindFramebuffer(Gl.FRAMEBUFFER, g.currentFbo());
+                gl.deleteFramebuffer(shadowFbo);
+                gl.deleteTexture(shadowTex);
+                shadowFbo = shadowTex = 0;
                 return false;
             }
         }
+        if (shadowFbo == 0) return false;
         gl.bindFramebuffer(Gl.FRAMEBUFFER, shadowFbo);
         gl.viewport(0, 0, shadowSize, shadowSize);
         gl.disable(Gl.SCISSOR_TEST);
