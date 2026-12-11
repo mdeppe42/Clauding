@@ -6,7 +6,7 @@ package de.rccars.flitzer.core;
  */
 public final class CarRenderer {
     static final int MAXF = 340;
-    static final int MAXV = 12;
+    static final int MAXV = 32;
     // face buffers (world coordinates, plus the local model coordinates for painting)
     static final float[] FX = new float[MAXF * MAXV], FY = new float[MAXF * MAXV], FZ = new float[MAXF * MAXV];
     static final float[] FLU = new float[MAXF * MAXV], FLV = new float[MAXF * MAXV], FLW = new float[MAXF * MAXV];
@@ -213,7 +213,8 @@ public final class CarRenderer {
         refW = ow;
     }
 
-    private static final int WSEG = 12;
+    /** Segments around a wheel (the OpenGL models use more). */
+    static int WSEG = 12;
     private static final int[] RIM_COLORS = {0xFFCFD8DC, 0xFFFFC107, 0xFF37474F, 0xFFECEFF1, 0xFFFAFAFA, 0};
 
     private static float lum(int c) {

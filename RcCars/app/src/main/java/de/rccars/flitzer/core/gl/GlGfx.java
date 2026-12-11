@@ -27,6 +27,8 @@ public final class GlGfx implements Gfx {
     private static final int M_SOLID = 0, M_LINEAR = 1, M_RADIAL = 2, M_IMAGE = 3, M_GLYPH = 4;
 
     public final Gl gl;
+    /** Counts the contexts this renderer was set up in: GPU objects of other generations are gone. */
+    public int generation;
     private GlProgram prog;
     private int vbo, vao;
     private final int[] data = new int[MAXV * FLOATS];
@@ -95,6 +97,7 @@ public final class GlGfx implements Gfx {
 
     /** (Re)creates all GL objects: call once a context exists and again after it was lost. */
     public void contextCreated() {
+        generation++;
         prog = GlProgram.build(gl, "gfx2d", VS, FS);
         vbo = gl.genBuffer();
         vao = gl.genVertexArray();

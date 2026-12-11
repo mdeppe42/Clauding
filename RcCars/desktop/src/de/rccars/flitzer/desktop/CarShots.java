@@ -24,10 +24,26 @@ public final class CarShots {
         float cell = 190, q = 2.6f;
         J2DImage sheet = new J2DImage((int) (cols * cell), (int) (rows * cell), true);
         Gfx g = sheet.graphics();
+        long t0 = System.nanoTime();
+        draw(g, p, cols, cell, q);
+        System.out.println("baked in " + (System.nanoTime() - t0) / 1000000 + " ms");
+        sheet.finishDrawing();
+        ImageIO.write(sheet.image(), "png", out);
+        System.out.println("saved " + out);
+    }
+
+    /** Sheet size in pixels for the given columns and cell size. */
+    public static int[] size(int cols, float cell) {
+        return new int[]{(int) (cols * cell), (int) ((CarSpec.ALL.length + 1) * cell)};
+    }
+
+    /** Draws the sheet into g (Java2D sprites or the OpenGL models). */
+    public static void draw(Gfx g, de.rccars.flitzer.core.Platform p, int cols, float cell, float q) {
+        int cars = CarSpec.ALL.length;
+        int rows = cars + 1;
         g.linearGradient(0, 0, 0xFF9CB27A, 0, rows * cell, 0xFF6F8A52);
         g.fillRect(0, 0, cols * cell, rows * cell);
         Proj.setSun(0, false);
-        long t0 = System.nanoTime();
         for (int r = 0; r < cars; r++) {
             CarSpec cs = CarSpec.ALL[r];
             for (int c = 0; c < cols; c++) {
@@ -65,12 +81,9 @@ public final class CarShots {
             g.translate(c * cell + cell / 2, cars * cell + cell * 0.62f);
             g.scale(q, q);
             float a = M.PI * 0.25f + c * 0.7f;
-            sp.drawBody(g, 0, 0, 0, a, 0, 0, c / (float) (cols - 1), true);
+            if (g.gl() != null) sp.drawStill(g, a, 0f, 0f, c);
+            else sp.drawBody(g, 0, 0, 0, a, 0, 0, c / (float) (cols - 1), true);
             g.restore();
         }
-        System.out.println("baked in " + (System.nanoTime() - t0) / 1000000 + " ms");
-        sheet.finishDrawing();
-        ImageIO.write(sheet.image(), "png", out);
-        System.out.println("saved " + out);
     }
 }

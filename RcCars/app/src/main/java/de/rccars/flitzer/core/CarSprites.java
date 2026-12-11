@@ -587,6 +587,12 @@ public final class CarSprites {
      * is baked on the spot, so the car always shows its real paint and never a simpler stand-in.
      */
     public void drawStill(Gfx g, float a, float steer, float spin, float time, boolean bakeNow) {
+        de.rccars.flitzer.core.gl.GlGfx gg = g.gl();
+        if (gg != null) {
+            // OpenGL: the real model, nothing to bake
+            Car3D.drawStill(gg, CarModel.get(style, len, wid, color, design, number), a, steer, spin, time);
+            return;
+        }
         CarRenderer.antennaState(0.15f, time);
         if (!bakeNow && !complete()) bakeLater(this);
         if (!drawBody(g, 0, 0, 0, a, 0, 0, 0, bakeNow) && !drawBody(g, 0, 0, 0, a, 0, 0, 0, true)) return;
