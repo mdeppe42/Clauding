@@ -77,11 +77,50 @@ public final class MainActivity extends Activity implements Platform, Storage, S
         }
     }
 
-    /** OpenGL ES 3 unless the device lacks it or it failed here before. */
+    /** OpenGL ES 3 unless the device lacks it or it was turned off (by the player or after it failed here). */
     private boolean glWanted() {
-        if (prefs.getInt("gl3d", 1) == 0) return false;
+        return prefs.getInt("gl3d", 1) != 0 && glSupported();
+    }
+
+    private boolean glSupported() {
         ActivityManager am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
         return am != null && am.getDeviceConfigurationInfo().reqGlEsVersion >= 0x30000;
+    }
+
+    @Override
+    public int graphics3d() {
+        if (!glSupported()) return -1;
+        return glView != null ? 1 : 0;
+    }
+
+    @Override
+    public void setGraphics3d(final boolean on) {
+        onUi(new Runnable() {
+            @Override
+            public void run() {
+                prefs.edit().putInt("gl3d", on ? 1 : 0).apply();
+                if (on == (glView != null) || (on && !glSupported())) return;
+                if (on) {
+                    view.pause();
+                    view = null;
+                    glView = new GlGameView(MainActivity.this, game, MainActivity.this);
+                    setContentView(glView);
+                    glView.requestFocus();
+                    hideSystemUi();
+                    if (resumed) glView.resumeGame();
+                } else {
+                    GlGameView old = glView;
+                    old.pauseGame();
+                    glView = null;
+                    game.glLost();
+                    view = new GameView(MainActivity.this, game);
+                    setContentView(view);
+                    view.requestFocus();
+                    hideSystemUi();
+                    if (resumed) view.resume();
+                }
+            }
+        });
     }
 
     private View currentView() {

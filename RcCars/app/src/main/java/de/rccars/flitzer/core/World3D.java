@@ -567,8 +567,10 @@ public final class World3D {
             gl.enable(Gl.BLEND);
             gl.blendFunc(Gl.ONE, Gl.ONE_MINUS_SRC_ALPHA);
         }
+        Car3D.dirt = c.dirt;
         Car3D.draw(gg, CarModel.forCar(c), model, scene.vp, scene.eyeX, scene.eyeY, scene.eyeZ, 0, 0, 1f, c.steer * 0.5f, c.wheelSpin,
                 time + c.number * 0.37f, c.speed() / 600f, ga, wet, scene);
+        Car3D.dirt = 0f;
         if (ga < 1f) gl.disable(Gl.BLEND);
     }
 

@@ -1136,6 +1136,14 @@ public final class Game {
     public void glLost() {
         glGfx = null;
         glGeneration++;
+        // a race made for the 3D world has neither ground nor car pictures: it starts again from the menu
+        if (screen == LOADING || (screen == RACE && world != null && world.w3 != null)) toMenu();
+        synchronized (this) {
+            // their GPU objects went with the context
+            ground3 = null;
+            struct3 = null;
+            ground3Key = -1;
+        }
     }
 
     /** True while the game is drawn with OpenGL (3D world and cars). */

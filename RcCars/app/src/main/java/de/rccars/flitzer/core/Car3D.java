@@ -24,8 +24,10 @@ public final class Car3D {
                     + "layout(location=2) in vec4 aCol;\n"
                     + "layout(location=3) in vec4 aMat;\n"
                     + "uniform mat4 uMvp, uModel, uPart;\n"
-                    + "out vec3 vWorld; out vec3 vN; out vec3 vLocal; out vec3 vLN; out vec4 vCol; out vec4 vMat;\n"
+                    + "out vec3 vWorld; out vec3 vN; out vec3 vLocal; out vec3 vLN; out vec4 vCol; out vec4 vMat; out vec3 vRaw; out vec3 vRN;\n"
                     + "void main() {\n"
+                    + "  vRaw = aPos;\n"
+                    + "  vRN = aNrm;\n"
                     + "  vec4 lp = uPart * vec4(aPos, 1.0);\n"
                     + "  vLocal = lp.xyz;\n"
                     + "  vLN = mat3(uPart) * aNrm;\n"
@@ -43,8 +45,56 @@ public final class Car3D {
                     + "uniform vec4 uMap;\n"
                     + "uniform vec3 uHorizon, uZenith, uGround;\n"
                     + "uniform vec4 uEyeC;\n"
-                    + "uniform float uWet, uAlpha;\n"
-                    + "in highp vec3 vWorld; in vec3 vN; in highp vec3 vLocal; in vec3 vLN; in vec4 vCol; in vec4 vMat;\n"
+                    + "uniform float uWet, uAlpha, uDirt, uWheel;\n"
+                    + "in highp vec3 vWorld; in vec3 vN; in highp vec3 vLocal; in vec3 vLN; in vec4 vCol; in vec4 vMat; in highp vec3 vRaw; in vec3 vRN;\n"
+                    // mud and water on the surface: less shine where they are
+                    + "float gMud = 0.0, gDrop = 0.0;\n"
+                    + "float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\n"
+                    + "float h3(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }\n"
+                    + "float vnoise(vec3 p) {\n"
+                    + "  vec3 i = floor(p), f = p - i;\n"
+                    + "  f = f * f * (3.0 - 2.0 * f);\n"
+                    + "  float a = mix(mix(h3(i), h3(i + vec3(1.0, 0.0, 0.0)), f.x), mix(h3(i + vec3(0.0, 1.0, 0.0)), h3(i + vec3(1.0, 1.0, 0.0)), f.x), f.y);\n"
+                    + "  float b = mix(mix(h3(i + vec3(0.0, 0.0, 1.0)), h3(i + vec3(1.0, 0.0, 1.0)), f.x), mix(h3(i + vec3(0.0, 1.0, 1.0)), h3(i + vec3(1.0)), f.x), f.y);\n"
+                    + "  return mix(a, b, f.z);\n"
+                    + "}\n"
+                    // mud as the sprite baker paints it: a wavy band low on the body and splashes, fewer higher up
+                    // (the splashes in the part's own coordinates, so they turn with a wheel)
+                    + "float mud(vec3 nl) {\n"
+                    + "  float u = vLocal.x, v = vLocal.y, w = vLocal.z, mid = uMap.w;\n"
+                    + "  float blot = vnoise(vRaw * 0.42) * 0.65 + vnoise(vRaw * 1.1 + 3.0) * 0.35;\n"
+                    + "  if (uWheel > 0.5) return (0.35 + 0.6 * smoothstep(0.42, 0.56, blot)) * uDirt;\n"
+                    + "  float m = 0.0;\n"
+                    + "  if (nl.z < 0.7) {\n"
+                    + "    float edge = 2.5 + mid * 0.55 + 1.4 * sin(u * 0.9 + v * 0.3) + 0.9 * sin(u * 2.3 + v * 1.1 + 1.0) + (blot - 0.5) * 3.0;\n"
+                    + "    m = clamp((edge - w) * 0.7, 0.0, 1.0);\n"
+                    + "  }\n"
+                    + "  float t = 0.5 + 0.3 * clamp((w - 3.0) / (mid * 3.2 + 1.0), 0.0, 1.0) + (nl.z > 0.7 ? 0.1 : 0.0) + (1.0 - uDirt) * 0.15;\n"
+                    + "  m = max(m, 0.9 * smoothstep(t, t + 0.06, blot));\n"
+                    + "  return m * uDirt;\n"
+                    + "}\n"
+                    // rain: drops of water on the surfaces that face up bend the light into small glints
+                    + "vec3 beads(vec3 n, vec3 nl) {\n"
+                    + "  if (nl.z < 0.35 || uWheel > 0.5) return n;\n"
+                    + "  vec2 a = vRaw.xy * 0.42;\n"
+                    + "  vec2 cell = floor(a), f = a - cell;\n"
+                    + "  if (h2(cell + 4.0) > 0.32) return n;\n"
+                    + "  vec2 d = f - (0.3 + 0.4 * vec2(h2(cell), h2(cell + 1.3)));\n"
+                    + "  float r = 0.14 + 0.12 * h2(cell + 2.1);\n"
+                    + "  float k = length(d) / r;\n"
+                    + "  if (k >= 1.0) return n;\n"
+                    + "  float up = uWet * smoothstep(0.35, 0.6, nl.z);\n"
+                    // a glint on the side of the drop toward the light, a faint dark edge on the other
+                    + "  vec2 toL = normalize(uLight.xy + vec2(0.001));\n"
+                    + "  gDrop = up * (0.55 * (1.0 - smoothstep(0.12, 0.42, length(d / r - toL * 0.42))) - 0.12 * smoothstep(0.6, 1.0, k));\n"
+                    + "  return normalize(n + vec3(d / r, 0.0) * (0.35 * up));\n"
+                    + "}\n"
+                    // the tread of a tire: blocks around the wheel, staggered from the middle out
+                    + "float tread() {\n"
+                    + "  float ang = atan(vRaw.z, vRaw.x);\n"
+                    + "  float t = fract(ang * 2.5465 + abs(vRaw.y) * 0.16);\n"
+                    + "  return smoothstep(0.02, 0.1, t) * (1.0 - smoothstep(0.5, 0.58, t));\n"
+                    + "}\n"
                     + "out vec4 o;\n"
                     + "vec2 topUV(float row0, float rows) {\n"
                     + "  float s = (vLocal.x * uMap.x + 1.0) * 0.5;\n"
@@ -92,7 +142,8 @@ public final class Car3D {
                     + "    fres = 0.03 + 0.09 * uWet;\n"
                     + "  }\n"
                     + "  if (diff <= 0.0) spec *= 0.2;\n"
-                    + "  spec *= sv;\n"
+                    + "  spec *= sv * (1.0 - 0.9 * gMud);\n"
+                    + "  fres *= 1.0 - 0.8 * gMud;\n"
                     + "  vec3 R = 2.0 * nv * n - V;\n"
                     + "  vec3 env;\n"
                     + "  if (R.z >= 0.0) {\n"
@@ -113,10 +164,25 @@ public final class Car3D {
                     + "  } else {\n"
                     + "    vec3 n = normalize(vN);\n"
                     + "    if (!gl_FrontFacing) n = -n;\n"
-                    + "    if (vMat.y > 0.5) col = min(paintColor(normalize(vLN)) * (vMat.z * 2.0), vec3(1.0));\n"
+                    + "    vec3 nl = normalize(vLN);\n"
+                    + "    if (vMat.y > 0.5) col = min(paintColor(nl) * (vMat.z * 2.0), vec3(1.0));\n"
+                    + "    if (uWheel > 0.5 && abs(normalize(vRN).y) < 0.55 && dot(col, vec3(0.333)) < 0.3) {\n"
+                    + "      float tb = tread();\n"
+                    + "      col *= 0.55 + 0.5 * tb;\n"
+                    + "      n = normalize(n * (0.75 + 0.25 * tb));\n"
+                    + "    }\n"
+                    + "    if (uDirt > 0.02) {\n"
+                    + "      gMud = mud(nl);\n"
+                    + "      vec3 mc = mix(vec3(0.306, 0.227, 0.165), vec3(0.51, 0.416, 0.298), vnoise(vRaw * 0.9 + 5.0));\n"
+                    + "      col = mix(col, mc, gMud);\n"
+                    + "    }\n"
+                    + "    if (uWet > 0.02 && kind != 0 && kind != 5) col *= 1.0 - 0.18 * uWet * (1.0 - gMud);\n"
+                    + "    if (uWet > 0.02 && gMud < 0.5) n = beads(n, nl);\n"
                     + "    float ao = 0.7 + 0.3 * clamp(vLocal.z / 9.0, 0.0, 1.0);\n"
                     + "    vec3 V = uEyeC.w > 0.5 ? normalize(uEyeC.xyz - vWorld) : uEyeC.xyz;\n"
-                    + "    res = light(col, kind, n, V, ao, sunShadow(vWorld, n));\n"
+                    + "    float sv = sunShadow(vWorld, n);\n"
+                    + "    res = light(col, kind, n, V, ao, sv);\n"
+                    + "    res += gDrop * (0.35 + 0.65 * sv) * (uSun * 1.4 + uSky * 0.5);\n"
                     + "  }\n"
                     + "  o = vec4(haze(min(res, vec3(1.0)), vWorld) * uAlpha, uAlpha);\n"
                     + "}\n";
@@ -126,6 +192,9 @@ public final class Car3D {
     private static int progGen = -1;
     private static final float[] mvp = new float[16], model = new float[16], part = new float[16], view = new float[16],
             tmp = new float[16], pt = new float[4];
+
+    /** Mud on the car drawn next (0..1); the race sets it for each car, everything else leaves it at 0. */
+    static float dirt;
 
     static GlProgram program(GlGfx g) {
         if (prog == null || progOwner != g || progGen != g.generation) {
@@ -315,7 +384,9 @@ public final class Car3D {
         else gl.uniform4f(p.loc("uEyeC"), 0f, ey2, ez2, 0f);
         gl.uniform1f(p.loc("uWet"), wet);
         gl.uniform1f(p.loc("uAlpha"), alpha);
-        gl.uniform4f(p.loc("uMap"), 1f / m.mapU, 1f / m.mapV, 1f / CarBaker.HMAX, 0f);
+        gl.uniform4f(p.loc("uMap"), 1f / m.mapU, 1f / m.mapV, 1f / CarBaker.HMAX, m.wMid);
+        gl.uniform1f(p.loc("uDirt"), M.clamp(dirt, 0f, 1f));
+        gl.uniform1f(p.loc("uWheel"), 0f);
         gl.activeTexture(Gl.TEXTURE0);
         gl.bindTexture(Gl.TEXTURE_2D, m.texture(gl, g.generation));
         gl.uniform1i(p.loc("uPaint"), 0);
@@ -327,6 +398,7 @@ public final class Car3D {
         Mat4.identity(part);
         drawPart(g, p, m.body, carToWorld, worldToClip);
         // wheels
+        gl.uniform1f(p.loc("uWheel"), 1f);
         for (int i = 0; i < m.wheels.size(); i++) {
             CarModel.Wheel wh = m.wheels.get(i);
             Mat4.identity(part);
@@ -335,6 +407,7 @@ public final class Car3D {
             Mat4.rotate(part, -spin, 0, 1, 0);
             drawPart(g, p, wh.mesh, carToWorld, worldToClip);
         }
+        gl.uniform1f(p.loc("uWheel"), 0f);
         // antenna
         if (m.antenna) {
             GlMesh a = m.antennaMesh(bend, time);

@@ -1,9 +1,9 @@
 package de.rccars.flitzer.core;
 
-/** Settings: sound, music, steering, steering assist, graphics quality, shaders, miniature look and battery saver. */
+/** Settings: sound, music, steering, steering assist, graphics quality, 3D world, shaders, miniature look and battery saver. */
 final class OptionsScreen {
-    private static final int BACK = 1, SOUND = 10, MUSIC = 11, STEER = 12, ASSIST = 13, QUALITY = 14, BATTERY = 15, TILT = 16, SHADERS = 17, DONE = 20;
-    private static final int ROWS = 8;
+    private static final int BACK = 1, SOUND = 10, MUSIC = 11, STEER = 12, ASSIST = 13, QUALITY = 14, BATTERY = 15, TILT = 16, SHADERS = 17, GL3D = 18, DONE = 20;
+    private static final int ROWS = 9;
 
     final Ui ui = new Ui();
     private final Game game;
@@ -27,7 +27,7 @@ final class OptionsScreen {
         Ui.text(g, "OPTIONEN", cx, 74, 48, Gfx.ALIGN_CENTER, 0xFFFFD740);
         float l = cx - 400, r = cx + 400;
         Ui.panel(g, l, 100, r, 612, 0xE6F5F7FA);
-        float y = 110, step = 62;
+        float y = 108, step = 56;
         row(g, SOUND, l + 20, y, r - 20, "Geräusche", "Motoren, Treffer, Tiere", st.sound ? "An" : "Aus", st.sound);
         y += step;
         row(g, MUSIC, l + 20, y, r - 20, "Musik", "Eigene Melodie je Strecke", st.music ? "An" : "Aus", st.music);
@@ -41,6 +41,11 @@ final class OptionsScreen {
         y += step;
         String[] qHelp = {"Weniger Effekte, schnellere Grafik", "Ausgewogen", "Alle Effekte, schärfste Bilder"};
         row(g, QUALITY, l + 20, y, r - 20, "Grafik", qHelp[st.quality], Settings.QUALITY[st.quality], true);
+        y += step;
+        int g3 = game.platform.graphics3d();
+        String g3Help = g3 < 0 ? "Braucht OpenGL ES 3 – hat dieses Gerät nicht"
+                : (g3 == 1 ? "Echte 3D-Welt auf dem Grafikchip" : "Vorberechnete Bilder (2,5D), schont schwache Geräte");
+        row(g, GL3D, l + 20, y, r - 20, "3D-Grafik", g3Help, g3 == 1 ? "An" : "Aus", g3 == 1);
         y += step;
         String fxHelp = game.effectiveQuality() != 2 ? "Nur mit Grafik „Hoch“"
                 : (game.fxLevel >= Gfx.FX_SHADERS ? "Wasserwellen, Glühen, Farbstimmung, Tropfen auf der Linse"
@@ -57,20 +62,20 @@ final class OptionsScreen {
     }
 
     private void row(Gfx g, int id, float l, float y, float r, String label, String help, String value, boolean on) {
-        float b = y + 56;
+        float b = y + 51;
         ui.add(id, l, y, r, b);
         boolean down = ui.pressed() == id;
         boolean foc = id == ORDER[focus];
         g.setColor(down ? 0x30000000 : (foc ? 0x1E1565C0 : 0x12000000));
         g.fillRoundRect(l, y, r, b, 18);
-        Ui.plainText(g, label, l + 24, y + 25, 22, Gfx.ALIGN_LEFT, 0xFF263238, true);
-        Ui.plainText(g, help, l + 24, y + 46, 16, Gfx.ALIGN_LEFT, 0xFF607D8B, false);
+        Ui.plainText(g, label, l + 24, y + 23, 22, Gfx.ALIGN_LEFT, 0xFF263238, true);
+        Ui.plainText(g, help, l + 24, y + 43, 16, Gfx.ALIGN_LEFT, 0xFF607D8B, false);
         float pw = 190, pl = r - 14 - pw;
         int color = on ? 0xFF1565C0 : 0xFF90A4AE;
         g.setColor(down ? M.darker(color, 0.15f) : color);
-        g.fillRoundRect(pl, y + 9, r - 14, b - 9, 19);
+        g.fillRoundRect(pl, y + 7, r - 14, b - 7, 18);
         g.setColor(0xFFFFFFFF);
-        g.text(value, (pl + r - 14) / 2, y + 35, 21, Gfx.ALIGN_CENTER, true);
+        g.text(value, (pl + r - 14) / 2, y + 33, 21, Gfx.ALIGN_CENTER, true);
     }
 
     void click(int id) {
@@ -107,16 +112,21 @@ final class OptionsScreen {
             case SHADERS:
                 st.shaders = !st.shaders;
                 break;
+            case GL3D: {
+                int g3 = game.platform.graphics3d();
+                if (g3 >= 0) game.platform.setGraphics3d(g3 == 0);
+                break;
+            }
             default:
                 break;
         }
-        if (id >= SOUND && id <= SHADERS) focus = focusOf(id);
+        if (id >= SOUND && id <= GL3D) focus = focusOf(id);
         st.save();
         game.sfx(Sfx.CLICK, 0.8f);
     }
 
     /** Row ids from top to bottom. */
-    private static final int[] ORDER = {SOUND, MUSIC, STEER, ASSIST, QUALITY, SHADERS, TILT, BATTERY};
+    private static final int[] ORDER = {SOUND, MUSIC, STEER, ASSIST, QUALITY, GL3D, SHADERS, TILT, BATTERY};
 
     private static int focusOf(int id) {
         for (int i = 0; i < ORDER.length; i++) if (ORDER[i] == id) return i;

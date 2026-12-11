@@ -302,8 +302,13 @@ app/src/main/java/de/rccars/flitzer/
   core/Scenery, TrackTiles, WorldRenderer                          Tiefensortierung, Bildkacheln, Bildaufbau
   core/Items, ItemPainter                                          Extras als Symbole (Turbo, Rakete, Bombe, Blitz, Ölfleck, Schild, Magnet, Feder, Störsender, Geist)
   core/Particles, SkidMarks, Wakes, Synth, Sfx, Music              Effekte, Spuren, Bugwellen, Sound-Synthese, Musik
+  AndroidGl, GlGameView                                            OpenGL-ES-3-Anbindung und GL-Ansicht (3D-Grafik)
+  core/gl/Gl, GlGfx, GlPost, GlProgram, GlMesh, Mat4               GL-Schnittstelle, 2D-Zeichnen auf der GPU, Nachbearbeitung
+  core/World3D, Scene3, Ground3, Struct3, Obj3, Mesh3              3D-Welt: Kamera, Licht, Schatten, Boden, Bauten, Hindernisse
+  core/Car3D, CarModel, Crit3                                      3D-Autos (Lackatlas, Schlamm, Nässe, Reifenprofil), Tiere
 desktop/src/de/rccars/flitzer/desktop/                             Desktop-Fenster, Tests, Screenshots, Icons,
                                                                    SoftShaders (Shader auf der CPU für Screenshots)
+desktop/gl/                                                        GL-Anbindung über LWJGL, Testbögen (Autos, Tiere, Requisiten)
 ```
 
 Eine neue Strecke wird in `TrackDefs` wie ein Band um eine Kette frei platzierter Kreise gelegt (`belt(...)`:
@@ -343,7 +348,48 @@ ein paar Einschränkungen. Noch nicht eingebaut.**
   Regel „keine Dateien“ und vergrößern die App; Sprachsynthese im eigenen Code (wie bei der Musik)
   wäre kaum verständlich. Darum: Geräte-Sprachausgabe.
 
+## 3D-Grafik (OpenGL ES 3, Zweig `3d`)
+
+Auf diesem Zweig wird das Rennen nicht mehr aus vorberechneten Bildern zusammengesetzt, sondern als
+echte 3D-Welt auf dem Grafikchip gezeichnet (OpenGL ES 3.0, ab Android 5 mit passendem Gerät).
+Die Spielmechanik, die Strecken und die feste Schrägansicht bleiben gleich.
+
+* **Welt:** perspektivische Kamera mit flachem Blickwinkel, Boden als Kacheln mit Detailtextur und
+  Licht pro Pixel, Sonnenschatten aus einer Schattenkarte (bei „Hoch“ 2048², weich gefiltert),
+  Wasser mit eigenem Shader (Wellen, Tiefe, Spiegelung des Himmels, Glanzlichter), Brücken, Rampen, Tunnel und Mauern als
+  Modelle, alle 57 Hindernisarten, Bäume, Büsche und Deko als 3D-Modelle (Laub wiegt sich im Wind).
+* **Tiere und Gefahren** (Frosch, Huhn, Maulwurf, Hund, Katze, Enten, Pendel, Walze, Windmühle,
+  Geist, Grube …) sind animierte 3D-Modelle aus Einzelteilen; Extras, Rakete und Bombe ebenso.
+* **Autos** sind Netze aus denselben Flächen wie die alten Autobilder; Räder lenken, drehen und federn
+  einzeln, die Lackierung (Muster, eigenes Malbild, Startnummer, Aufkleber) liegt als Atlas auf dem Netz.
+  Dazu Glanz und Umgebungsspiegelung, Reifenprofil, **Schlamm** (Band unten und Spritzer, auf den
+  Reifen mitdrehend) und bei Regen **Wassertropfen** mit Glanzpunkten.
+* **Licht:** Sonne je Tageszeit, Himmels- und Bodenlicht, bis zu acht Punktlichter (Laternen,
+  Scheinwerfer, Explosionen, Geist), Dunst in der Ferne.
+* **Nachbearbeitung** (nur bei Grafik „Hoch“ mit Shader-Effekten): Glühen um helle Stellen,
+  Farbstimmung je Wetter und Tageszeit, Vignette, Druckwellen bei Explosionen, Tropfen auf der Linse,
+  Miniatur-Unschärfe oben und unten. Kantenglättung mit 4× MSAA, wo das Gerät es kann.
+* **Qualitätsstufen:** „Niedrig“ ohne Dunst, „Niedrig“ und „Mittel“ mit kleinerer, einfacher
+  gefilterter Schattenkarte und gröberen Bodenkacheln, „Hoch“ mit allem. Streckenteile außerhalb
+  des Bildes werden nicht gezeichnet.
+* **Optionen → 3D-Grafik An/Aus** schaltet zwischen 3D und den vorberechneten Bildern um. Scheitert
+  OpenGL auf einem Gerät, schaltet sich die 3D-Grafik selbst ab (mit Hinweis), ein laufendes Rennen
+  beginnt dann im Menü neu; über die Option lässt sie sich später wieder einschalten.
+
+Getestet ist die 3D-Grafik bisher nur auf dem Desktop (Mesa llvmpipe, OpenGL ES 3.2 über LWJGL),
+**noch nicht auf einem echten Handy** – Bildrate, Wärme und Treiberfehler müssen dort noch geprüft
+werden. Desktop-Test (LWJGL-Jars im Klassenpfad):
+
+```sh
+java -Dgl=1 -cp build/deskgl:<lwjgl-jars> de.rccars.flitzer.desktop.Screens build/gl 1600 720 [tracks]
+java -cp build/deskgl:<lwjgl-jars> de.rccars.flitzer.core.CarGallery build/cars    # Autos sauber, schlammig, nass
+java -cp build/deskgl:<lwjgl-jars> de.rccars.flitzer.core.CritGallery build/crits  # Tiere
+java -cp build/deskgl:<lwjgl-jars> de.rccars.flitzer.core.PropGallery build/props  # Hindernisse und Deko
+```
+
 ## Grafikbeschleunigung (3D): Bewertung
+
+*(Frühere Einschätzung für die Bilder-Grafik; auf diesem Zweig ist der Umbau auf OpenGL umgesetzt, siehe oben.)*
 
 **Kurz: Die Grafikkarte wird bereits genutzt; ein Umbau auf OpenGL lohnt sich nicht. Gezielte
 GPU-Effekte schon, und die sind eingebaut.**

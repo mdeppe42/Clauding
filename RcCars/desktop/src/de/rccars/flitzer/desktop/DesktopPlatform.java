@@ -128,4 +128,14 @@ public final class DesktopPlatform implements Platform, Storage {
             // not critical
         }
     }
+
+    /** The desktop window picks the renderer at start (-Dgl=1): it cannot switch while running. */
+    @Override
+    public int graphics3d() {
+        return System.getProperty("gl") != null ? 1 : 0;
+    }
+
+    @Override
+    public void setGraphics3d(boolean on) {
+    }
 }
