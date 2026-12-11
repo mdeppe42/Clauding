@@ -47,7 +47,7 @@ public final class Struct3 {
         return builders[i];
     }
 
-    private static int ao(int col, float a) {
+    static int ao(int col, float a) {
         return (M.clamp(Math.round(a * 255), 0, 255) << 24) | (col & 0xFFFFFF);
     }
 
@@ -61,6 +61,11 @@ public final class Struct3 {
         for (int i = 0; i < t.ramps.length; i++) if (t.ramps[i].type == TrackDef.RAMP_KICKER) kicker(t.ramps[i]);
         border(th);
         gantry();
+        for (int i = 0; i < t.obstacles.size(); i++) {
+            Obstacle o = t.obstacles.get(i);
+            if (!o.dynamic() && Obj3.has(o)) Obj3.build(at(o.x, o.y), o, o.x, o.y);
+        }
+        beams();
         roofs = new GlMesh[t.tunnelRanges.size()];
         roofBounds = new float[roofs.length * 6];
         for (int k = 0; k < roofs.length; k++) {
@@ -237,8 +242,8 @@ public final class Struct3 {
                     int id = (int) e[k * 5 + 4];
                     boolean paint = id % 4 == 0;
                     Mesh3 mb = at(x, y);
-                    tire(mb, x, y, 0, 0xFF2A2A2A);
-                    tire(mb, x, y, 5f, paint ? 0xFFE8E8E4 : 0xFF2C2C2C);
+                    tire(mb, x, y, 0, 0xFF2A2A2A, false);
+                    tire(mb, x, y, 5f, paint ? 0xFFE8E8E4 : 0xFF2C2C2C, true);
                 }
                 break;
             }
@@ -388,7 +393,7 @@ public final class Struct3 {
     }
 
     /** A box with its upper edges rounded off by a bevel of size b. */
-    private static void bevelBox(Mesh3 mb, float x0, float y0, float z0, float x1, float y1, float z1, float b) {
+    static void bevelBox(Mesh3 mb, float x0, float y0, float z0, float x1, float y1, float z1, float b) {
         mb.box(x0, y0, z0, x1, y1, z1 - b, false);
         // top part: narrower, joined by slanted faces
         float zt = z1 - b;
@@ -399,13 +404,19 @@ public final class Struct3 {
         mb.face(x0, y1, zt, x0, y0, zt, x0 + b, y0 + b, z1, x0 + b, y1 - b, z1);
     }
 
-    private static final float[] TIRE = {6.4f, 0f, 7.2f, 0.9f, 7.2f, 4.1f, 6.4f, 5f, 4.6f, 5f, 3.4f, 4.2f};
+    static final float[] TIRE = {6.4f, 0f, 7.2f, 0.9f, 7.2f, 4.1f, 6.4f, 5f, 4.6f, 5f, 3.4f, 4.2f};
 
-    private static void tire(Mesh3 mb, float x, float y, float z, int col) {
+    static void tire(Mesh3 mb, float x, float y, float z, int col) {
+        tire(mb, x, y, z, col, true);
+    }
+
+    /** A lying tyre; without top only its outer side (when another one lies on it). */
+    static void tire(Mesh3 mb, float x, float y, float z, int col, boolean top) {
         mb.paint(col, Mesh3.MATTE, 0.15f);
-        mb.lathe(x, y, z, TIRE, 6, 12, true);
+        mb.lathe(x, y, z, TIRE, top ? 6 : 4, 10, true);
+        if (!top) return;
         mb.paint(0xFF111111, Mesh3.MATTE, 0f);
-        mb.disc(x, y, z + 3.2f, 3.5f, 12, true);
+        mb.disc(x, y, z + 3.2f, 3.5f, 8, true);
     }
 
     // ------------------------------------------------------------------ bridges and jump ramps
@@ -727,6 +738,49 @@ public final class Struct3 {
                 mb.paint(pc, Mesh3.MATTE, 0.1f);
                 mb.box(x - 2, W - 9, 0, x + 2, W + 1, hh + 3, false);
             }
+        }
+    }
+
+    // ------------------------------------------------------------------ pendulum beams
+
+    /** The beams pendulum hazards hang from (their posts are obstacles of their own). */
+    private void beams() {
+        for (int i = 0; i < t.critterSpawns.size(); i++) {
+            float[] cs = t.critterSpawns.get(i);
+            int type = (int) cs[0];
+            if (type != Critter.SWING && type != Critter.WRECKER && type != Critter.SCYTHE) continue;
+            float span = Scenery.beamSpan(t, (int) cs[6]);
+            float ang = cs[3];
+            float ax = -M.sin(ang), ay = M.cos(ang);
+            float x1 = cs[1] - ax * span, y1 = cs[2] - ay * span, x2 = cs[1] + ax * span, y2 = cs[2] + ay * span;
+            int col = type == Critter.WRECKER ? 0xFFF9A825 : (type == Critter.SCYTHE ? 0xFF3B3029 : 0xFF7A5634);
+            Mesh3 mb = at(cs[1], cs[2]);
+            float z = CritterPainter.BEAM_Z;
+            mb.push();
+            mb.basis(x1, y1, z, ax, ay, 0, -ay, ax, 0, 0, 0, 1);
+            float len = 2 * span;
+            if (type == Critter.WRECKER) {
+                // a steel girder: flanges and a web
+                mb.paint(col, Mesh3.GLOSSY, 0.4f);
+                mb.box(-6, -5, 1, len + 6, 5, 3, true);
+                mb.box(-6, -5, -9, len + 6, 5, -7, true);
+                mb.box(-6, -1, -7, len + 6, 1, 1, false);
+            } else {
+                mb.paint(col, Mesh3.MATTE, 0.08f);
+                mb.jitter(0.08f);
+                bevelBox(mb, -6, -4.5f, -8, len + 6, 4.5f, 2, 1.5f);
+                mb.box(-6, -4.5f, -8.5f, len + 6, 4.5f, -8, true);
+                mb.jitter(0f);
+            }
+            if (type == Critter.SCYTHE) {
+                // a crow sitting on the beam
+                mb.paint(0xFF1A1A1A, Mesh3.GLOSSY, 0.4f);
+                mb.ellipsoid(len * 0.2f, 0, 8, 5, 4, 6, 8, 5, -1f);
+                mb.ellipsoid(len * 0.2f + 3, 0, 15, 3.2f, 3.2f, 3.2f, 8, 5, -1f);
+                mb.paint(0xFFFFC107, Mesh3.GLOSSY, 0.4f);
+                mb.tube(len * 0.2f + 5.5f, 0, 15, len * 0.2f + 9, 0, 14.5f, 1f, 0.2f, 5, true);
+            }
+            mb.pop();
         }
     }
 

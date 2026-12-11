@@ -575,7 +575,7 @@ public final class GroundPainter {
                 int bed = mul(base, 0.72f - 0.16f * depth);
                 int c = mix(bed, th.shallow, 0.2f + 0.35f * depth);
                 c = mul(c, 0.95f + 0.1f * n1);
-                float wave = Noise.fbm(x * 0.9f + 3, y * 0.9f + 17);
+                float wave = topDown ? 0f : Noise.fbm(x * 0.9f + 3, y * 0.9f + 17);
                 c = mix(c, th.night ? 0xFF7E98A0 : 0xFFE4F2F6, smooth(0.6f, 0.78f, wave) * 0.22f);
                 c = mix(c, mul(th.shallow, 1.25f), smooth(0.55f, 0.75f, n2) * 0.12f);
                 // caustics: a bright web of focused light on the bed
@@ -586,7 +586,7 @@ public final class GroundPainter {
                 float fn = Noise.fbm(x * 0.9f + 11, y * 0.9f + 33);
                 float foam = smooth(7f, 1f, z) * smooth(0.48f, 0.62f, fn);
                 c = mix(c, 0xFFF6FAFA, foam * 0.55f);
-                c = mix(c, skyColor(), 0.1f + 0.12f * depth);
+                if (!topDown) c = mix(c, skyColor(), 0.1f + 0.12f * depth);
                 if (rfN > 0 && !topDown) c = reflect(c, x, y, 0.5f + 0.5f * depth);
                 return c;
             }
@@ -599,9 +599,11 @@ public final class GroundPainter {
                 float depth = smooth(0, 110f, z);
                 int c = mix(th.shallow, th.deep, depth);
                 c = mul(c, 0.94f + 0.12f * n1);
-                float ripple = Noise.fbm(x * 0.45f + 71, y * 1.4f + 3);
-                c = mix(c, th.night ? 0xFF5E7A80 : 0xFFCFE9F2, smooth(0.6f, 0.72f, ripple) * 0.3f);
-                c = mix(c, skyColor(), 0.08f + 0.14f * depth);
+                if (!topDown) {
+                    float ripple = Noise.fbm(x * 0.45f + 71, y * 1.4f + 3);
+                    c = mix(c, th.night ? 0xFF5E7A80 : 0xFFCFE9F2, smooth(0.6f, 0.72f, ripple) * 0.3f);
+                    c = mix(c, skyColor(), 0.08f + 0.14f * depth);
+                }
                 if (rfN > 0 && !topDown) c = reflect(c, x, y, 1f);
                 if (z < 3f) c = mix(c, mul(th.shore, 0.6f), 0.6f * smooth(3f, 0, z) + 0.2f);
                 else if (z < 12f) {

@@ -58,6 +58,13 @@ public final class Mesh3 {
     }
 
     private int sway;
+    private float jitter;
+
+    /** Varies the brightness of the following vertices a little by their position (leaves, stone). */
+    public Mesh3 jitter(float j) {
+        jitter = j;
+        return this;
+    }
 
     /** How much the following vertices sway in the wind, per unit of height (0..1). */
     public Mesh3 sway(float s) {
@@ -180,6 +187,14 @@ public final class Mesh3 {
         v[o + 3] = Float.floatToRawIntBits(tx);
         v[o + 4] = Float.floatToRawIntBits(ty);
         v[o + 5] = Float.floatToRawIntBits(tz);
+        if (jitter > 0) {
+            int hx = Math.round(wx * 0.7f), hy = Math.round(wy * 0.7f), hz = Math.round(wz * 0.7f);
+            float k = 1f + jitter * (Noise.hash(hx * 31 + hz * 17, hy * 13 - hz * 7) * 2f - 1f);
+            int r = M.clamp(Math.round(((argb >> 16) & 255) * k), 0, 255);
+            int gg = M.clamp(Math.round(((argb >> 8) & 255) * k), 0, 255);
+            int bb = M.clamp(Math.round((argb & 255) * k), 0, 255);
+            argb = (argb & 0xFF000000) | (r << 16) | (gg << 8) | bb;
+        }
         // ABGR byte order (RGBA in memory)
         v[o + 6] = (argb & 0xFF00FF00) | ((argb >> 16) & 0xFF) | ((argb & 0xFF) << 16);
         v[o + 7] = mat;

@@ -2,6 +2,7 @@ package de.rccars.flitzer.core;
 
 import de.rccars.flitzer.core.gl.Gl;
 import de.rccars.flitzer.core.gl.GlGfx;
+import de.rccars.flitzer.core.gl.GlMesh;
 import de.rccars.flitzer.core.gl.GlProgram;
 import de.rccars.flitzer.core.gl.Mat4;
 
@@ -35,6 +36,48 @@ public final class World3D {
         this.struct = struct;
         lastPitch = new float[race.cars.length];
         lastRoll = new float[race.cars.length];
+        for (int i = 0; i < track.obstacles.size(); i++) {
+            Obstacle o = track.obstacles.get(i);
+            if (o.dynamic()) continue;
+            if (o.kind == Obstacle.BILLBOARD && o.hw >= o.hh) boards.add(o);
+            switch (o.kind) {
+                case Obstacle.LANTERN:
+                    glow(o.x, o.y, o.height - 1, 34, 0xFFFFE082, 0.45f, 1);
+                    break;
+                case Obstacle.FLOODLIGHT:
+                    glow(o.x, o.y + 6, o.height - 4, 70, 0xFFFFF8E1, 0.3f, 0);
+                    break;
+                case Obstacle.LIGHTHOUSE:
+                    glow(o.x, o.y, o.height * 0.83f, 34, 0xFFFFF59D, 0.32f, 0);
+                    break;
+                case Obstacle.BARRICADE: {
+                    boolean ax = o.hw >= o.hh;
+                    float len = ax ? o.hw : o.hh;
+                    glow(o.x + (ax ? len * 0.8f : 0), o.y + (ax ? 0 : len * 0.8f), o.height + 5, 14, 0xFFFFB300, 0.5f, 2);
+                    break;
+                }
+                default:
+                    break;
+            }
+        }
+    }
+
+    private final java.util.ArrayList<Obstacle> boards = new java.util.ArrayList<Obstacle>();
+    private float[] glows = new float[0];
+    private int glowN;
+
+    /** A halo around a lamp: position, radius, color, strength, kind (0 steady, 1 flickering, 2 blinking). */
+    private void glow(float x, float y, float z, float r, int col, float a, int kind) {
+        if ((glowN + 1) * 7 > glows.length) glows = java.util.Arrays.copyOf(glows, Math.max(28, glows.length * 2));
+        int o = glowN * 7;
+        glows[o] = x;
+        glows[o + 1] = y;
+        glows[o + 2] = z;
+        glows[o + 3] = r;
+        glows[o + 4] = Float.intBitsToFloat(col);
+        glows[o + 5] = a;
+        glows[o + 6] = kind;
+        glowN++;
     }
 
     // ------------------------------------------------------------------ light of the race
@@ -194,6 +237,8 @@ public final class World3D {
                 carMatrix(i, model);
                 Car3D.drawDepth(gg, dp, CarModel.forCar(c), model, c.steer * 0.5f, c.wheelSpin);
             }
+            dp.use();
+            drawDynamics(gg, dp, scene.lightVP);
             gl.bindVertexArray(0);
             scene.endShadow(gg);
         }
@@ -216,6 +261,7 @@ public final class World3D {
         GlProgram mp = scene.beginMeshes(gg);
         struct.draw(gg, mp, scene.vp);
         Scene3.draw(gg, mp, struct.lamps[lampState()], null);
+        drawDynamics(gg, mp, scene.vp);
         gl.bindVertexArray(0);
         for (int i = 0; i < race.cars.length; i++) drawCar(gg, i, wet);
         gl.disable(Gl.CULL_FACE);
@@ -246,6 +292,7 @@ public final class World3D {
         groundPlane(gg, 0.15f, pxu);
         groundLayer(g, ml, mt, mr, mb);
         cards(g, gg, ml, mt, mr, mb, pxu);
+        labels(g, gg, ml, mr, pxu);
         gg.setPlane(null, false, 1f);
         // tunnel roofs last, see-through while the camera's car is inside
         roofs(gg, dt);
@@ -265,8 +312,56 @@ public final class World3D {
         g.restore();
         gg.resetState();
         lampGlow(g, sw, sh);
+        halos(g, sw, sh);
         atmosphere(g, sw, sh);
         missileMarks(g, gg, sw, sh);
+    }
+
+    /** The writing on the billboards, on their front faces. */
+    private void labels(Gfx g, GlGfx gg, float l, float r, float pxu) {
+        for (int i = 0; i < boards.size(); i++) {
+            Obstacle o = boards.get(i);
+            if (o.x + o.hw < l - 40 || o.x - o.hw > r + 40 || !near(o.x, o.y, o.hw + 60)) continue;
+            String txt = Obj3.adText(o);
+            float f = o.y + 1.95f, h = o.height, z0 = h * 0.3f, w = o.hw;
+            cardPlane(gg, f, pxu);
+            float top = f * Proj.K - h * Proj.H, bot = f * Proj.K - z0 * Proj.H;
+            float size = Math.min((bot - top) * 0.72f, w * 2 / Math.max(3, txt.length()) * 1.5f);
+            g.setColor(0xFFFFFFFF);
+            g.text(txt, o.x, (top + bot) / 2 + size * 0.36f, size, Gfx.ALIGN_CENTER, true);
+        }
+    }
+
+    /** Halos around lanterns, floodlights and warning lamps (screen space, over the picture). */
+    private void halos(Gfx g, float sw, float sh) {
+        float k = sh / race.viewH;
+        for (int i = 0; i < glowN; i++) {
+            int o = i * 7;
+            float x = glows[o], y = glows[o + 1];
+            if (!near(x, y, glows[o + 3])) continue;
+            int kind = (int) glows[o + 6];
+            float a = glows[o + 5];
+            if (kind == 1) a *= 0.85f + 0.15f * M.sin(time * 13 + i) * M.sin(time * 7.1f + i);
+            else if (kind == 2) a *= M.sin(time * 5f + i * 1.3f) > 0 ? 1f : 0.15f;
+            if (th.night || wr.evening) a = Math.min(1f, a * 1.5f);
+            if (!scene.project(x, y, glows[o + 2], pr)) continue;
+            float px = (pr[0] + 1) * 0.5f * sw, py = (1 - pr[1]) * 0.5f * sh, rr = glows[o + 3] * k;
+            int col = Float.floatToRawIntBits(glows[o + 4]);
+            g.radialGradient(px, py, rr, M.alpha(col, a), M.alpha(col, 0f));
+            g.fillCircle(px, py, rr);
+        }
+        if (th.night) {
+            for (int i = 0; i < race.dynamics.size(); i++) {
+                Obstacle o = race.dynamics.get(i);
+                if (o.kind != Obstacle.PUMPKIN || !near(o.x, o.y, 60)) continue;
+                if (!scene.project(o.x, o.y + o.r, o.r * 0.7f, pr)) continue;
+                float px = (pr[0] + 1) * 0.5f * sw, py = (1 - pr[1]) * 0.5f * sh, rr = o.r * 1.8f * k;
+                float a = 0.3f * (0.75f + 0.25f * M.sin(time * 9 + i) * M.sin(time * 5.3f));
+                g.radialGradient(px, py, rr, M.alpha(0xFFFFD54F, a), 0x00FFD54F);
+                g.fillCircle(px, py, rr);
+            }
+        }
+        g.setColor(0xFF000000);
     }
 
     /** Start lights: 0 off, 1..3 red lamps lit, 4 green. */
@@ -355,6 +450,56 @@ public final class World3D {
         Mat4.rotate(m, -(c.roll + extraR), 1, 0, 0);
     }
 
+    // ------------------------------------------------------------------ pushable objects
+
+    private GlMesh[] dynMesh;
+    private float[] dynDir;
+
+    /** The pushable objects in sight with the program in use (built on first use). */
+    private void drawDynamics(GlGfx gg, GlProgram p, float[] cullVP) {
+        int n = race.dynamics.size();
+        if (dynMesh == null || dynMesh.length != n) {
+            dynMesh = new GlMesh[n];
+            dynDir = new float[n];
+        }
+        for (int i = 0; i < n; i++) {
+            Obstacle o = race.dynamics.get(i);
+            if (!Obj3.has(o) || !near(o.x, o.y, 120)) continue;
+            if (dynMesh[i] == null) {
+                Mesh3 mb = new Mesh3();
+                Obj3.build(mb, o, 0, 0);
+                dynMesh[i] = mb.build();
+                if (dynMesh[i] == null) continue;
+            }
+            float sp = M.len(o.vx, o.vy);
+            if (sp > 3f) dynDir[i] = (float) Math.atan2(o.vy, o.vx);
+            Mat4.identity(model);
+            Mat4.translate(model, o.x, o.y, 0);
+            switch (o.kind) {
+                case Obstacle.CONE: {
+                    float t = M.clamp(o.tilt, 0f, 1f);
+                    Mat4.rotate(model, o.angle, 0, 0, 1);
+                    if (t > 0.01f) {
+                        Mat4.translate(model, 0, 0, o.r * 0.7f * t);
+                        Mat4.rotate(model, M.PI * 0.5f * t, 0, 1, 0);
+                    }
+                    break;
+                }
+                case Obstacle.BALL:
+                case Obstacle.GOLFBALL:
+                    Mat4.translate(model, 0, 0, o.r);
+                    Mat4.rotate(model, dynDir[i], 0, 0, 1);
+                    Mat4.rotate(model, o.angle, 0, 1, 0);
+                    Mat4.translate(model, 0, 0, -o.r);
+                    break;
+                default:
+                    Mat4.rotate(model, o.angle * 0.15f, 0, 0, 1);
+                    break;
+            }
+            Scene3.draw(gg, p, dynMesh[i], model);
+        }
+    }
+
     private void drawCar(GlGfx gg, int i, float wet) {
         Car c = race.cars[i];
         if (!wr.carVisible(c) || !near(c.x, c.y, 200)) return;
@@ -391,7 +536,7 @@ public final class World3D {
         for (int i = 0; i < race.dynamics.size(); i++) {
             Obstacle o = race.dynamics.get(i);
             float vy = o.y * Proj.K;
-            if (o.x < ml || o.x > mr || vy < mt || vy > mb) continue;
+            if (o.x < ml || o.x > mr || vy < mt || vy > mb || Obj3.has(o)) continue;
             PropPainter.shadow(g, o);
         }
         Items it = race.items;
@@ -431,7 +576,7 @@ public final class World3D {
         for (int k = 0; k < n; k++) {
             int i = qbuf[k];
             int kind = scenery.kind[i];
-            if (kind != Scenery.OBST && kind != Scenery.FRAME) continue;
+            if (kind != Scenery.OBST) continue;
             if (kind == Scenery.OBST && Obj3.has((Obstacle) scenery.ref[i])) continue;
             add(C_STAT, i, scenery.bt[i] / Proj.K);
         }
@@ -445,7 +590,7 @@ public final class World3D {
         for (int i = 0; i < race.dynamics.size(); i++) {
             Obstacle o = race.dynamics.get(i);
             float vy = o.y * Proj.K;
-            if (o.x < ml || o.x > mr || vy < mt || vy > mb) continue;
+            if (o.x < ml || o.x > mr || vy < mt || vy > mb || Obj3.has(o)) continue;
             add(C_DYN, i, o.y + o.r);
         }
         Items it = race.items;

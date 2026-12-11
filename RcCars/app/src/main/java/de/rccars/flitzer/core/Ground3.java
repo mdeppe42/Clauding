@@ -173,14 +173,16 @@ public final class Ground3 {
         float m = 260;
         for (int i = 0; i < t.obstacles.size(); i++) {
             Obstacle o = t.obstacles.get(i);
-            if (o.dynamic() || Obj3.has(o)) continue;
+            if (o.dynamic()) continue;
             float vy = o.y * Proj.K;
             if (o.x < l - m || o.x > r + m || vy < vt - m || vy > vb + m) continue;
-            PropPainter.shadow(g, o);
+            if (Obj3.has(o)) contactShade(g, o);
+            else PropPainter.shadow(g, o);
         }
         TrackTiles.contactShadows(g, t, l, vt, r, vb);
         for (int i = 0; i < scenery.flat.size(); i++) {
             Obstacle o = scenery.flat.get(i);
+            if (Obj3.has(o)) continue;
             float vy = o.y * Proj.K;
             float e = o.extent() + 30;
             if (o.x < l - e || o.x > r + e || vy < vt - e || vy > vb + e) continue;
@@ -192,6 +194,31 @@ public final class Ground3 {
             if (type == Critter.MOLE || type == Critter.HAND) CritterPainter.mound(g, type, cs[1], cs[2], 14);
         }
         g.restore();
+    }
+
+    /** Soft darkening of the ground right around a modelled object (where the sky is hidden). */
+    private static void contactShade(Gfx g, Obstacle o) {
+        float a = M.clamp(0.12f + o.height * 0.0016f, 0.12f, 0.3f);
+        switch (o.kind) {
+            case Obstacle.TREE:
+            case Obstacle.WILLOW:
+                G3.shadow(g, o.x, o.y, o.r * 4.2f, o.r * 4f, 0.22f);
+                G3.shadow(g, o.x, o.y, o.r * 1.8f, o.r * 1.7f, 0.3f);
+                return;
+            case Obstacle.FLAG:
+            case Obstacle.LANTERN:
+            case Obstacle.SIGN:
+            case Obstacle.FLOODLIGHT:
+            case Obstacle.CRANE:
+            case Obstacle.DEADTREE:
+            case Obstacle.SCARECROW:
+                G3.shadow(g, o.x, o.y, 12, 12, 0.25f);
+                return;
+            default:
+                break;
+        }
+        if (o.box) G3.shadow(g, o.x, o.y, o.hw * 1.3f + 6, o.hh * 1.3f + 6, a);
+        else G3.shadow(g, o.x, o.y, o.r * 1.35f + 4, o.r * 1.35f + 4, a);
     }
 
     /** The material map (water, depth, road) and the tiling detail texture. */
@@ -290,13 +317,17 @@ public final class Ground3 {
                     + "  float gloss = mix(0.03, 0.2 + 0.6 * uWet, road) * dry;\n"
                     + "  vec3 c = lit(alb, n, vWorld, 1.0, gloss, sv, 0.0);\n"
                     + "  if (water > 0.004) {\n"
+                    + "    float dep = mk.g;\n"
+                    + "    c *= mix(1.0, 0.7, dep * water);\n"
                     + "    vec3 V = vec3(normalize(uEye - vWorld));\n"
                     + "    vec3 R = reflect(-V, n);\n"
-                    + "    float f = 0.08 + 0.55 * pow(1.0 - max(dot(n, V), 0.0), 4.0);\n"
-                    + "    vec3 env = mix(uSky * 1.45, uSky * 2.0, clamp(R.z, 0.0, 1.0));\n"
+                    + "    float f = 0.16 + 0.6 * pow(1.0 - max(dot(n, V), 0.0), 3.0);\n"
+                    + "    vec3 sky = uSky * vec3(0.78, 0.98, 1.32) * 1.45;\n"
+                    + "    vec3 env = mix(uFog.rgb * 0.8, sky, clamp(R.z * 1.3, 0.0, 1.0));\n"
                     + "    c = mix(c, env, f * water);\n"
                     + "    vec3 H = normalize(uLight + V);\n"
-                    + "    c += uSun * (pow(max(dot(n, H), 0.0), 150.0) * 1.5 * sv * water);\n"
+                    + "    float sp = pow(max(dot(n, H), 0.0), 240.0);\n"
+                    + "    c += uSun * (sp * 2.4 * sv * water);\n"
                     + "  }\n"
                     + "  o = vec4(haze(c, vWorld), 1.0);\n"
                     + "}\n";
