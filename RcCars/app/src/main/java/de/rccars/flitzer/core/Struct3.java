@@ -749,7 +749,7 @@ public final class Struct3 {
             float[] cs = t.critterSpawns.get(i);
             int type = (int) cs[0];
             if (type != Critter.SWING && type != Critter.WRECKER && type != Critter.SCYTHE) continue;
-            float span = Scenery.beamSpan(t, (int) cs[6]);
+            float span = Scenery.beamSpan(t, cs);
             float ang = cs[3];
             float ax = -M.sin(ang), ay = M.cos(ang);
             float x1 = cs[1] - ax * span, y1 = cs[2] - ay * span, x2 = cs[1] + ax * span, y2 = cs[2] + ay * span;

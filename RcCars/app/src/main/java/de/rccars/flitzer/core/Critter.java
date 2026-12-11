@@ -135,7 +135,10 @@ public final class Critter {
                 float off = pa * val;
                 x = hx + ax * off;
                 y = hy + ay * off;
-                z = type == WRECKER ? 6 + 10 * (1 - Math.abs(val)) : 8 + 8 * (1 - Math.abs(val));
+                // the bob hangs lowest in the middle and rises on its arc towards the ends of the swing
+                float low = type == WRECKER ? 6 : 8;
+                float rope = CritterPainter.BEAM_Z - 4 - low - (type == SCYTHE ? 28 : r);
+                z = low + rope - M.sqrt(Math.max(0f, rope * rope - off * off));
                 vx = ax * pa * w * M.cos(t * w + phase);
                 vy = ay * pa * w * M.cos(t * w + phase);
                 break;

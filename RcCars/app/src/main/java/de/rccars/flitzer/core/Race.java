@@ -866,6 +866,7 @@ public final class Race {
                     if (c.z > o.height || c.level != 0) continue;
                     if (!contact(cx, cy, rad, o)) continue;
                     float nx = cn[0], ny = cn[1], pen = cn[2];
+                    c.pressed = 0.25f;
                     float im1 = 1f / c.spec.mass, im2 = 1f / o.mass;
                     c.x += nx * pen * im1 / (im1 + im2);
                     c.y += ny * pen * im1 / (im1 + im2);
@@ -924,6 +925,7 @@ public final class Race {
     private void hitStatic(Car c, float cx, float cy, float nx, float ny, float pen, float rad) {
         c.x += nx * pen;
         c.y += ny * pen;
+        c.pressed = 0.25f;
         float vn = c.vx * nx + c.vy * ny;
         if (vn >= 0) return;
         float soft = track.def.wallSoft;
@@ -932,9 +934,14 @@ public final class Race {
         c.vx += jx;
         c.vy += jy;
         float tvx = c.vx - (c.vx * nx + c.vy * ny) * nx, tvy = c.vy - (c.vx * nx + c.vy * ny) * ny;
-        float scrub = 0.08f * (1f - 0.6f * soft);
-        c.vx -= tvx * scrub;
-        c.vy -= tvy * scrub;
+        // friction along the wall: a hard knock or a fast scrape costs speed, a slow push lets the car slide free
+        float tang0 = M.len(tvx, tvy);
+        if (tang0 > 1e-3f) {
+            float slide = 0.08f * M.clamp((tang0 - 120f) / 200f, 0f, 1f) * tang0 + 0.05f * (1 + e) * -vn;
+            float k = Math.min(1f, slide * (1f - 0.6f * soft) / tang0);
+            c.vx -= tvx * k;
+            c.vy -= tvy * k;
+        }
         float rx = cx - c.x, ry = cy - c.y;
         c.spin += (rx * jy - ry * jx) * 0.0006f;
         float impact = -vn;
@@ -977,6 +984,7 @@ public final class Race {
     void solidHit(Car c, float nx, float ny, float pen, float ovx, float ovy, float weight) {
         c.x += nx * pen;
         c.y += ny * pen;
+        c.pressed = 0.25f;
         float rvx = c.vx - ovx, rvy = c.vy - ovy;
         float vn = rvx * nx + rvy * ny;
         if (vn < 0) {

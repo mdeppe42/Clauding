@@ -38,6 +38,7 @@ public final class Car {
     public float pitch, roll;  // visual body tilt
     public float wheelSpin;    // visual wheel rotation
     public float stun;         // seconds of reduced control after a bite / ghost
+    public float pressed;      // seconds since the car last leaned on a wall or obstacle (counts down)
     public float shock;        // seconds slowed down by a lightning strike
     public float shield;       // seconds protected by a shield
     public float magnet;       // seconds the magnet pulls towards the car ahead
@@ -243,7 +244,17 @@ public final class Car {
         float absV = Math.abs(vf);
         float low = M.clamp(absV / 130f, 0f, 1f);
         float high = 1f - 0.28f * M.clamp((absV - 320f) / 300f, 0f, 1f);
-        float yaw = spec.turn * steer * low * high * (vf >= 0 ? 1f : -1f);
+        float dir = vf >= 0 ? 1f : -1f;
+        if (pressed > 0) {
+            // nose (or tail) against a wall: the spinning wheels turn the car away at once, as with a real one
+            pressed -= dt;
+            float push = throttle > 0 ? throttle : -inBrake;
+            if (push != 0 && absV < 130f) {
+                low = Math.max(low, Math.abs(push));
+                dir = Math.signum(push);
+            }
+        }
+        float yaw = spec.turn * steer * low * high * dir;
         a = M.wrapAngle(a + (yaw + spin) * dt);
         spin *= M.exp(-5f * dt);
 
@@ -314,6 +325,7 @@ public final class Car {
         phantom = 0;
         shock = 0;
         stun = 0;
+        pressed = 0;
         jammed = 0;
         magnet = 0;
         magnetPull = 0;

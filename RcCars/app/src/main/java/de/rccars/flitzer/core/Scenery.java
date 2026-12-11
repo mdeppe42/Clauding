@@ -85,7 +85,7 @@ public final class Scenery {
             float[] cs = tr.critterSpawns.get(i);
             int type = (int) cs[0];
             if (type != Critter.SWING && type != Critter.WRECKER && type != Critter.SCYTHE) continue;
-            float span = beamSpan(tr, (int) cs[6]);
+            float span = beamSpan(tr, cs);
             float ang = cs[3];
             float ax = -M.sin(ang), ay = M.cos(ang);
             float x1 = cs[1] - ax * span, y1 = cs[2] - ay * span, x2 = cs[1] + ax * span, y2 = cs[2] + ay * span;
@@ -100,9 +100,15 @@ public final class Scenery {
         buildGrid();
     }
 
-    /** Half span of the beam over the road for pendulum hazards (posts stand at the ends). */
-    public static float beamSpan(Track tr, int i) {
-        return tr.hwAt(i) + tr.margin + 30;
+    /**
+     * Half span of the beam over the road for pendulum hazards. The posts stand at the ends, clear of the
+     * swinging tire, ball or blade (cs is the hazard's spawn: type, x, y, angle, amplitude, period, index).
+     */
+    public static float beamSpan(Track tr, float[] cs) {
+        int type = (int) cs[0];
+        float bob = type == Critter.WRECKER ? 30 : (type == Critter.SCYTHE ? 27 : 21);
+        // post half width 6, then a clear gap of 10 at the far end of the swing
+        return Math.max(tr.hwAt((int) cs[6]) + tr.margin + 30, cs[4] + bob + 16);
     }
 
     private void addDeck(int i0, int count) {
@@ -230,7 +236,7 @@ public final class Scenery {
                 break;
             case FRAME: {
                 float[] cs = (float[]) ref[i];
-                CritterPainter.frame(g, a[i], cs[1], cs[2], cs[3], beamSpan(track, (int) cs[6]));
+                CritterPainter.frame(g, a[i], cs[1], cs[2], cs[3], beamSpan(track, cs));
                 break;
             }
             default:

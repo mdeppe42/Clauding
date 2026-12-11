@@ -318,7 +318,12 @@ public final class Track {
                 idx = nearestGlobal(x, y);
                 ang = (float) Math.atan2(ty[idx], tx[idx]);
             }
-            critterSpawns.add(new float[]{cd.type, x, y, ang, cd.a, cd.b, idx});
+            float amp = cd.a;
+            if (cd.type == Critter.SWING || cd.type == Critter.WRECKER || cd.type == Critter.SCYTHE) {
+                // a pendulum sweeps the road where it hangs, not farther: narrow sections shorten the swing
+                amp = Math.min(amp, hwAt(idx) + 10);
+            }
+            critterSpawns.add(new float[]{cd.type, x, y, ang, amp, cd.b, idx});
         }
         addStructurePosts();
         buildWalls();
@@ -342,7 +347,7 @@ public final class Track {
             float[] cs = critterSpawns.get(i);
             int type = (int) cs[0];
             if (type != Critter.SWING && type != Critter.WRECKER && type != Critter.SCYTHE) continue;
-            float span = Scenery.beamSpan(this, (int) cs[6]);
+            float span = Scenery.beamSpan(this, cs);
             float ax = -M.sin(cs[3]), ay = M.cos(cs[3]);
             int col = type == Critter.WRECKER ? 0xFFF9A825 : (type == Critter.SCYTHE ? 0xFF3B3029 : 0xFF7A5634);
             for (int s = -1; s <= 1; s += 2) {
