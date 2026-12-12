@@ -60,7 +60,7 @@ public final class TrackCheck {
                     continue;
                 }
                 for (int v = 0; v < 4; v++) {
-                    TrackDef d = Variants.make(e.build(th % Editor.SLOTS), v);
+                    TrackDef d = Variants.make(e.build("Start " + th, "", false), v);
                     Track t = new Track(d);
                     System.out.println("== editor starter, theme " + Editor.THEME_NAMES[th] + " [" + Settings.VARIANTS[v]
                             + "]: n=" + t.n + " obstacles=" + t.obstacles.size());

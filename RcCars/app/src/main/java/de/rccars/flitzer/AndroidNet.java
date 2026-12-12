@@ -75,6 +75,8 @@ final class AndroidNet {
             public void run() {
                 final EditText edit = new EditText(activity);
                 edit.setSingleLine(true);
+                // the game checks every answer itself; this only keeps the field short
+                edit.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(100)});
                 edit.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
                 edit.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
                 if (hint != null) edit.setHint(hint);

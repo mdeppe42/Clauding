@@ -314,7 +314,8 @@ final class RaceScreen {
         if (multi()) {
             // against friends: no prize money and no challenges, only the own lap record counts
             game.net.finishedRace();
-            if (p.bestLapMs > 0) {
+            // a track from another player (not in the own library) keeps no records
+            if (p.bestLapMs > 0 && ti != game.netTrack()) {
                 int old = st.bestLap(ti, va);
                 if (old < 0 || p.bestLapMs < old) {
                     st.setBestLap(ti, va, p.bestLapMs);

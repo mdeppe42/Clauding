@@ -8,8 +8,9 @@ import javax.imageio.ImageIO;
 import java.io.File;
 
 /**
- * Screenshots of the multiplayer: the menu card, the first page, the lobby of the host and of a guest, a
- * race with the name tags over the other player's car, the waiting before the start and the results.
+ * Screenshots of the multiplayer: the menu card, the first page, the lobby of the host and of a guest, the
+ * page for sharing tracks, the lobby with a shared track, the own tuning, a race on the shared track with
+ * the name tags over the other player's car, the waiting before the start and the results.
  * Two games run in this process: Anna is drawn, Ben plays along without a screen.
  */
 public final class NetShots {
@@ -31,6 +32,8 @@ public final class NetShots {
         Game g = new Game(new DesktopPlatform(null));
         g.resize(w, h);
         g.settings.netName = name;
+        g.settings.nameSet = true;
+        g.show(Game.MENU);
         g.settings.car = car;
         g.settings.color = color;
         g.settings.mode = Settings.MODE_RACE;
@@ -119,6 +122,44 @@ public final class NetShots {
         }
         ImageIO.write(gl.render(b, w, h), "png", new File(dir, "22b_multi_lobby_host.png"));
         System.out.println("saved 22b_multi_lobby_host.png");
+
+        // custom tracks: Ben shares one and lets the others keep it, Anna shares hers on her page
+        Editor be = Editor.starter(3);
+        be.circles.get(3)[1] = 960;
+        TrackLib.Entry bk = b.settings.lib.add("Bens Gartenrunde", "Ben", false, be.encode());
+        b.customChanged(bk, true);
+        String[] mine = {"Annas Teichkurs", "Baustellen-Acht", "Abendrunde"};
+        for (int i = 0; i < mine.length; i++) {
+            Editor e = Editor.starter(i == 0 ? 0 : (i == 1 ? 1 : 5));
+            e.circles.get(1)[2] -= i * 10;
+            TrackLib.Entry ae = a.settings.lib.add(mine[i], "Anna", false, e.encode());
+            a.customChanged(ae, true);
+        }
+        b.net.setShared(bk, true, true);
+        a.multi.click(MultiScreen.SHARE_PAGE);
+        run(0.5f, null);
+        a.multi.click(MultiScreen.OWN_SHARE);
+        run(2f, () -> b.net.shares.size() == 2 && a.net.shares.size() == 2);
+        run(0.5f, null);
+        shot("22c_multi_share.png");
+        a.multi.click(MultiScreen.DONE);
+        // the host picks Ben's track and allows tuning; Anna has tuned her car
+        int k = TrackDefs.count();
+        while (b.net.chosenShare() == null || b.net.chosenShare().owner != b.net.myId()) b.net.chooseTrack(k++);
+        b.net.setup.tuning = true;
+        b.net.setupChanged();
+        a.settings.setMpUpgrade(a.settings.car, Settings.UP_MOTOR, 3);
+        a.settings.setMpUpgrade(a.settings.car, Settings.UP_TIRES, 2);
+        a.settings.setMpUpgrade(a.settings.car, Settings.UP_BATTERY, 1);
+        a.net.profileChanged();
+        run(1.5f, () -> a.net.setup.shareOwner == b.net.myId() && a.net.setup.tuning);
+        run(0.5f, null);
+        shot("22d_multi_lobby_shared.png");
+        a.multi.click(MultiScreen.TUNE_PAGE);
+        run(0.5f, null);
+        shot("22e_multi_tuning.png");
+        a.multi.click(MultiScreen.DONE);
+        run(0.3f, null);
         b.net.hostStart();
         run(30f, () -> a.screen == Game.RACE && b.screen == Game.RACE);
         // a slow software renderer draws the first frame before the race moved: give it a few frames

@@ -42,6 +42,9 @@ public final class TrackDef {
     public float wallSoft = 0f;
     /** Built with the track editor. */
     public boolean custom;
+    /** Custom tracks: who made it, and whether that was somebody else (saved from a multiplayer game). */
+    public String author = "";
+    public boolean foreign;
 
     /** Name of a difficulty level for the menu. */
     public static String levelName(int level) {

@@ -78,6 +78,38 @@ public final class Ui {
         g.text(s, x, y, size, align, bold);
     }
 
+    /** Colours of the tag that says whose a custom track is. */
+    public static final int OWN_TAG = 0xFF00897B, FOREIGN_TAG = 0xFFEF6C00;
+
+    /**
+     * A small tag for a custom track: "EIGENE" (green) or "VON <author>" (orange); nothing for a built-in
+     * one. Drawn with its left end at x (or its right end with align right); returns its width.
+     */
+    public static float ownerTag(Gfx g, TrackDef td, float x, float y, float size, int align) {
+        if (td == null || !td.custom) return 0;
+        return ownerTag(g, td.foreign, td.author, x, y, size, align);
+    }
+
+    private static String ownerText(boolean foreign, String author) {
+        return foreign ? "VON " + (author == null || author.length() == 0 ? "?" : author).toUpperCase() : "EIGENE";
+    }
+
+    /** Width of {@link #ownerTag}. */
+    public static float ownerTagWidth(Gfx g, boolean foreign, String author, float size) {
+        return g.textWidth(ownerText(foreign, author), size, true) + size * 1.3f;
+    }
+
+    public static float ownerTag(Gfx g, boolean foreign, String author, float x, float y, float size, int align) {
+        String s = ownerText(foreign, author);
+        float w = ownerTagWidth(g, foreign, author, size), h = size * 1.45f;
+        float l = align == Gfx.ALIGN_RIGHT ? x - w : (align == Gfx.ALIGN_CENTER ? x - w / 2 : x);
+        g.setColor(foreign ? FOREIGN_TAG : OWN_TAG);
+        g.fillRoundRect(l, y - h * 0.78f, l + w, y + h * 0.22f, h / 2);
+        g.setColor(0xFFFFFFFF);
+        g.text(s, l + w / 2, y - h * 0.28f + size * 0.36f, size, Gfx.ALIGN_CENTER, true);
+        return w;
+    }
+
     public static void panel(Gfx g, float l, float t, float r, float b, int color) {
         g.setColor(0x40000000);
         g.fillRoundRect(l + 4, t + 6, r + 4, b + 6, 22);
@@ -292,4 +324,27 @@ public final class Ui {
     }
 
     private static final float[] TROPHY = new float[60];
+
+    private static final float[] PEN = new float[6];
+
+    /** A small pencil (something can be renamed or typed in), centred at x, y; scale 1 is about 20 units long. */
+    public static void pencil(Gfx g, float x, float y, float scale) {
+        g.save();
+        g.translate(x, y);
+        g.rotate(-0.78f);
+        g.scale(scale, scale);
+        g.setColor(0xFF546E7A);
+        g.fillRect(-9, -3, 6, 3);
+        g.setColor(0xFFFFB300);
+        g.fillRect(-9, -3, -6, 3);
+        PEN[0] = 6;
+        PEN[1] = -3;
+        PEN[2] = 11;
+        PEN[3] = 0;
+        PEN[4] = 6;
+        PEN[5] = 3;
+        g.setColor(0xFF37474F);
+        g.fillPoly(PEN, 3);
+        g.restore();
+    }
 }

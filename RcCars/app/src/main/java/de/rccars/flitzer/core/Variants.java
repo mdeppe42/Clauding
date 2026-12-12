@@ -29,6 +29,8 @@ public final class Variants {
         d.aiPace = s.aiPace;
         d.wallSoft = s.wallSoft;
         d.custom = s.custom;
+        d.author = s.author;
+        d.foreign = s.foreign;
     }
 
     // ------------------------------------------------------------------ mirror

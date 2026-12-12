@@ -339,10 +339,10 @@ public final class Relay {
                 c.send(roomList());
                 break;
             case Proto.CREATE:
-                create(c, Proto.cleanName(m.str()), m.bool(), m.bytes());
+                create(c, Proto.cleanName(m.str()), m.bool(), limit(m.bytes(), Proto.MAX_PROFILE));
                 break;
             case Proto.JOIN:
-                join(c, m.str().trim().toUpperCase(java.util.Locale.ROOT), m.bytes());
+                join(c, Proto.cleanCode(m.str()), limit(m.bytes(), Proto.MAX_PROFILE));
                 break;
             case Proto.LEAVE:
                 synchronized (lock) {
@@ -350,7 +350,7 @@ public final class Relay {
                 }
                 break;
             case Proto.PROFILE: {
-                byte[] p = m.bytes();
+                byte[] p = limit(m.bytes(), Proto.MAX_PROFILE);
                 synchronized (lock) {
                     c.profile = p;
                     if (c.room != null) roomChanged(c.room);
@@ -358,7 +358,7 @@ public final class Relay {
                 break;
             }
             case Proto.SETUP: {
-                byte[] s = m.bytes();
+                byte[] s = limit(m.bytes(), Proto.MAX_SETUP);
                 synchronized (lock) {
                     if (c.room != null && c.room.host == c) {
                         c.room.setup = s;
@@ -368,7 +368,7 @@ public final class Relay {
                 break;
             }
             case Proto.STATUS: {
-                int st = m.u8();
+                int st = Math.min(m.u8(), Proto.ST_RACING);
                 synchronized (lock) {
                     c.status = st;
                     if (c.room != null) roomChanged(c.room);
@@ -416,6 +416,12 @@ public final class Relay {
         return o;
     }
 
+    /** What a client stores in the relay and the relay passes on to everybody: never more than max bytes. */
+    private static byte[] limit(byte[] b, int max) {
+        return b.length <= max ? b : new byte[0];
+    }
+
+    /** A room code as typed: letters and digits only, upper case, at most eight. */
     private void create(Conn c, String roomName, boolean listed, byte[] profile) {
         synchronized (lock) {
             leave(c);

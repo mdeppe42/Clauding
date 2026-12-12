@@ -179,7 +179,7 @@ public final class NetClient {
                     m.u16();
                     myId = m.i32();
                     long st = m.i64();
-                    serverName = m.str();
+                    serverName = Proto.cleanText(m.str(), 40);
                     offset = st - localMs();
                     state = ONLINE;
                     queue(m);

@@ -180,7 +180,7 @@ final class MenuScreen {
                 s2 = np.peers.size() + " Spieler";
             } else {
                 s1 = "Als " + np.playerName();
-                s2 = "Alle fahren ohne Tuning";
+                s2 = "Tuning erlaubt der Gastgeber";
             }
         } else if (mode == Settings.MODE_RACE) {
             int won = 0;
@@ -297,7 +297,8 @@ final class MenuScreen {
         float l = cx - 470, r = cx + 470;
         Ui.panel(g, l, TOP, r, BOTTOM, 0xE6F5F7FA);
         CarSpec base = CarSpec.ALL[st.car];
-        CarSpec cs = st.tunedCar(st.car);
+        boolean multi = st.mode == Settings.MODE_MULTI;
+        CarSpec cs = multi ? game.multiTuned(st.car) : st.tunedCar(st.car);
         int color = CarSpec.COLORS[st.color];
         float tcx = cx - 220, carY = 330;
         float ang = t * 0.6f;
@@ -321,7 +322,7 @@ final class MenuScreen {
         statBar(g, "Beschl.", base.statAccel(), cs.statAccel(), icx, 280);
         statBar(g, "Grip", base.statGrip(), cs.statGrip(), icx, 310);
         // tuning levels
-        Ui.plainText(g, "Tuning", ix, 356, 18, Gfx.ALIGN_LEFT, 0xFF455A64, true);
+        Ui.plainText(g, multi ? "Mehrspieler-Tuning" : "Tuning", ix, 356, 18, Gfx.ALIGN_LEFT, 0xFF455A64, true);
         int[] lv = {cs.tires, cs.motor, cs.battery, cs.charger};
         for (int k = 0; k < Settings.UP_KINDS; k++) {
             float y = 382 + k * 23;
@@ -347,12 +348,12 @@ final class MenuScreen {
         }
 
         float by = 604, bh = 60;
-        Ui.pill(g, ui, TUNING, cx - 380, by, cx - 170, by + bh, "Tuning", 0xFFEF6C00, 0xFFFFFFFF, 24);
+        Ui.pill(g, ui, TUNING, cx - 380, by, cx - 170, by + bh, multi ? "Mein Tuning" : "Tuning", 0xFFEF6C00, 0xFFFFFFFF, 24);
         Ui.pill(g, ui, DESIGN, cx + 170, by, cx + 380, by + bh, "Gestalten", 0xFF8E24AA, 0xFFFFFFFF, 24);
         float pulse = 1f + 0.025f * M.sin(t * 4f);
         float bw = 130 * pulse;
         Ui.pill(g, ui, NEXT, cx - bw, 596, cx + bw, 672, "Weiter", 0xFF43A047, 0xFFFFFFFF, 34);
-        Ui.plainText(g, st.mode == Settings.MODE_MULTI ? "Im Mehrspieler fahren alle Autos ohne Tuning – dein Design sehen die anderen."
+        Ui.plainText(g, multi ? "Dein freies Mehrspieler-Tuning zählt, wenn der Gastgeber es erlaubt – dein Design sehen alle."
                 : "Tuning kostet Preisgeld aus der Meisterschaft – Gestalten ist frei.", cx, 702, 16, Gfx.ALIGN_CENTER,
                 0xFF90A4AE, false);
     }
@@ -381,7 +382,7 @@ final class MenuScreen {
         TrackDef td = game.defs[ti];
         boolean trial = st.mode == Settings.MODE_TRIAL;
         float tcx = cx - 186;
-        String head = game.isCustom(ti) ? "EIGENE STRECKE " + (ti - TrackDefs.count() + 1)
+        String head = game.isCustom(ti) ? "EIGENE STRECKE " + (ti - TrackDefs.count() + 1) + "/" + game.settings.lib.size()
                 : "STRECKE " + (ti + 1) + "/" + TrackDefs.count();
         levelHeader(g, td, head, tcx, TOP + 28, 0xFF546E7A);
         float ty = TOP + 42;
@@ -391,8 +392,16 @@ final class MenuScreen {
         Ui.arrowButton(g, ui, TRACK_PREV, tcx - 248, ty + THUMB_H / 2, 28, false);
         Ui.arrowButton(g, ui, TRACK_NEXT, tcx + 248, ty + THUMB_H / 2, 28, true);
         Ui.plainText(g, td.name, tcx, ty + THUMB_H + 40, 28, Gfx.ALIGN_CENTER, 0xFF263238, true);
-        String sub = game.isCustom(ti) ? "Selbst gebaut im Streckeneditor" : td.subtitle;
-        Ui.plainText(g, sub, tcx, ty + THUMB_H + 66, 16, Gfx.ALIGN_CENTER, 0xFF607D8B, false);
+        if (td.custom) {
+            // whose track it is: a tag, then what kind of ground
+            String sub = Editor.THEME_NAMES[M.clamp(td.theme, 0, Editor.THEME_NAMES.length - 1)];
+            float tw = Ui.ownerTagWidth(g, td.foreign, td.author, 14) + 10 + g.textWidth(sub, 16, false);
+            float x0 = tcx - tw / 2;
+            float w = Ui.ownerTag(g, td, x0, ty + THUMB_H + 68, 14, Gfx.ALIGN_LEFT);
+            Ui.plainText(g, sub, x0 + w + 10, ty + THUMB_H + 67, 16, Gfx.ALIGN_LEFT, 0xFF607D8B, false);
+        } else {
+            Ui.plainText(g, td.subtitle, tcx, ty + THUMB_H + 66, 16, Gfx.ALIGN_CENTER, 0xFF607D8B, false);
+        }
 
         // options and records
         float ol = cx + 110, or = r - 24;
@@ -777,6 +786,10 @@ final class MenuScreen {
                 game.show(Game.OPTIONS);
                 break;
             case TUNING:
+                if (game.settings.mode == Settings.MODE_MULTI) {
+                    game.multi.openTuning(true);
+                    break;
+                }
                 game.garage.open(cup && game.cupLocked());
                 game.show(Game.GARAGE);
                 break;

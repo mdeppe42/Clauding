@@ -20,6 +20,8 @@ public final class Game {
     static final int CEREMONY = 8;
     static final int BENCH = 9;
     static final int MULTI = 10;
+    /** First start: the player chooses a name. */
+    static final int NAME = 11;
 
     public static final int KEY_LEFT = 1;
     public static final int KEY_RIGHT = 2;
@@ -54,11 +56,29 @@ public final class Game {
     final Platform platform;
     public final Synth synth = new Synth();
     final Settings settings;
-    /** Built-in tracks followed by the slots of the track editor (null while empty). */
-    final TrackDef[] defs;
+    /**
+     * Built-in tracks, then the custom tracks of the library (null while one cannot be driven), then the
+     * track of a multiplayer game (null while there is none).
+     */
+    TrackDef[] defs;
+    /**
+     * A fixed number per entry of defs, for the caches: the index of a built-in track, LIB_UID plus the id of
+     * a custom track, NET_UID plus a counter for the multiplayer track. Deleting a track shifts the indices
+     * behind it, not these.
+     */
+    private int[] uids;
+    private static final int LIB_UID = 1000, NET_UID = 1000000;
+    /** The drivable tracks built from the library, by uid (built once, again after a change). */
+    private final HashMap<Integer, TrackDef> libDefs = new HashMap<Integer, TrackDef>();
+    private TrackDef netDef;
+    private int netUid = NET_UID;
     private final HashMap<Integer, Track> tracks = new HashMap<Integer, Track>();
     private final HashMap<Integer, Scenery> sceneries = new HashMap<Integer, Scenery>();
-    private final GImage[] thumbs;
+    /** The definition each cached track and scenery was made from (a changed track is made again). */
+    private final HashMap<Integer, TrackDef> trackSrc = new HashMap<Integer, TrackDef>();
+    private final HashMap<Integer, Track> scenerySrc = new HashMap<Integer, Track>();
+    private final HashMap<Integer, GImage> thumbs = new HashMap<Integer, GImage>();
+    private final HashMap<Integer, TrackDef> thumbSrc = new HashMap<Integer, TrackDef>();
     private Thread thumbThread;
     private int thumbWidth;
 
@@ -104,6 +124,7 @@ public final class Game {
     /** Multiplayer: the connection, the room and the link of a race with others. */
     final NetPlay net = new NetPlay(this);
     final MultiScreen multi;
+    final NameScreen name;
     /** Where the editor's test drive returns to. */
     boolean testDrive;
 
@@ -122,11 +143,7 @@ public final class Game {
     public Game(Platform platform) {
         this.platform = platform;
         settings = new Settings(platform.storage());
-        int nb = TrackDefs.count();
-        defs = new TrackDef[nb + Editor.SLOTS];
-        for (int i = 0; i < nb; i++) defs[i] = TrackDefs.get(i);
-        for (int s = 0; s < Editor.SLOTS; s++) defs[nb + s] = Editor.loadDef(settings, s);
-        thumbs = new GImage[defs.length];
+        rebuildDefs();
         for (int i = 0; i < designs.length; i++) designs[i] = Design.load(settings, i);
         // a championship saved by an older version: it goes on with the car chosen now
         if (settings.cupRace >= 0 && settings.cupCar < 0) {
@@ -143,6 +160,8 @@ public final class Game {
         editor = new EditorScreen(this);
         design = new DesignScreen(this);
         multi = new MultiScreen(this);
+        name = new NameScreen(this);
+        if (!settings.nameSet) show(NAME);
         applyAudio();
         applyQuality();
         synth.setSong(Music.MENU);
@@ -192,8 +211,9 @@ public final class Game {
 
     // ------------------------------------------------------------------ tracks
 
+    /** Built-in and custom tracks (the menu's list; the multiplayer track comes after them). */
     int trackCount() {
-        return defs.length;
+        return TrackDefs.count() + settings.lib.size();
     }
 
     boolean hasTrack(int i) {
@@ -204,10 +224,26 @@ public final class Game {
         return i >= TrackDefs.count();
     }
 
-    /** The next track in the list that exists, going in direction dir. */
+    /** The place of the multiplayer track in defs. */
+    int netTrack() {
+        return defs.length - 1;
+    }
+
+    /** The library entry of track i, or null for a built-in or the multiplayer track. */
+    TrackLib.Entry libEntry(int i) {
+        int k = i - TrackDefs.count();
+        return k >= 0 && k < settings.lib.size() ? settings.lib.get(k) : null;
+    }
+
+    /** The index of a library entry in defs. */
+    int trackIndex(TrackLib.Entry e) {
+        return TrackDefs.count() + settings.lib.indexOf(e);
+    }
+
+    /** The next track of the menu's list that can be driven, going in direction dir. */
     int stepTrack(int from, int dir) {
-        int n = defs.length;
-        int i = from;
+        int n = trackCount();
+        int i = M.clamp(from, 0, n - 1);
         for (int k = 0; k < n; k++) {
             i = ((i + dir) % n + n) % n;
             if (defs[i] != null) return i;
@@ -215,10 +251,54 @@ public final class Game {
         return from;
     }
 
+    /** Fills defs anew from the built-in tracks, the library and the multiplayer track. */
+    synchronized void rebuildDefs() {
+        int nb = TrackDefs.count();
+        TrackLib lib = settings.lib;
+        TrackDef[] d = new TrackDef[nb + lib.size() + 1];
+        int[] u = new int[d.length];
+        for (int i = 0; i < nb; i++) {
+            d[i] = defs != null ? defs[i] : TrackDefs.get(i);
+            u[i] = i;
+        }
+        for (int k = 0; k < lib.size(); k++) {
+            TrackLib.Entry e = lib.get(k);
+            int uid = LIB_UID + e.id;
+            if (!libDefs.containsKey(uid)) libDefs.put(uid, Editor.libDef(e));
+            d[nb + k] = libDefs.get(uid);
+            u[nb + k] = uid;
+        }
+        d[d.length - 1] = netDef;
+        u[d.length - 1] = netUid;
+        defs = d;
+        uids = u;
+    }
+
+    /**
+     * Multiplayer: the custom track of the next race. One from the own library (the same layout) is driven
+     * as itself, with its records; any other gets the place after the library. Returns its index.
+     */
+    int useNetTrack(String layout, String title, String author) {
+        TrackLib.Entry own = settings.lib.findLayout(layout);
+        if (own != null && hasTrack(trackIndex(own))) return trackIndex(own);
+        Editor e = Editor.decode(layout);
+        if (e == null || e.validate() != null) return -1;
+        synchronized (this) {
+            netDef = e.build(title, author, true);
+            netUid++;
+            rebuildDefs();
+            return netTrack();
+        }
+    }
+
     synchronized Track track(int i, int variant) {
-        int key = i * 4 + variant;
+        return trackFor(uids[i], defs[i], variant);
+    }
+
+    private synchronized Track trackFor(int uid, TrackDef def, int variant) {
+        int key = uid * 4 + variant;
         Track t = tracks.get(key);
-        if (t == null) {
+        if (t == null || trackSrc.get(key) != def) {
             if (variant != 0) {
                 // keep the normal layouts and only the most recent variant
                 java.util.Iterator<Integer> it = tracks.keySet().iterator();
@@ -226,47 +306,86 @@ public final class Game {
                     int k = it.next();
                     if (k % 4 != 0) {
                         it.remove();
+                        trackSrc.remove(k);
                         sceneries.remove(k);
+                        scenerySrc.remove(k);
                     }
                 }
             }
-            t = new Track(Variants.make(defs[i], variant));
+            t = new Track(Variants.make(def, variant));
             tracks.put(key, t);
+            trackSrc.put(key, def);
+            if (uid >= LIB_UID) {
+                // of the custom tracks only the last few stay made (there may be many)
+                customTracks.remove(Integer.valueOf(uid));
+                customTracks.add(uid);
+                while (customTracks.size() > CUSTOM_TRACKS) forget(customTracks.remove(0));
+            }
         }
         return t;
     }
 
+    private static final int CUSTOM_TRACKS = 3;
+    private final java.util.ArrayList<Integer> customTracks = new java.util.ArrayList<Integer>();
+
+    /** Drops the cached tracks and sceneries made for uid. */
+    private void forget(int uid) {
+        for (int v = 0; v < 4; v++) {
+            tracks.remove(uid * 4 + v);
+            trackSrc.remove(uid * 4 + v);
+            sceneries.remove(uid * 4 + v);
+            scenerySrc.remove(uid * 4 + v);
+        }
+    }
+
     synchronized Scenery scenery(int i, int variant) {
-        int key = i * 4 + variant;
+        int key = uids[i] * 4 + variant;
+        Track tr = track(i, variant);
         Scenery s = sceneries.get(key);
-        if (s == null) {
-            s = new Scenery(track(i, variant));
+        if (s == null || scenerySrc.get(key) != tr) {
+            s = new Scenery(tr);
             sceneries.put(key, s);
+            scenerySrc.put(key, tr);
         }
         return s;
     }
 
-    /** A custom track was saved or deleted: forget everything made from the old version. */
-    void customChanged(int slot) {
-        int i = TrackDefs.count() + slot;
+    /** A custom track was added, changed, renamed or deleted: the list and everything made from it anew. */
+    void customChanged(TrackLib.Entry e, boolean layoutChanged) {
+        int uid = LIB_UID + e.id;
         synchronized (this) {
-            defs[i] = Editor.loadDef(settings, slot);
-            for (int v = 0; v < 4; v++) {
-                tracks.remove(i * 4 + v);
-                sceneries.remove(i * 4 + v);
-            }
-            thumbs[i] = null;
-            if (ground3 != null && ground3Key / 10 / 3 / 4 == i) {
+            libDefs.remove(uid);
+            forget(uid);
+            customTracks.remove(Integer.valueOf(uid));
+            thumbs.remove(uid);
+            thumbSrc.remove(uid);
+            customThumbs.remove(Integer.valueOf(uid));
+            if (ground3 != null && ground3Key / 10 / 3 / 4 == uid) {
                 releaseTrack3();
                 ground3.dispose();
                 ground3 = null;
                 struct3 = null;
                 ground3Key = -1;
             }
+            rebuildDefs();
         }
-        settings.clearRecords(i);
-        if (!hasTrack(settings.track)) settings.track = 0;
+        if (layoutChanged) settings.clearRecords(e);
+        if (!hasTrack(settings.track) || settings.track >= trackCount()) settings.track = 0;
         ensureThumbs(thumbWidth);
+        net.libChanged();
+    }
+
+    /** Takes a track out of the library, with its records; the menu's choice stays on the same track. */
+    void deleteCustom(TrackLib.Entry e) {
+        int idx = trackIndex(e);
+        int cur = settings.track;
+        settings.forgetTrack(e);
+        settings.lib.remove(e);
+        customChanged(e, false);
+        if (cur == idx) settings.track = 0;
+        else if (cur > idx && cur < trackCount() + 1) settings.track = cur - 1;
+        if (!hasTrack(settings.track)) settings.track = 0;
+        settings.save();
     }
 
     /** True while a track is being prepared (for tools that drive the game). */
@@ -274,15 +393,34 @@ public final class Game {
         return screen == LOADING;
     }
 
-    /** True once all menu pictures are made (for tools that drive the game). */
+    /** Custom tracks get their menu picture only once it is shown, and only this many are kept. */
+    private static final int CUSTOM_THUMBS = 4;
+    private final java.util.ArrayList<Integer> customThumbs = new java.util.ArrayList<Integer>();
+    /** The custom track whose picture was asked for last (-1 = none). */
+    private int wantThumb = -1;
+
+    private boolean thumbMissing(int i) {
+        return defs[i] != null && thumbSrc.get(uids[i]) != defs[i];
+    }
+
+    /** True once the pictures of the built-in tracks (and of the custom track shown) are made (for tools). */
     public synchronized boolean thumbsReady() {
-        for (int i = 0; i < thumbs.length; i++) if (defs[i] != null && thumbs[i] == null) return false;
+        for (int i = 0; i < TrackDefs.count(); i++) if (thumbMissing(i)) return false;
+        for (int i = TrackDefs.count(); i < defs.length; i++) if (uids[i] == wantThumb && thumbMissing(i)) return false;
         return true;
     }
 
-    /** The menu picture of track i, or null while it is being made. */
+    /** The menu picture of track i, or null while it is being made (a custom track's is made now). */
     synchronized GImage thumb(int i) {
-        return thumbs[i];
+        if (i < 0 || i >= defs.length || defs[i] == null) return null;
+        if (thumbMissing(i)) {
+            if (i >= TrackDefs.count() && wantThumb != uids[i]) {
+                wantThumb = uids[i];
+                ensureThumbs(thumbWidth);
+            }
+            return null;
+        }
+        return thumbs.get(uids[i]);
     }
 
     /** Makes the missing menu pictures in the background (once the screen size is known). */
@@ -294,21 +432,41 @@ public final class Game {
             @Override
             public void run() {
                 while (true) {
-                    int next = -1;
+                    int uid = -1;
+                    TrackDef d = null;
                     synchronized (Game.this) {
-                        int first = settings.track;
-                        for (int k = 0; k < defs.length && next < 0; k++) {
-                            int i = (first + k) % defs.length;
-                            if (defs[i] != null && thumbs[i] == null) next = i;
+                        // the built-in tracks, starting with the chosen one, then the custom track asked for
+                        int nb = TrackDefs.count();
+                        int first = M.clamp(settings.track, 0, nb - 1);
+                        for (int k = 0; k < nb && d == null; k++) {
+                            int i = (first + k) % nb;
+                            if (thumbMissing(i)) {
+                                uid = uids[i];
+                                d = defs[i];
+                            }
+                        }
+                        for (int i = nb; i < defs.length && d == null; i++) {
+                            if (uids[i] == wantThumb && thumbMissing(i)) {
+                                uid = uids[i];
+                                d = defs[i];
+                            }
                         }
                     }
-                    if (next < 0) return;
-                    TrackDef d = defs[next];
-                    Track t = d == defs[next] ? track(next, 0) : null;
-                    if (t == null) continue;
+                    if (d == null) return;
+                    Track t = trackFor(uid, d, 0);
                     GImage img = TrackArt.overview(platform, t, widthPx);
                     synchronized (Game.this) {
-                        if (defs[next] == d) thumbs[next] = img;
+                        thumbs.put(uid, img);
+                        thumbSrc.put(uid, d);
+                        if (uid >= LIB_UID) {
+                            customThumbs.remove(Integer.valueOf(uid));
+                            customThumbs.add(uid);
+                            while (customThumbs.size() > CUSTOM_THUMBS) {
+                                int old = customThumbs.remove(0);
+                                thumbs.remove(old);
+                                thumbSrc.remove(old);
+                            }
+                        }
                     }
                 }
             }
@@ -375,6 +533,9 @@ public final class Game {
             case MULTI:
                 multi.update(dt);
                 break;
+            case NAME:
+                name.update(dt);
+                break;
             default:
                 menu.update(dt);
                 break;
@@ -435,6 +596,9 @@ public final class Game {
             case MULTI:
                 multi.render(g);
                 break;
+            case NAME:
+                name.render(g);
+                break;
             default:
                 menu.render(g);
                 break;
@@ -489,6 +653,22 @@ public final class Game {
         clearPointers();
         if (s == MENU) menu.ui.press(-1);
         if (s == MULTI) multi.open();
+        if (s == NAME) name.open();
+    }
+
+    /** The car with the player's free multiplayer tuning. */
+    CarSpec multiTuned(int car) {
+        return CarSpec.ALL[car].tuned(settings.mpUpgrade(car, Settings.UP_TIRES), settings.mpUpgrade(car, Settings.UP_MOTOR),
+                settings.mpUpgrade(car, Settings.UP_BATTERY), settings.mpUpgrade(car, Settings.UP_CHARGER));
+    }
+
+    /** The player chose a name: own tracks made before get it as their author. */
+    void ownTracksNamed(String player) {
+        if (!settings.lib.nameOwnTracks(player)) return;
+        synchronized (this) {
+            libDefs.clear();
+            rebuildDefs();
+        }
     }
 
     /** Multiplayer: the host started a race; this phone loads it with the common seed. */
@@ -592,10 +772,10 @@ public final class Game {
     }
 
     /** Test drive of the editor's track (slot). */
-    void startTestDrive(int slot) {
+    void startTestDrive(TrackLib.Entry e) {
         testDrive = true;
         curMode = Settings.MODE_RACE;
-        curTrack = TrackDefs.count() + slot;
+        curTrack = trackIndex(e);
         curVariant = 0;
         curWeather = Settings.SUN;
         curLaps = 2;
@@ -687,7 +867,7 @@ public final class Game {
     }
 
     private int groundKey(int track, int variant) {
-        return ((track * 4 + variant) * 3 + curWeather) * 10 + effectiveQuality();
+        return ((uids[track] * 4 + variant) * 3 + curWeather) * 10 + effectiveQuality();
     }
 
     /** Sun and light of the race about to be loaded (the ground textures depend on it). */
@@ -909,6 +1089,8 @@ public final class Game {
                 return ceremony.ui;
             case MULTI:
                 return multi.ui;
+            case NAME:
+                return name.ui;
             default:
                 return menu.ui;
         }
@@ -943,6 +1125,9 @@ public final class Game {
                 break;
             case MULTI:
                 multi.click(b);
+                break;
+            case NAME:
+                name.click(b);
                 break;
             default:
                 menu.click(b);
@@ -1018,6 +1203,7 @@ public final class Game {
         design.cancelPointers();
         ceremony.ui.press(-1);
         multi.ui.press(-1);
+        name.ui.press(-1);
         bench.ui.press(-1);
     }
 
@@ -1078,6 +1264,9 @@ public final class Game {
             case MULTI:
                 multi.key(code);
                 break;
+            case NAME:
+                name.key(code);
+                break;
             default:
                 break;
         }
@@ -1116,6 +1305,9 @@ public final class Game {
             case MULTI:
                 multi.back();
                 return true;
+            case NAME:
+                // without a name there is no way on: the app closes
+                return false;
             default:
                 show(MENU);
                 return true;

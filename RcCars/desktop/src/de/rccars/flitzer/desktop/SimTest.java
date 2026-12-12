@@ -4,6 +4,7 @@ import de.rccars.flitzer.core.Car;
 import de.rccars.flitzer.core.CarSpec;
 import de.rccars.flitzer.core.Challenges;
 import de.rccars.flitzer.core.Design;
+import de.rccars.flitzer.core.Editor;
 import de.rccars.flitzer.core.Game;
 import de.rccars.flitzer.core.M;
 import de.rccars.flitzer.core.Race;
@@ -80,7 +81,7 @@ public final class SimTest {
 
     /**
      * The four championships pick the right tracks, and a save of version 4.4 (six tracks) moves its
-     * wins and custom track records to the new places.
+     * wins and custom track records to the new places (and version 5.2 the custom track into the library).
      */
     private static boolean cupsAndOldSaves() {
         boolean ok = java.util.Arrays.equals(Settings.cupList(Settings.CUP_EASY, 1), new int[]{0, 1, 2, 3})
@@ -102,12 +103,14 @@ public final class SimTest {
         s.putInt("bestlap_5", 40000);
         s.putInt("bestlap_6", 31234);
         s.putString("ghost_6", "x");
+        // the first custom slot holds a track (5.2 moves it into the library, its records with it)
+        s.putString("editor_0", Editor.starter(2).encode());
         s.putInt("cup_race", 2);
         Settings st = new Settings(s);
         ok &= st.track == 6 && st.wins(5) == 2 && st.wins(6) == 1 && st.wins(4) == 0 && st.bestLap(5, 0) < 0
                 && st.bestLap(6, 0) < 0 && st.bestLap(8, 0) == 31234 && "x".equals(st.ghost(8, 0))
                 && st.cupType == Settings.CUP_ALL && st.cupTracks.length == TrackDefs.count() && st.cupRace == 2
-                && st.cupTrack() == 2;
+                && st.cupTrack() == 2 && st.getString("lib_ids", "").length() > 0;
         // loading again changes nothing more
         Settings again = new Settings(s);
         ok &= again.wins(5) == 2 && again.bestLap(8, 0) == 31234 && again.track == 6;

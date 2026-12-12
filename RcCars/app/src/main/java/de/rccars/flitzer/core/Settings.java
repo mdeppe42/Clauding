@@ -1,5 +1,7 @@
 package de.rccars.flitzer.core;
 
+import de.rccars.flitzer.core.net.Proto;
+
 /** Persistent player choices, progress (coins, tuning, challenges, championship) and records. */
 public final class Settings {
     public static final int[] LAP_OPTIONS = {2, 3, 5};
@@ -44,6 +46,8 @@ public final class Settings {
     /** Multiplayer: the name the others see and the last server address. */
     public String netName;
     public String netServer;
+    /** The player has chosen a name (asked for on the very first start). */
+    public boolean nameSet;
 
     // championship: kind and its tracks, race index (-1 = none running), difficulty, seed of the field
     // and the points per grid slot
@@ -57,12 +61,19 @@ public final class Settings {
     public int cupCar = -1, cupColor;
     public String cupDesign;
 
+    /** Custom tracks before version 5.2: three slots after the built-in tracks. */
+    private static final int OLD_SLOTS = 3;
+
     private final Storage storage;
+    /** The custom tracks (any number, with title and author). */
+    final TrackLib lib;
 
     public Settings(Storage storage) {
         this.storage = storage;
         migrateCars();
         migrateTracks();
+        lib = new TrackLib(storage);
+        migrateLibrary();
         track = storage.getInt("track", 0);
         car = storage.getInt("car", 0);
         color = storage.getInt("color", 0);
@@ -82,6 +93,8 @@ public final class Settings {
         coins = storage.getInt("coins", 0);
         netName = storage.getString("net_name", "");
         netServer = storage.getString("net_server", "");
+        nameSet = storage.getInt("name_set", 0) != 0;
+        if (nameSet && !Proto.validName(netName)) netName = Proto.cleanName(netName);
         cupType = M.clamp(storage.getInt("cup_type", CUP_EASY), 0, CUPS.length - 1);
         cupTracks = parseTracks(storage.getString("cup_tracks", ""));
         if (cupTracks == null) cupTracks = cupList(cupType, System.nanoTime());
@@ -92,7 +105,7 @@ public final class Settings {
         cupCar = storage.getInt("cup_car", -1);
         cupColor = storage.getInt("cup_color", 0);
         cupDesign = storage.getString("cup_design", null);
-        track = M.clamp(track, 0, TrackDefs.count() + Editor.SLOTS - 1);
+        track = M.clamp(track, 0, TrackDefs.count() + lib.size() - 1);
         car = M.clamp(car, 0, CarSpec.ALL.length - 1);
         color = M.clamp(color, 0, CarSpec.COLORS.length - 1);
         difficulty = M.clamp(difficulty, 0, 2);
@@ -149,14 +162,14 @@ public final class Settings {
         if (storage.getInt("track_layout", 1) >= 2) return;
         final int oldCount = 6, add = 2;
         boolean any = storage.getInt("track", -1) >= 0 || storage.getInt("cup_race", -1) >= 0;
-        for (int i = 0; i < oldCount + Editor.SLOTS && !any; i++) any = storage.getInt("wins_" + i, 0) > 0;
+        for (int i = 0; i < oldCount + OLD_SLOTS && !any; i++) any = storage.getInt("wins_" + i, 0) > 0;
         if (any) {
             // custom tracks keep their records, from the last slot down so nothing is overwritten
-            for (int s = Editor.SLOTS - 1; s >= 0; s--) moveRecords(oldCount + s, oldCount + add + s);
+            for (int s = OLD_SLOTS - 1; s >= 0; s--) moveRecords(String.valueOf(oldCount + s), String.valueOf(oldCount + add + s));
             int[] oldWins = new int[oldCount];
             for (int i = 0; i < oldCount; i++) {
                 oldWins[i] = storage.getInt("wins_" + i, 0);
-                clearRecords(i);
+                clearRecordsOf(String.valueOf(i));
                 storage.putInt("wins_" + i, 0);
             }
             for (int i = 0; i < oldCount; i++) storage.putInt("wins_" + newIndex(i), oldWins[i]);
@@ -175,14 +188,41 @@ public final class Settings {
         return old < 4 ? old : old + 1;
     }
 
-    private void moveRecords(int from, int to) {
-        for (int v = 0; v < 4; v++) {
-            setBestLap(to, v, bestLap(from, v));
-            for (int i = 0; i < LAP_OPTIONS.length; i++) setBestRace(to, v, LAP_OPTIONS[i], bestRace(from, v, LAP_OPTIONS[i]));
-            setGhost(to, v, ghost(from, v));
+    /**
+     * Version 5.2 keeps any number of custom tracks under fixed ids instead of three slots after the
+     * built-in tracks: the filled slots become the first tracks of the library and keep their records.
+     */
+    private void migrateLibrary() {
+        if (storage.getInt("lib_version", 0) >= 1) return;
+        int nb = TrackDefs.count();
+        int oldTrack = storage.getInt("track", 0);
+        int newTrack = oldTrack >= nb ? 0 : oldTrack;
+        String name = storage.getString("net_name", "");
+        for (int s = 0; s < OLD_SLOTS; s++) {
+            String layout = storage.getString("editor_" + s, "");
+            if (layout.length() == 0) continue;
+            TrackLib.Entry e = lib.add("Eigene Strecke " + (s + 1), name, false, layout);
+            if (e == null) continue;
+            moveRecords(String.valueOf(nb + s), "c" + e.id);
+            if (oldTrack == nb + s) newTrack = nb + lib.indexOf(e);
+            storage.putString("editor_" + s, "");
         }
-        storage.putInt("wins_" + to, wins(from));
-        clearRecords(from);
+        storage.putInt("track", newTrack);
+        storage.putInt("lib_version", 1);
+    }
+
+    /** Moves the records kept under one track key to another. */
+    private void moveRecords(String from, String to) {
+        for (int v = 0; v < 4; v++) {
+            String f = rawKey(from, v), t = rawKey(to, v);
+            storage.putInt("bestlap_" + t, storage.getInt("bestlap_" + f, -1));
+            for (int i = 0; i < LAP_OPTIONS.length; i++) {
+                storage.putInt("bestrace_" + t + "_" + LAP_OPTIONS[i], storage.getInt("bestrace_" + f + "_" + LAP_OPTIONS[i], -1));
+            }
+            storage.putString("ghost_" + t, storage.getString("ghost_" + f, ""));
+        }
+        storage.putInt("wins_" + to, storage.getInt("wins_" + from, 0));
+        clearRecordsOf(from);
         storage.putInt("wins_" + from, 0);
     }
 
@@ -280,6 +320,7 @@ public final class Settings {
         storage.putInt("coins", coins);
         storage.putString("net_name", netName == null ? "" : netName);
         storage.putString("net_server", netServer == null ? "" : netServer);
+        storage.putInt("name_set", nameSet ? 1 : 0);
         saveCup();
     }
 
@@ -316,6 +357,18 @@ public final class Settings {
                 upgrade(carIdx, UP_CHARGER));
     }
 
+    /**
+     * Multiplayer tuning: free levels per car, set in the multiplayer menu, independent of what was
+     * bought. Used only in games whose host allows tuning.
+     */
+    public int mpUpgrade(int carIdx, int kind) {
+        return M.clamp(storage.getInt("mp_up_" + carIdx + "_" + kind, 0), 0, UP_MAX);
+    }
+
+    public void setMpUpgrade(int carIdx, int kind, int level) {
+        storage.putInt("mp_up_" + carIdx + "_" + kind, M.clamp(level, 0, UP_MAX));
+    }
+
     // ------------------------------------------------------------------ challenges
 
     public boolean challengeDone(int id) {
@@ -336,8 +389,23 @@ public final class Settings {
 
     // ------------------------------------------------------------------ records (per track and variant)
 
-    private static String key(int trackIdx, int variant) {
-        return variant == 0 ? String.valueOf(trackIdx) : trackIdx + "v" + variant;
+    /**
+     * The name a track's records are kept under: the index of a built-in track, "c" and the id of a custom
+     * one (so they stay with it when other tracks are deleted), "net" for a track from a multiplayer game.
+     */
+    String trackKey(int trackIdx) {
+        int nb = TrackDefs.count();
+        if (trackIdx < nb) return String.valueOf(trackIdx);
+        int i = trackIdx - nb;
+        return i < lib.size() ? "c" + lib.get(i).id : "net";
+    }
+
+    private String key(int trackIdx, int variant) {
+        return rawKey(trackKey(trackIdx), variant);
+    }
+
+    private static String rawKey(String base, int variant) {
+        return variant == 0 ? base : base + "v" + variant;
     }
 
     public int bestLap(int trackIdx, int variant) {
@@ -357,11 +425,11 @@ public final class Settings {
     }
 
     public int wins(int trackIdx) {
-        return storage.getInt("wins_" + trackIdx, 0);
+        return storage.getInt("wins_" + trackKey(trackIdx), 0);
     }
 
     public void addWin(int trackIdx) {
-        storage.putInt("wins_" + trackIdx, wins(trackIdx) + 1);
+        storage.putInt("wins_" + trackKey(trackIdx), wins(trackIdx) + 1);
     }
 
     /** Ghost of the best time trial lap (encoded), or null. */
@@ -376,10 +444,26 @@ public final class Settings {
 
     /** Forgets the records of a track (a custom track that was changed). */
     public void clearRecords(int trackIdx) {
+        clearRecordsOf(trackKey(trackIdx));
+    }
+
+    /** Forgets the records of a custom track (changed or deleted). */
+    void clearRecords(TrackLib.Entry e) {
+        clearRecordsOf("c" + e.id);
+    }
+
+    /** Forgets everything kept for a deleted custom track, its wins too. */
+    void forgetTrack(TrackLib.Entry e) {
+        clearRecordsOf("c" + e.id);
+        storage.putInt("wins_c" + e.id, 0);
+    }
+
+    private void clearRecordsOf(String base) {
         for (int v = 0; v < 4; v++) {
-            setBestLap(trackIdx, v, -1);
-            for (int i = 0; i < LAP_OPTIONS.length; i++) setBestRace(trackIdx, v, LAP_OPTIONS[i], -1);
-            setGhost(trackIdx, v, null);
+            String k = rawKey(base, v);
+            storage.putInt("bestlap_" + k, -1);
+            for (int i = 0; i < LAP_OPTIONS.length; i++) storage.putInt("bestrace_" + k + "_" + LAP_OPTIONS[i], -1);
+            storage.putString("ghost_" + k, "");
         }
     }
 

@@ -1,6 +1,7 @@
 package de.rccars.flitzer.desktop;
 
 import de.rccars.flitzer.core.CarSpec;
+import de.rccars.flitzer.core.Editor;
 import de.rccars.flitzer.core.Game;
 import de.rccars.flitzer.core.Items;
 import de.rccars.flitzer.core.Race;
@@ -19,12 +20,38 @@ public final class Screens {
     /** The game is drawn only with OpenGL (LWJGL on the class path, under xvfb-run on a server). */
     private final FrameRenderer glFrames = FrameRenderer.openGl();
 
+    private final DesktopPlatform platform = new DesktopPlatform(null);
+
     private Screens(int w, int h, File dir) {
         this.w = w;
         this.h = h;
         this.dir = dir;
-        game = new Game(new DesktopPlatform(null));
+        library(platform);
+        game = new Game(platform);
         game.resize(w, h);
+    }
+
+    /** A few custom tracks in the library: own ones and two saved from multiplayer games. */
+    private static void library(DesktopPlatform pf) {
+        String[][] t = {{"Teichrunde", "Lena", "0"}, {"Baustellen-Sprint", "Lena", "0"}, {"Mias Gartenkurs", "Mia", "1"},
+                {"Friedhofsschleife", "Lena", "0"}, {"Minigolf-Acht", "Tom", "1"}};
+        int[] theme = {0, 1, 3, 5, 4};
+        StringBuilder ids = new StringBuilder();
+        for (int i = 0; i < t.length; i++) {
+            Editor e = Editor.starter(theme[i]);
+            // a little different from the plain starter
+            e.circles.get(3)[1] += i * 40;
+            e.circles.get(1)[2] -= i * 6;
+            int id = i + 1;
+            pf.putString("lib_" + id + "_layout", e.encode());
+            pf.putString("lib_" + id + "_title", t[i][0]);
+            pf.putString("lib_" + id + "_author", t[i][1]);
+            pf.putInt("lib_" + id + "_foreign", Integer.parseInt(t[i][2]));
+            ids.append(i > 0 ? "," : "").append(id);
+        }
+        pf.putString("lib_ids", ids.toString());
+        pf.putInt("lib_next", t.length + 1);
+        pf.putInt("lib_version", 1);
     }
 
     private void frames(int n) {
@@ -204,6 +231,14 @@ public final class Screens {
         float vw = game.virtualWidth(), cx = vw / 2;
         Settings st = game.settings();
         st.coins = 450;
+        // the very first start asks for the name
+        frames(1);
+        shot("00_name.png");
+        platform.textAnswers.add("Lena");
+        game.key(Game.KEY_ENTER, true);
+        frames(2);
+        shot("00b_name_typed.png");
+        game.key(Game.KEY_ENTER, true);
         frames(1);
         waitThumbs();
         settle();
@@ -326,7 +361,10 @@ public final class Screens {
         frames(2);
         shot("11_challenges.png");
         tap(cx, 658);
-        tap(cx + 230, 626); // editor
+        tap(cx + 230, 626); // editor: the list of the own tracks
+        frames(3);
+        shot("12_editor_list.png");
+        tap(cx - 429, 234); // the first one
         frames(3);
         shot("12_editor.png");
         tap(vw - 151, 595); // test drive
@@ -339,8 +377,21 @@ public final class Screens {
         tap(vw - 52, 52);
         tap(cx, 489); // back to the editor
         frames(2);
-        tap(52, 52); // editor -> menu
+        tap(52, 52); // editor -> list
         frames(2);
+        tap(52, 52); // list -> menu
+        frames(2);
+        // a track saved from a multiplayer game, in the menu
+        st.track = TrackDefs.count() + 2;
+        toTrackStep();
+        render();
+        waitThumbs();
+        settle();
+        shot("12b_menu_foreign_track.png");
+        tap(52, 52);
+        frames(1);
+        tap(52, 52);
+        frames(1);
 
         // weather
         st.track = 2;

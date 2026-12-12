@@ -10,10 +10,15 @@ import java.util.List;
  * server, and the room (lobby) with the players and the race the host sets up.
  */
 final class MultiScreen {
-    private static final int BACK = 1, NAME = 2, HOST_LAN = 3, JOIN_IP = 4, WIFI = 5, SERVER_ADDR = 6, CONNECT = 7,
+    static final int BACK = 1, NAME = 2, HOST_LAN = 3, JOIN_IP = 4, WIFI = 5, SERVER_ADDR = 6, CONNECT = 7,
             CANCEL = 8, CREATE = 9, CODE = 10, DISCONNECT = 11, LEAVE = 12, CAR = 13, START = 14, TRACK_PREV = 15,
-            TRACK_NEXT = 16, VARIANT = 17, WEATHER = 18, LAPS = 19, AI = 20, DIFF = 21, ITEMS = 22, FOUND = 40,
-            ROOM = 60;
+            TRACK_NEXT = 16, VARIANT = 17, WEATHER = 18, LAPS = 19, AI = 20, DIFF = 21, ITEMS = 22, SHARE_PAGE = 23,
+            TUNE_PAGE = 24, TUNING = 25, SAVE_TRACK = 26, DONE = 27, OWN_PREV = 28, OWN_NEXT = 29, OTHER_PREV = 30,
+            OTHER_NEXT = 31, FOUND = 40, ROOM = 60, OWN_SHARE = 100, OWN_SAVE = 120, OTHER_SAVE = 140, TUNE_MINUS = 160,
+            TUNE_PLUS = 170;
+    /** The pages of the room: the lobby, the tracks to share, the own multiplayer tuning. */
+    private static final int LOBBY = 0, SHARES = 1, TUNE = 2;
+    private static final int ROWS = 5;
     private static final int[] LAPS_CHOICE = {2, 3, 4, 5};
     /** The screen is laid out for at least this width and drawn smaller on narrower screens. */
     private static final float MIN_W = 1240f;
@@ -23,6 +28,11 @@ final class MultiScreen {
     private float t;
     /** Lists as they were drawn (a tap means what was on the screen). */
     private List<Discovery.Found> shownFound;
+    private final java.util.ArrayList<TrackLib.Entry> shownOwn = new java.util.ArrayList<TrackLib.Entry>();
+    private final java.util.ArrayList<NetPlay.Share> shownOther = new java.util.ArrayList<NetPlay.Share>();
+    private int page, ownPage, otherPage;
+    /** The tuning page was opened from the car menu (it goes back there). */
+    private boolean tuneFromMenu;
 
     MultiScreen(Game game) {
         this.game = game;
@@ -30,6 +40,24 @@ final class MultiScreen {
 
     void open() {
         ui.press(-1);
+        page = LOBBY;
+        tuneFromMenu = false;
+    }
+
+    /** Opens the page of the own multiplayer tuning (from the car menu: it returns there). */
+    void openTuning(boolean fromMenu) {
+        game.show(Game.MULTI);
+        page = TUNE;
+        tuneFromMenu = fromMenu;
+    }
+
+    /** Leaves a page of the room (or the tuning page opened from the menu). */
+    private void pageDone() {
+        page = LOBBY;
+        if (tuneFromMenu) {
+            tuneFromMenu = false;
+            game.show(Game.MENU);
+        }
     }
 
     private NetPlay net() {
@@ -61,7 +89,10 @@ final class MultiScreen {
         float cx = w / 2f;
         NetPlay n = net();
         Ui.backButton(g, ui, BACK);
-        if (n.inRoom) lobby(g, n, cx);
+        if (!n.inRoom && page == SHARES) page = LOBBY;
+        if (page == SHARES) sharePage(g, n, cx);
+        else if (page == TUNE) tunePage(g, n, cx);
+        else if (n.inRoom) lobby(g, n, cx);
         else if (n.online() && n.kind == NetPlay.SERVER) rooms(g, n, cx);
         else home(g, n, cx);
         if (n.connecting() || n.online() && !n.inRoom && n.kind != NetPlay.SERVER) connecting(g, n, cx, w);
@@ -314,7 +345,7 @@ final class MultiScreen {
         int humans = n.peers.size();
         Ui.plainText(g, "Spieler " + humans + "/" + Proto.MAX_PLAYERS, l + 26, top + 38, 22, Gfx.ALIGN_LEFT, 0xFF263238, true);
         float y = top + 56;
-        for (int i = 0; i < humans; i++) {
+        for (int i = 0; i < humans && i < Proto.MAX_PLAYERS; i++) {
             NetPlay.Peer p = n.peers.get(i);
             boolean me = p.id == n.myId();
             g.setColor(me ? 0x22FFC107 : 0x10000000);
@@ -325,7 +356,8 @@ final class MultiScreen {
             g.fillCircle(l + 50, y + 29, 14);
             String nm = p.name + (me ? " (du)" : "");
             fitTextLeft(g, nm, l + 80, y + 27, 21, 250, 0xFF263238);
-            String car = CarSpec.ALL[M.clamp(p.car, 0, CarSpec.ALL.length - 1)].name + (p.id == n.hostId ? "  ·  Gastgeber" : "");
+            String car = CarSpec.ALL[M.clamp(p.car, 0, CarSpec.ALL.length - 1)].name + (s.tuning && p.tuned() ? " · getunt" : "")
+                    + (p.id == n.hostId ? "  ·  Gastgeber" : "");
             Ui.plainText(g, car, l + 80, y + 48, 15, Gfx.ALIGN_LEFT, 0xFF78909C, false);
             int sc = statusColor(p.status);
             g.setColor(sc);
@@ -347,41 +379,80 @@ final class MultiScreen {
         float rl = cx - 40, rr = cx + 600;
         Ui.panel(g, rl, top, rr, bottom, 0xF2F5F7FA);
         float tx = rl + 20, ty = top + 20, tw = 300, th = 188;
-        GImage img = game.thumb(s.track);
+        NetPlay.Share sh = n.chosenShare();
+        boolean shared = s.shareOwner != 0;
         g.setColor(0xFF263238);
         g.fillRoundRect(tx - 4, ty - 4, tx + tw + 4, ty + th + 4, 12);
-        if (img != null) {
-            float iw = img.width(), ih = img.height();
-            float sc = Math.min(tw / iw, th / ih);
-            float dw = iw * sc, dh = ih * sc, dx = tx + (tw - dw) / 2, dy = ty + (th - dh) / 2;
-            boolean mirror = (s.variant & Variants.MIRROR) != 0;
+        if (sh != null) {
             g.save();
-            if (mirror) {
-                g.translate(dx * 2 + dw, 0);
+            if ((s.variant & Variants.MIRROR) != 0) {
+                g.translate(tx * 2 + tw, 0);
                 g.scale(-1, 1);
             }
-            g.image(img, 0, 0, iw, ih, dx, dy, dw, dh);
+            TrackSketch.draw(g, sh.layout, sh.theme, tx + 4, ty + 4, tx + tw - 4, ty + th - 4);
             g.restore();
+        } else if (!shared) {
+            GImage img = game.thumb(s.track);
+            if (img != null) {
+                float iw = img.width(), ih = img.height();
+                float sc = Math.min(tw / iw, th / ih);
+                float dw = iw * sc, dh = ih * sc, dx = tx + (tw - dw) / 2, dy = ty + (th - dh) / 2;
+                boolean mirror = (s.variant & Variants.MIRROR) != 0;
+                g.save();
+                if (mirror) {
+                    g.translate(dx * 2 + dw, 0);
+                    g.scale(-1, 1);
+                }
+                g.image(img, 0, 0, iw, ih, dx, dy, dw, dh);
+                g.restore();
+            } else {
+                Ui.plainText(g, "...", tx + tw / 2, ty + th / 2, 30, Gfx.ALIGN_CENTER, 0xFF90A4AE, true);
+            }
         } else {
             Ui.plainText(g, "...", tx + tw / 2, ty + th / 2, 30, Gfx.ALIGN_CENTER, 0xFF90A4AE, true);
         }
-        TrackDef td = game.defs[s.track];
-        float nx = tx + tw + 30;
-        Ui.plainText(g, "STRECKE " + (s.track + 1) + "/" + TrackDefs.count(), nx, ty + 22, 15, Gfx.ALIGN_LEFT, 0xFF90A4AE, true);
-        fitTextLeft(g, td.name, nx, ty + 58, 28, rr - nx - 24, 0xFF263238);
-        String sub = td.subtitle == null ? "" : td.subtitle;
-        while (sub.length() > 3 && g.textWidth(sub, 16, false) > rr - nx - 24) sub = sub.substring(0, sub.length() - 4) + "…";
-        Ui.plainText(g, sub, nx, ty + 84, 16, Gfx.ALIGN_LEFT, 0xFF607D8B, false);
+        float nx = tx + tw + 30, room = rr - nx - 24;
+        if (sh != null) {
+            int k = n.trackChoice() - TrackDefs.count();
+            Ui.plainText(g, "GETEILTE STRECKE " + (k + 1) + "/" + n.shares.size(), nx, ty + 22, 15, Gfx.ALIGN_LEFT, 0xFF90A4AE,
+                    true);
+            fitTextLeft(g, sh.title, nx, ty + 58, 28, room, 0xFF263238);
+            float w = Ui.ownerTag(g, foreign(n, sh), sh.author, nx, ty + 86, 14, Gfx.ALIGN_LEFT);
+            Ui.plainText(g, Editor.THEME_NAMES[M.clamp(sh.theme, 0, Editor.THEME_NAMES.length - 1)], nx + w + 10, ty + 84, 16,
+                    Gfx.ALIGN_LEFT, 0xFF607D8B, false);
+        } else if (shared) {
+            Ui.plainText(g, "GETEILTE STRECKE", nx, ty + 22, 15, Gfx.ALIGN_LEFT, 0xFF90A4AE, true);
+            fitTextLeft(g, "Wird übertragen ...", nx, ty + 58, 26, room, 0xFF607D8B);
+        } else {
+            TrackDef td = game.defs[s.track];
+            Ui.plainText(g, "STRECKE " + (s.track + 1) + "/" + TrackDefs.count(), nx, ty + 22, 15, Gfx.ALIGN_LEFT, 0xFF90A4AE, true);
+            fitTextLeft(g, td.name, nx, ty + 58, 28, room, 0xFF263238);
+            String sub = td.subtitle == null ? "" : td.subtitle;
+            while (sub.length() > 3 && g.textWidth(sub, 16, false) > room) sub = sub.substring(0, sub.length() - 4) + "…";
+            Ui.plainText(g, sub, nx, ty + 84, 16, Gfx.ALIGN_LEFT, 0xFF607D8B, false);
+        }
         if (host) {
             Ui.arrowButton(g, ui, TRACK_PREV, nx + 34, ty + 140, 30, false);
             Ui.arrowButton(g, ui, TRACK_NEXT, nx + 110, ty + 140, 30, true);
             Ui.plainText(g, "Strecke", nx + 156, ty + 136, 16, Gfx.ALIGN_LEFT, 0xFF78909C, true);
-            Ui.plainText(g, "wechseln", nx + 156, ty + 156, 16, Gfx.ALIGN_LEFT, 0xFF78909C, true);
+            String more = n.shares.isEmpty() ? "wechseln" : "wechseln (+" + n.shares.size() + " geteilt)";
+            Ui.plainText(g, more, nx + 156, ty + 156, 16, Gfx.ALIGN_LEFT, 0xFF78909C, true);
+        } else if (sh != null && sh.owner != n.myId()) {
+            if (n.saved(sh)) {
+                Ui.plainText(g, "Gespeichert bei", nx, ty + 132, 16, Gfx.ALIGN_LEFT, 0xFF2E7D32, true);
+                Ui.plainText(g, "deinen Strecken.", nx, ty + 154, 16, Gfx.ALIGN_LEFT, 0xFF2E7D32, true);
+            } else if (sh.maySave) {
+                Ui.pill(g, ui, SAVE_TRACK, nx, ty + 116, Math.min(rr - 24, nx + 250), ty + 166, "Strecke speichern", 0xFF00897B,
+                        0xFFFFFFFF, 20);
+            } else {
+                Ui.plainText(g, sh.author + " gibt sie", nx, ty + 132, 16, Gfx.ALIGN_LEFT, 0xFF78909C, false);
+                Ui.plainText(g, "nur zum Fahren frei.", nx, ty + 154, 16, Gfx.ALIGN_LEFT, 0xFF78909C, false);
+            }
         } else {
             Ui.plainText(g, "Die Strecke und die Regeln", nx, ty + 132, 16, Gfx.ALIGN_LEFT, 0xFF78909C, false);
             Ui.plainText(g, "wählt der Gastgeber.", nx, ty + 154, 16, Gfx.ALIGN_LEFT, 0xFF78909C, false);
         }
-        float c1 = rl + 20, c2 = (rl + rr) / 2 + 6, cwid = (rr - rl) / 2 - 26, ry = top + 232, rh = 50, rs = 62;
+        float c1 = rl + 20, c2 = (rl + rr) / 2 + 6, cwid = (rr - rl) / 2 - 26, ry = top + 226, rh = 48, rs = 58;
         row(g, host, VARIANT, c1, ry, cwid, rh, "Variante", Settings.VARIANTS[s.variant], 0xFF546E7A);
         row(g, host, WEATHER, c2, ry, cwid, rh, "Wetter", Settings.WEATHER[s.weather],
                 s.weather == Settings.RAIN ? 0xFF1E88E5 : (s.weather == Settings.EVENING ? 0xFFEF6C00 : 0xFFF9A825));
@@ -390,13 +461,23 @@ final class MultiScreen {
         row(g, host, AI, c1, ry + rs * 2, cwid, rh, "Computer", ais == s.ai ? String.valueOf(s.ai) : ais + " (" + s.ai + ")",
                 0xFF5D4037);
         row(g, host, DIFF, c2, ry + rs * 2, cwid, rh, "Stärke", Settings.DIFFICULTY[s.difficulty], 0xFF6A1B9A);
-        Ui.plainText(g, "Alle fahren ihr Auto ohne Tuning, mit dem eigenen Design.", (rl + rr) / 2, bottom - 26, 16,
+        row(g, host, TUNING, c1, ry + rs * 3, cwid, rh, "Tuning", s.tuning ? "Erlaubt" : "Aus", s.tuning ? 0xFFEF6C00 : 0xFF90A4AE);
+        Ui.pill(g, ui, TUNE_PAGE, c2, ry + rs * 3, c2 + cwid, ry + rs * 3 + rh, "Mein Tuning", 0xFFEF6C00, 0xFFFFFFFF, 19);
+        Ui.plainText(g, s.tuning ? "Jeder fährt mit seinem Mehrspieler-Tuning, frei eingestellt."
+                : "Alle fahren ihr Auto wie ab Werk, mit dem eigenen Design.", (rl + rr) / 2, bottom - 18, 15,
                 Gfx.ALIGN_CENTER, 0xFF90A4AE, false);
 
         // buttons
         float by = 614, bh = 64;
-        Ui.pill(g, ui, LEAVE, cx - 600, by, cx - 345, by + bh, "Verlassen", 0xFF546E7A, 0xFFFFFFFF, 24);
-        Ui.pill(g, ui, CAR, cx - 325, by, cx - 60, by + bh, "Auto ändern", 0xFF8E24AA, 0xFFFFFFFF, 24);
+        Ui.pill(g, ui, LEAVE, cx - 600, by, cx - 450, by + bh, "Verlassen", 0xFF546E7A, 0xFFFFFFFF, 21);
+        Ui.pill(g, ui, CAR, cx - 440, by, cx - 265, by + bh, "Auto ändern", 0xFF8E24AA, 0xFFFFFFFF, 21);
+        Ui.pill(g, ui, SHARE_PAGE, cx - 255, by, cx - 60, by + bh, "Strecken teilen", 0xFF00897B, 0xFFFFFFFF, 21);
+        int others = n.shares.size() - n.sharedCount();
+        if (others > 0) {
+            g.setColor(0xFFFFD740);
+            g.fillCircle(cx - 66, by + 4, 15);
+            Ui.plainText(g, String.valueOf(others), cx - 66, by + 10, 16, Gfx.ALIGN_CENTER, 0xFF263238, true);
+        }
         if (host) {
             boolean ok = n.canStart();
             float pulse = ok ? 1f + 0.02f * M.sin(t * 4f) : 1f;
@@ -409,6 +490,184 @@ final class MultiScreen {
             g.fillRoundRect(rl + 60, by + 6, rr - 60, by + bh - 6, (bh - 12) / 2);
             Ui.plainText(g, w, (rl + rr) / 2, by + 41, 22, Gfx.ALIGN_CENTER, 0xFFFFFFFF, true);
         }
+    }
+
+    /** Whether a shared track is somebody else's (for the tag): not shared by this phone, or saved from another. */
+    private boolean foreign(NetPlay n, NetPlay.Share sh) {
+        if (sh.owner != n.myId()) return true;
+        TrackLib.Entry e = game.settings.lib.byId(sh.id);
+        return e != null && e.foreign;
+    }
+
+    // ------------------------------------------------------------------ sharing tracks
+
+    private void sharePage(Gfx g, NetPlay n, float cx) {
+        Ui.text(g, "STRECKEN TEILEN", cx, 64, 40, Gfx.ALIGN_CENTER, 0xFFFFD740);
+        TrackLib lib = game.settings.lib;
+        // own tracks: share them, and say whether the others may keep them
+        float l = cx - 600, r = cx + 90, top = 92, bottom = 560;
+        Ui.panel(g, l, top, r, bottom, 0xF2F5F7FA);
+        Ui.plainText(g, "Deine Strecken", l + 24, top + 36, 22, Gfx.ALIGN_LEFT, 0xFF263238, true);
+        Ui.plainText(g, n.sharedCount() + " von höchstens " + NetPlay.MAX_SHARES + " freigegeben", r - 24, top + 36, 16,
+                Gfx.ALIGN_RIGHT, 0xFF78909C, false);
+        int pages = Math.max(1, (lib.size() + ROWS - 1) / ROWS);
+        ownPage = M.clamp(ownPage, 0, pages - 1);
+        shownOwn.clear();
+        float y = top + 54;
+        if (lib.size() == 0) {
+            Ui.plainText(g, "Du hast noch keine eigenen Strecken.", (l + r) / 2, y + 140, 20, Gfx.ALIGN_CENTER, 0xFF607D8B, true);
+            Ui.plainText(g, "Bauen kannst du sie im Streckeneditor.", (l + r) / 2, y + 170, 17, Gfx.ALIGN_CENTER, 0xFF90A4AE,
+                    false);
+        }
+        for (int i = 0; i < ROWS; i++) {
+            int k = ownPage * ROWS + i;
+            if (k >= lib.size()) break;
+            TrackLib.Entry e = lib.get(k);
+            shownOwn.add(e);
+            boolean on = n.sharing(e), drivable = n.drivable(e.layout);
+            g.setColor(on ? 0x1A00897B : 0x10000000);
+            g.fillRoundRect(l + 16, y, r - 16, y + 60, 14);
+            sketch(g, e.layout, e.editor(), l + 24, y + 5, l + 104, y + 55);
+            float tx = l + 116;
+            fitTextLeft(g, e.title, tx, y + 26, 19, 210, 0xFF263238);
+            Ui.ownerTag(g, e.foreign, e.author, tx, y + 50, 12, Gfx.ALIGN_LEFT);
+            float bw = 150, b2r = r - 24, b2l = b2r - bw, b1r = b2l - 10, b1l = b1r - bw;
+            if (!drivable) {
+                Ui.plainText(g, "noch nicht fahrbar", b2r, y + 36, 16, Gfx.ALIGN_RIGHT, 0xFFB0BEC5, true);
+            } else {
+                Ui.pill(g, ui, OWN_SHARE + i, b1l, y + 10, b1r, y + 50, on ? "Freigegeben" : "Freigeben",
+                        on ? 0xFF43A047 : 0xFF90A4AE, 0xFFFFFFFF, 17);
+                if (on) {
+                    boolean may = n.sharedMaySave(e);
+                    Ui.pill(g, ui, OWN_SAVE + i, b2l, y + 10, b2r, y + 50, may ? "Speichern erlaubt" : "Nur fahren",
+                            may ? 0xFF00897B : 0xFF546E7A, 0xFFFFFFFF, 16);
+                } else {
+                    g.setColor(0x0C000000);
+                    g.fillRoundRect(b2l, y + 10, b2r, y + 50, 20);
+                }
+            }
+            y += 66;
+        }
+        pager(g, OWN_PREV, OWN_NEXT, ownPage, pages, (l + r) / 2, bottom - 26);
+
+        // what the others share
+        float ol = cx + 110, or = cx + 600;
+        Ui.panel(g, ol, top, or, bottom, 0xF2F5F7FA);
+        Ui.plainText(g, "Von den anderen", ol + 24, top + 36, 22, Gfx.ALIGN_LEFT, 0xFF263238, true);
+        java.util.ArrayList<NetPlay.Share> others = new java.util.ArrayList<NetPlay.Share>();
+        for (NetPlay.Share sh : n.shares) if (sh.owner != n.myId()) others.add(sh);
+        int opages = Math.max(1, (others.size() + ROWS - 1) / ROWS);
+        otherPage = M.clamp(otherPage, 0, opages - 1);
+        shownOther.clear();
+        y = top + 54;
+        if (others.isEmpty()) {
+            Ui.plainText(g, "Noch hat niemand", (ol + or) / 2, y + 140, 20, Gfx.ALIGN_CENTER, 0xFF607D8B, true);
+            Ui.plainText(g, "eine Strecke freigegeben.", (ol + or) / 2, y + 168, 20, Gfx.ALIGN_CENTER, 0xFF607D8B, true);
+        }
+        for (int i = 0; i < ROWS; i++) {
+            int k = otherPage * ROWS + i;
+            if (k >= others.size()) break;
+            NetPlay.Share sh = others.get(k);
+            shownOther.add(sh);
+            g.setColor(0x10000000);
+            g.fillRoundRect(ol + 16, y, or - 16, y + 60, 14);
+            sketch(g, sh.layout, null, ol + 24, y + 5, ol + 104, y + 55);
+            float tx = ol + 116;
+            fitTextLeft(g, sh.title, tx, y + 26, 19, 200, 0xFF263238);
+            Ui.ownerTag(g, true, sh.author, tx, y + 50, 12, Gfx.ALIGN_LEFT);
+            float br = or - 24, bl = br - 130;
+            if (n.saved(sh)) {
+                Ui.plainText(g, "gespeichert", br - 6, y + 36, 16, Gfx.ALIGN_RIGHT, 0xFF2E7D32, true);
+            } else if (sh.maySave) {
+                Ui.pill(g, ui, OTHER_SAVE + i, bl, y + 10, br, y + 50, "Speichern", 0xFF00897B, 0xFFFFFFFF, 17);
+            } else {
+                Ui.plainText(g, "nur fahren", br - 6, y + 36, 16, Gfx.ALIGN_RIGHT, 0xFF90A4AE, true);
+            }
+            y += 66;
+        }
+        pager(g, OTHER_PREV, OTHER_NEXT, otherPage, opages, (ol + or) / 2, bottom - 26);
+
+        Ui.plainText(g, "Nur freigegebene Strecken werden geschickt. Der Gastgeber kann sie dann auswählen.", cx, 590, 17,
+                Gfx.ALIGN_CENTER, 0xFFE3F2FD, false);
+        Ui.pill(g, ui, DONE, cx - 130, 606, cx + 130, 664, "Fertig", 0xFF43A047, 0xFFFFFFFF, 26);
+    }
+
+    private void sketch(Gfx g, String layout, Editor ed, float l, float t, float r, float b) {
+        if (ed == null) ed = Editor.decode(layout);
+        g.setColor(0xFF263238);
+        g.fillRoundRect(l - 2, t - 2, r + 2, b + 2, 8);
+        if (ed != null) TrackSketch.draw(g, layout, ed.theme, l, t, r, b);
+    }
+
+    private void pager(Gfx g, int prev, int next, int pageNo, int pages, float x, float y) {
+        if (pages <= 1) return;
+        Ui.arrowButton(g, ui, prev, x - 80, y, 20, false);
+        Ui.arrowButton(g, ui, next, x + 80, y, 20, true);
+        Ui.plainText(g, (pageNo + 1) + " / " + pages, x, y + 6, 17, Gfx.ALIGN_CENTER, 0xFF607D8B, true);
+    }
+
+    // ------------------------------------------------------------------ the own multiplayer tuning
+
+    private static final String[] TUNE_TEXT = {"mehr Grip, lenkt etwas schärfer", "höhere Spitze", "zieht besser an",
+            "stärkerer Turbo"};
+
+    private void tunePage(Gfx g, NetPlay n, float cx) {
+        Settings st = game.settings;
+        Ui.text(g, "MEIN TUNING", cx, 64, 40, Gfx.ALIGN_CENTER, 0xFFFFD740);
+        float l = cx - 430, r = cx + 430, top = 92, bottom = 596;
+        Ui.panel(g, l, top, r, bottom, 0xF2F5F7FA);
+        CarSpec base = CarSpec.ALL[st.car];
+        Ui.plainText(g, base.name, l + 30, top + 42, 26, Gfx.ALIGN_LEFT, 0xFF263238, true);
+        Ui.plainText(g, "Frei einstellbar, unabhängig von der Werkstatt", r - 30, top + 40, 16, Gfx.ALIGN_RIGHT, 0xFF78909C,
+                false);
+        float y = top + 66;
+        for (int k = 0; k < Settings.UP_KINDS; k++) {
+            int lv = st.mpUpgrade(st.car, k);
+            g.setColor(0x10000000);
+            g.fillRoundRect(l + 20, y, r - 20, y + 66, 16);
+            Ui.plainText(g, Settings.UP_NAMES[k], l + 42, y + 30, 22, Gfx.ALIGN_LEFT, 0xFF263238, true);
+            Ui.plainText(g, TUNE_TEXT[k], l + 42, y + 53, 15, Gfx.ALIGN_LEFT, 0xFF78909C, false);
+            float px = cx - 10;
+            for (int i = 0; i < Settings.UP_MAX; i++) {
+                g.setColor(i < lv ? 0xFFEF6C00 : 0x22000000);
+                g.fillRoundRect(px + i * 58, y + 22, px + i * 58 + 48, y + 44, 11);
+            }
+            Ui.plainText(g, "Stufe " + lv, px + Settings.UP_MAX * 58 + 8, y + 40, 17, Gfx.ALIGN_LEFT, 0xFF455A64, true);
+            Ui.pill(g, ui, TUNE_MINUS + k, r - 150, y + 12, r - 96, y + 54, "–", lv > 0 ? 0xFF546E7A : 0xFFCFD8DC, 0xFFFFFFFF,
+                    28);
+            Ui.pill(g, ui, TUNE_PLUS + k, r - 84, y + 12, r - 30, y + 54, "+", lv < Settings.UP_MAX ? 0xFFEF6C00 : 0xFFCFD8DC,
+                    0xFFFFFFFF, 28);
+            y += 76;
+        }
+        CarSpec cs = base.tuned(st.mpUpgrade(st.car, 0), st.mpUpgrade(st.car, 1), st.mpUpgrade(st.car, 2),
+                st.mpUpgrade(st.car, 3));
+        float sy = y + 18;
+        bar(g, "Tempo", base.statSpeed(), cs.statSpeed(), l + 40, sy);
+        bar(g, "Beschl.", base.statAccel(), cs.statAccel(), cx + 10, sy);
+        bar(g, "Grip", base.statGrip(), cs.statGrip(), l + 40, sy + 32);
+        boolean on = n.inRoom && n.setup.tuning;
+        String note = !n.inRoom ? "Es gilt, wenn der Gastgeber Tuning erlaubt."
+                : on ? "Der Gastgeber erlaubt Tuning: es gilt ab dem nächsten Rennen."
+                : "Der Gastgeber hat Tuning aus: es gilt erst, wenn er es erlaubt.";
+        Ui.plainText(g, note, cx, sy + 68, 16, Gfx.ALIGN_CENTER, on ? 0xFF2E7D32 : 0xFF78909C, true);
+        Ui.plainText(g, "Gilt für das Auto, das du fährst. Ein anderes wählst du mit „Auto ändern“.", cx, bottom - 18, 15,
+                Gfx.ALIGN_CENTER, 0xFF90A4AE, false);
+        Ui.pill(g, ui, DONE, cx - 130, 608, cx + 130, 666, "Fertig", 0xFF43A047, 0xFFFFFFFF, 26);
+    }
+
+    private static void bar(Gfx g, String label, float before, float after, float x, float y) {
+        before = M.clamp(before, 0.08f, 1f);
+        after = M.clamp(after, 0.08f, 1.1f);
+        Ui.plainText(g, label, x, y + 6, 17, Gfx.ALIGN_LEFT, 0xFF455A64, true);
+        float l = x + 80, r = x + 330;
+        g.setColor(0x22000000);
+        g.fillRoundRect(l, y - 7, r, y + 7, 7);
+        if (after > before) {
+            g.setColor(0xFFEF6C00);
+            g.fillRoundRect(l, y - 7, Math.min(r + 12, l + (r - l) * after), y + 7, 7);
+        }
+        g.setColor(M.mix(0xFFFFA000, 0xFF43A047, before));
+        g.fillRoundRect(l, y - 7, l + (r - l) * before, y + 7, 7);
     }
 
     /** How the others get in: the room code, or this phone's address in the Wi-Fi. */
@@ -473,20 +732,56 @@ final class MultiScreen {
             }
         } else if (id >= ROOM && id < ROOM + 6) {
             if (id - ROOM < n.rooms.size()) n.joinRoom(n.rooms.get(id - ROOM).code);
+        } else if (id >= OWN_SHARE && id < OWN_SHARE + ROWS) {
+            if (id - OWN_SHARE >= shownOwn.size()) return;
+            TrackLib.Entry e = shownOwn.get(id - OWN_SHARE);
+            // a track is first shared for driving only; keeping it must be allowed on its own
+            if (!n.setShared(e, !n.sharing(e), n.sharing(e) ? n.sharedMaySave(e) : false)) {
+                game.sfx(Sfx.BUMP, 0.5f);
+                return;
+            }
+        } else if (id >= OWN_SAVE && id < OWN_SAVE + ROWS) {
+            if (id - OWN_SAVE >= shownOwn.size()) return;
+            TrackLib.Entry e = shownOwn.get(id - OWN_SAVE);
+            if (n.sharing(e)) n.setShared(e, true, !n.sharedMaySave(e));
+        } else if (id >= OTHER_SAVE && id < OTHER_SAVE + ROWS) {
+            if (id - OTHER_SAVE >= shownOther.size()) return;
+            if (!n.saveShare(shownOther.get(id - OTHER_SAVE))) {
+                game.sfx(Sfx.BUMP, 0.5f);
+                return;
+            }
+        } else if (id >= TUNE_MINUS && id < TUNE_MINUS + Settings.UP_KINDS || id >= TUNE_PLUS && id < TUNE_PLUS + Settings.UP_KINDS) {
+            boolean plus = id >= TUNE_PLUS;
+            int k = id - (plus ? TUNE_PLUS : TUNE_MINUS);
+            int lv = st.mpUpgrade(st.car, k), to = M.clamp(lv + (plus ? 1 : -1), 0, Settings.UP_MAX);
+            if (to == lv) {
+                game.sfx(Sfx.BUMP, 0.4f);
+                return;
+            }
+            st.setMpUpgrade(st.car, k, to);
+            n.profileChanged();
         } else {
             switch (id) {
                 case BACK:
                     back();
                     return;
                 case NAME:
-                    game.platform.askText("Dein Name", "So sehen dich die anderen", n.playerName(), new Platform.TextReply() {
-                        @Override
-                        public void text(String v) {
-                            if (v == null || v.trim().length() == 0) return;
-                            st.netName = Proto.cleanName(v);
-                            st.save();
-                        }
-                    });
+                    game.platform.askText("Dein Name", "Höchstens " + Proto.MAX_NAME + " Zeichen", n.playerName(),
+                            new Platform.TextReply() {
+                                @Override
+                                public void text(String v) {
+                                    if (v == null || v.trim().length() == 0) return;
+                                    if (!Proto.validName(v)) {
+                                        n.say("Nicht übernommen – erlaubt sind nur " + NameScreen.RULE + ".", true);
+                                        return;
+                                    }
+                                    st.netName = Proto.cleanName(v);
+                                    st.nameSet = true;
+                                    st.save();
+                                    game.ownTracksNamed(st.netName);
+                                    n.profileChanged();
+                                }
+                            });
                     break;
                 case HOST_LAN:
                     n.hostLan();
@@ -555,12 +850,41 @@ final class MultiScreen {
                     }
                     break;
                 case TRACK_PREV:
-                    s.track = (s.track + TrackDefs.count() - 1) % TrackDefs.count();
-                    setup = true;
+                    if (n.isHost()) n.chooseTrack(n.trackChoice() - 1);
                     break;
                 case TRACK_NEXT:
-                    s.track = (s.track + 1) % TrackDefs.count();
+                    if (n.isHost()) n.chooseTrack(n.trackChoice() + 1);
+                    break;
+                case TUNING:
+                    s.tuning = !s.tuning;
                     setup = true;
+                    break;
+                case SAVE_TRACK:
+                    if (!n.saveShare(n.chosenShare())) {
+                        game.sfx(Sfx.BUMP, 0.5f);
+                        return;
+                    }
+                    break;
+                case SHARE_PAGE:
+                    page = SHARES;
+                    break;
+                case TUNE_PAGE:
+                    page = TUNE;
+                    break;
+                case DONE:
+                    pageDone();
+                    break;
+                case OWN_PREV:
+                    ownPage--;
+                    break;
+                case OWN_NEXT:
+                    ownPage++;
+                    break;
+                case OTHER_PREV:
+                    otherPage--;
+                    break;
+                case OTHER_NEXT:
+                    otherPage++;
                     break;
                 case VARIANT:
                     s.variant = (s.variant + 1) % Settings.VARIANTS.length;
@@ -593,7 +917,7 @@ final class MultiScreen {
                     return;
             }
         }
-        if (setup) n.setupChanged();
+        if (setup && n.isHost()) n.setupChanged();
         game.sfx(Sfx.CLICK, 0.8f);
     }
 
@@ -613,13 +937,16 @@ final class MultiScreen {
     void key(int code) {
         NetPlay n = net();
         if (code == Game.KEY_BACK || code == Game.KEY_PAUSE) back();
+        else if (code == Game.KEY_ENTER && page != LOBBY) click(DONE);
         else if (code == Game.KEY_ENTER && n.inRoom && n.isHost()) click(START);
     }
 
     void back() {
         NetPlay n = net();
         game.sfx(Sfx.CLICK, 0.8f);
-        if (n.connecting() || (n.online() && !n.inRoom && n.kind != NetPlay.SERVER)) {
+        if (page != LOBBY) {
+            pageDone();
+        } else if (n.connecting() || (n.online() && !n.inRoom && n.kind != NetPlay.SERVER)) {
             n.disconnect();
         } else if (n.inRoom) {
             n.leaveRoom();

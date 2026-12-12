@@ -20,7 +20,9 @@ Scheinwerfern. Mit dem **Preisgeld aus der Meisterschaft** werden in der **Werks
 und Akku verbessert – auch zwischen den Rennen einer Meisterschaft; Auto und Gestaltung stehen dagegen
 für die ganze Meisterschaft fest. Nach dem letzten Rennen gibt es eine **Siegerehrung** im
 Abendstadion. 15 **Erfolge** schalten jeweils ein passendes **Sonderdesign** frei. Nach jedem Rennen
-gibt es eine **Wiederholung**, und im **Streckeneditor** baut man eigene Strecken aus Kreisen und Geraden.
+gibt es eine **Wiederholung**, und im **Streckeneditor** baut man beliebig viele eigene Strecken aus
+Kreisen und Geraden – mit Titel und dem eigenen Namen als Autor. Im Mehrspieler lassen sich eigene Strecken
+**freigeben**, der Gastgeber kann sie auswählen, und wer darf, speichert sie bei sich.
 Jedes Menü hat einen eigenen, räumlichen **Hintergrund** aus mehreren Ebenen, die sich gegeneinander
 verschieben: die Rennstrecke mit Tribüne, die Werkstatt, die Lackierhalle, die Ruhmeshalle und das Stadion.
 
@@ -52,6 +54,8 @@ Alle Strecken, Autos und Grafiken sind eigene Entwürfe.
 ![Rennen](docs/race.jpg)
 
 ![Mehrspieler: Wege zum Mitspielen, Lobby des Gastgebers, Rennen mit Namensschild über dem Auto des anderen, Ergebnis](docs/multiplayer.jpg)
+
+![Name beim ersten Start; Streckenliste des Editors mit eigenen und gespeicherten Strecken; Strecken teilen; Lobby mit geteilter Strecke und Tuning; Mein Tuning; gespeicherte fremde Strecke im Menü](docs/library.jpg)
 
 ![Extras als Symbole auf der Strecke, Extra-Knopf mit Stapelzähler und Turbo-Knopf mit Ladering](docs/items.jpg)
 
@@ -164,8 +168,16 @@ Alle Strecken, Autos und Grafiken sind eigene Entwürfe.
   (auch Rennstrecke und Arena). Die **Extras** setzt der Editor **automatisch** oder man legt sie **von
   Hand** auf die Fahrbahn (antippen setzt oder entfernt ein Symbol). Der Editor prüft, ob die Strecke
   fahrbar ist (Rand, enge Kurven, Berührungen), und legt Begrenzungen, Deko passend zum Thema und
-  Bodenwelle automatisch an. Drei Speicherplätze; gespeicherte Strecken stehen im Menü hinter den acht
-  festen und lassen sich in allen Modi fahren.
+  Bodenwelle automatisch an. Der Editor beginnt mit der **Liste aller eigenen Strecken** (so viele man
+  will, als Kärtchen mit Plan, Titel und Thema); **Neue Strecke** fragt nach dem **Titel** (umbenennen geht
+  über das Stift-Feld oben). Jede Strecke speichert ihren **Autor**; ein Schild zeigt, ob sie **EIGENE** ist
+  oder **VON …** jemand anderem (im Mehrspieler gespeichert). Fremde Strecken lassen sich fahren, aber nicht
+  ändern – **Kopie** macht daraus eine eigene. Fertige Strecken stehen im Menü hinter den acht festen und
+  lassen sich in allen Modi fahren; Rekorde bleiben bei ihrer Strecke, auch wenn andere gelöscht werden.
+  Die drei Speicherplätze älterer Versionen werden beim ersten Start übernommen.
+* **Name:** Beim allerersten Start fragt das Spiel nach dem Namen. Er steht bei den eigenen Strecken und
+  ist der Name im Mehrspieler (ändern lässt er sich dort). Erlaubt sind nur Buchstaben (auch Umlaute und
+  Akzente), Ziffern, Leerzeichen und `- _ .`, höchstens 16 Zeichen.
 * **Optionen:** Ton, Musik, Lenkung (Tasten / Joystick / Neigen), Lenkhilfe, Grafikqualität
   (Niedrig / Mittel / Hoch), **Shader-Effekte** (nur bei Grafik „Hoch“),
   **Miniatur-Look** (Tilt-Shift-Unschärfe oben und unten, nur bei Grafik „Hoch“)
@@ -250,7 +262,8 @@ Alle Strecken, Autos und Grafiken sind eigene Entwürfe.
 ## Mehrspieler
 
 Bis zu **vier Handys** fahren dasselbe Rennen. Im Menü die Karte **Mehrspieler** wählen, das Auto
-aussuchen (es fährt ohne Tuning, aber mit der eigenen Gestaltung) und dann einen der drei Wege:
+aussuchen (mit der eigenen Gestaltung; Tuning nur, wenn der Gastgeber es erlaubt, siehe unten) und dann
+einen der drei Wege:
 
 * **Im selben WLAN:** Ein Handy tippt auf **Spiel eröffnen**. Die anderen sehen das Spiel unter
   „Offene Spiele in der Nähe“ und tippen auf **Beitreten**. Taucht es nicht auf (manche Router lassen die
@@ -274,6 +287,33 @@ verliert, scheidet aus: Sein Auto wird durchsichtig und rutscht ans Ende. Kommt 
 aus dem Hintergrund zurück, fährt ihr Auto wieder mit. Nach dem Ziel zeigt die Ergebnisliste, wer noch
 fährt; mit **Zur Lobby** geht es zum nächsten Rennen. Preisgeld und Erfolge gibt es im Mehrspieler nicht,
 der eigene Rundenrekord zählt aber.
+
+**Eigene Strecken teilen:** Eigene Strecken werden **nur übertragen, wenn man sie ausdrücklich freigibt** –
+der Gastgeber blättert sonst nur durch die acht festen. In der Lobby führt **Strecken teilen** zur Liste
+der eigenen Strecken; **Freigeben** schickt eine an alle im Raum (höchstens acht gleichzeitig), der
+zweite Knopf legt fest, ob die anderen sie **speichern** dürfen („Speichern erlaubt“) oder nur mitfahren
+(„Nur fahren“, so ist es nach dem Freigeben eingestellt). Das können Gastgeber **und Gäste**. Rechts
+stehen die Strecken, die die anderen freigegeben haben, mit **Speichern**, wenn es erlaubt ist (ein
+gelber Punkt am Knopf zählt sie). Der Gastgeber blättert mit den Pfeilen durch die festen und danach
+durch alle geteilten Strecken; die Lobby zeigt sie mit Plan, Autor und Schild (EIGENE / VON …), und Gäste
+können die gewählte direkt mit **Strecke speichern** übernehmen. Gespeichert wird sie bei den eigenen
+Strecken (als fremde, mit ihrem Autor). Nimmt jemand die Freigabe zurück oder verlässt den Raum, wählt
+der Gastgeber automatisch wieder die feste Strecke von vorher. Eine Strecke, die nicht gespeichert werden
+darf, ist nach dem Rennen wieder weg.
+
+**Tuning:** Der Gastgeber legt mit **Tuning: Aus / Erlaubt** fest, ob getunte Autos fahren. **Mein
+Tuning** (in der Lobby oder bei der Autowahl) stellt Reifen, Motor, Akku und Turbolader frei auf Stufe 0
+bis 3 – unabhängig vom Preisgeld und von dem, was in der Werkstatt gekauft wurde, für jedes Auto getrennt.
+Ist Tuning aus, fahren alle Autos wie ab Werk; die Lobby zeigt „getunt“ bei den Spielern.
+
+**Sicherheit:** Alles, was von anderen kommt, wird geprüft, bevor es benutzt oder angezeigt wird. Namen
+und Streckentitel werden auf erlaubte Zeichen gekürzt (keine Steuer-, Richtungs- oder unsichtbaren
+Zeichen, höchstens 16 bzw. 24 Zeichen) – auf dem Handy und auf dem Server. Eine geteilte Strecke ist
+reiner Text (höchstens 4 KB), der nur als Kreis- und Zahlenliste gelesen wird; sie muss sich lesen lassen
+und dieselbe Prüfung wie im Editor bestehen (endliche Zahlen, innerhalb des Plans, fahrbar), sonst wird
+sie abgewiesen. Pro Spieler zählen höchstens acht Strecken, und eingehende Listen werden höchstens alle
+0,3 Sekunden ausgewertet. Der Server speichert pro Spieler höchstens 2 KB Profil und pro Raum 512 Byte
+Einstellungen und nimmt Raumcodes nur aus A–Z und 0–9 an.
 
 **So funktioniert es:** Jedes Handy rechnet sein eigenes Auto (der Gastgeber auch die Computer-Autos)
 und schickt 30-mal pro Sekunde Ort, Tempo und Zustand. Die anderen zeigen es eine Zehntelsekunde
@@ -316,6 +356,9 @@ Spielernamen und Fahrdaten übertragen).
 
 Ohne Docker startet `./build.sh server` denselben Server direkt mit Java.
 
+**Ab Version 5.2 nach dem Update neu bauen** (`docker compose -f server/docker-compose.yml up -d --build`):
+Das Protokoll hat sich geändert (Version 2), ein alter Server weist neue Apps ab und umgekehrt.
+
 ## Bauen
 
 ### Variante 1: `build.sh` (ohne Gradle)
@@ -352,12 +395,16 @@ und zeichnet über eine kleine `Gfx`-Schnittstelle, die Welt über die GL-Schnit
                    # (Kurvenradien, Abstände, Hindernisse) und lässt 4 KI-Autos auf allen Strecken
                    # und Schwierigkeiten komplette Rennen fahren
 ./build.sh shots   # Screenshots nach build/shots (1600x720): Menü, Rennen, alle Extras,
-                   # Siegerehrung, Wiederholung, Optionen, Garage, Lackiererei, Erfolge, Editor, Regen,
+                   # Name beim ersten Start, Siegerehrung, Wiederholung, Optionen, Garage, Lackiererei,
+                   # Erfolge, Streckenliste und Editor, Regen,
                    # Abend, Nacht mit Miniatur-Look, Geist, Meisterschaft; mit Shader-Effekten,
                    # dazu *_plain.png ohne; zum Schluss der Mehrspieler (20_… bis 24_…)
 ./build.sh nettest # Mehrspieler: Server und zwei Spiele im selben Prozess – Suche im WLAN, Beitritt,
                    # Einstellungen, gemeinsamer Start, Fahrzeuge am richtigen Ort, Extras, gleiche
-                   # Zielzeiten und Reihenfolge auf beiden Seiten, ein Spieler fällt aus, Räume und Codes
+                   # Zielzeiten und Reihenfolge auf beiden Seiten, ein Spieler fällt aus, Räume und Codes;
+                   # Namen mit unerlaubten Zeichen, Übernahme alter Editor-Plätze, Strecken nur nach
+                   # Freigabe, Speichern mit/ohne Erlaubnis, kaputte Freigaben, Rennen auf der Strecke
+                   # eines Gasts mit Tuning
 ./build.sh nettest rennen.example.de:47800
                    # dasselbe Rennen über einen laufenden Server, z. B. den Docker-Container
 ./build.sh server  # Mehrspieler-Server ohne Docker starten
@@ -377,7 +424,8 @@ app/src/main/java/de/rccars/flitzer/
   core/CeremonyScreen                                              Siegerehrung nach der Meisterschaft
   core/Design, DesignScreen, SpecialDesigns                        Lackierungen, Malraster, Teile, Lackiererei, Sonderdesigns
   core/CarBaker, Fx                                                Lackierung der Autos (Atlas), Effekt-Einstellungen je Bild
-  core/Editor, EditorScreen                                        Streckeneditor (Modell, Prüfung, Bildschirm)
+  core/Editor, EditorScreen                                        Streckeneditor (Modell, Prüfung, Liste, Bildschirm)
+  core/TrackLib, TrackSketch, NameScreen                           Eigene Strecken (Titel, Autor, eigene/fremde), Mini-Plan, Name beim ersten Start
   core/Settings, Challenges, Ghost, Replay, Variants               Speicherstand, Erfolge, Geist, Wiederholung, Varianten
   core/Race, Car, CarSpec, AiDriver, Critter                       Rennen, Fahrphysik (120 Hz), Sprünge, KI, Tiere
   core/Track, TrackDef, TrackDefs, Path, Obstacle                  Strecken (Spline), Brücken, Tunnel, Abkürzungen

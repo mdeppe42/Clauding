@@ -11,7 +11,6 @@ import java.util.Random;
  * whether it can be driven.
  */
 public final class Editor {
-    public static final int SLOTS = 3;
     public static final float W = 2400f, H = 1650f, HW = 66f;
     public static final float MIN_R = 100f, MAX_R = 340f;
     public static final int MIN_CIRCLES = 3, MAX_CIRCLES = 12;
@@ -63,10 +62,6 @@ public final class Editor {
 
     // ------------------------------------------------------------------ storage
 
-    private static String key(int slot) {
-        return "editor_" + slot;
-    }
-
     public String encode() {
         StringBuilder sb = new StringBuilder(PREFIX2).append(';').append(theme).append(';').append(autoItems ? 1 : 0);
         for (int i = 0; i < circles.size(); i++) {
@@ -82,7 +77,7 @@ public final class Editor {
     }
 
     public static Editor decode(String s) {
-        if (s == null) return null;
+        if (s == null || s.length() > TrackLib.MAX_LAYOUT) return null;
         boolean v2 = s.startsWith(PREFIX2 + ";");
         if (!v2 && !s.startsWith(PREFIX + ";")) return null;
         try {
@@ -105,21 +100,29 @@ public final class Editor {
                 String[] v = part.split(",");
                 if (item) {
                     if (v.length >= 2 && e.items.size() < MAX_ITEMS) {
-                        e.items.add(new float[]{M.clamp(Float.parseFloat(v[0]), 0, W), M.clamp(Float.parseFloat(v[1]), 0, H)});
+                        e.items.add(new float[]{M.clamp(num(v[0]), 0, W), M.clamp(num(v[1]), 0, H)});
                     }
                     continue;
                 }
                 if (v.length < 3 || e.circles.size() >= MAX_CIRCLES) continue;
-                float r = Float.parseFloat(v[2]);
+                float r = num(v[2]);
                 float ar = M.clamp(Math.abs(r), MIN_R, MAX_R);
-                float w = v.length > 3 ? M.clamp(Float.parseFloat(v[3]) / 100f, WIDTHS[0], WIDTHS[WIDTHS.length - 1]) : 1f;
-                e.circles.add(new float[]{M.clamp(Float.parseFloat(v[0]), 0, W), M.clamp(Float.parseFloat(v[1]), 0, H),
+                float w = v.length > 3 ? M.clamp(num(v[3]) / 100f, WIDTHS[0], WIDTHS[WIDTHS.length - 1]) : 1f;
+                e.circles.add(new float[]{M.clamp(num(v[0]), 0, W), M.clamp(num(v[1]), 0, H),
                         r < 0 ? -ar : ar, w});
             }
             return e.circles.size() >= MIN_CIRCLES ? e : null;
         } catch (RuntimeException ex) {
             return null;
         }
+    }
+
+    /** A number of a stored or received layout; anything that is not a finite number makes it unreadable. */
+    private static float num(String s) {
+        if (s.length() > 12) throw new NumberFormatException("too long");
+        float f = Float.parseFloat(s);
+        if (Float.isNaN(f) || Float.isInfinite(f)) throw new NumberFormatException("not finite");
+        return f;
     }
 
     /** Index of the width step (narrow, normal, wide) of circle i. */
@@ -130,24 +133,11 @@ public final class Editor {
         return best;
     }
 
-    /** The layout saved in a slot, or null if the slot is empty. */
-    public static Editor load(Settings st, int slot) {
-        return decode(st.getString(key(slot), ""));
-    }
-
-    public void save(Settings st, int slot) {
-        st.putString(key(slot), encode());
-    }
-
-    public static void delete(Settings st, int slot) {
-        st.putString(key(slot), "");
-    }
-
-    /** The drivable track of a slot, or null if the slot is empty or its layout is not valid. */
-    public static TrackDef loadDef(Settings st, int slot) {
-        Editor e = load(st, slot);
+    /** The drivable track of a library entry, or null if its layout cannot be driven (yet). */
+    static TrackDef libDef(TrackLib.Entry entry) {
+        Editor e = entry.editor();
         if (e == null || e.validate() != null) return null;
-        return e.build(slot);
+        return e.build(entry.title, entry.author, entry.foreign);
     }
 
     // ------------------------------------------------------------------ geometry
@@ -404,14 +394,17 @@ public final class Editor {
         return -1;
     }
 
-    /** The full track (call only for a valid layout). */
-    public TrackDef build(int slot) {
+    /** The full track (call only for a valid layout) with its title and author. */
+    public TrackDef build(String title, String author, boolean foreign) {
         float[] ctrl = ctrl();
         float[] sp = startPoint();
         float startFrac = TrackDefs.startAt(ctrl, sp[0], sp[1]);
-        TrackDef d = new TrackDef("Eigene Strecke " + (slot + 1), "Selbst gebaut · " + THEME_NAMES[theme], theme, W, H, HW,
-                startFrac, ctrl);
+        String a = author == null ? "" : author;
+        String sub = (foreign ? "von " + a : "Selbst gebaut") + " · " + THEME_NAMES[theme];
+        TrackDef d = new TrackDef(title, sub, theme, W, H, HW, startFrac, ctrl);
         d.custom = true;
+        d.author = a;
+        d.foreign = foreign;
         d.difficulty(2, 0.95f, 0.6f);
         if (theme == TrackDef.THEME_POND) d.offroad(0.75f, 0.9f, 0.7f);
         Path p = path(ctrl, startFrac);

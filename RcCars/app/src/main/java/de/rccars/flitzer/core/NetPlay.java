@@ -7,7 +7,11 @@ import de.rccars.flitzer.core.net.Relay;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 
 /**
@@ -18,11 +22,19 @@ import java.util.Random;
  * second; the others show it a tenth of a second late, smoothly in between. Items are sent when they are
  * used: each phone then makes the missile, bomb or lightning itself, and what hits a car is decided on
  * the phone that drives it. All phones start the countdown at the same moment of the relay's clock.
+ * <p>
+ * Custom tracks travel only when their owner shares them explicitly (and says whether the others may keep
+ * them); the host can then choose them. Everything received is checked before it is used: names and
+ * titles are cut to safe characters, layouts must decode and pass the editor's checks.
  */
 final class NetPlay implements Race.Link {
     static final int OFF = 0, LAN_HOST = 1, LAN_JOIN = 2, SERVER = 3;
     /** What the race messages between the players are. */
-    private static final int R_START = 1, R_STATE = 2, R_ITEM = 3, R_GO = 4;
+    private static final int R_START = 1, R_STATE = 2, R_ITEM = 3, R_GO = 4, R_SHARE = 5;
+    /** Most tracks one player shares at the same time. */
+    static final int MAX_SHARES = 8;
+    /** Shared tracks of one player are looked at no more often than this (seconds). */
+    private static final float SHARE_INTERVAL = 0.3f;
     /** Remote cars are shown this many milliseconds late, so there is always a newer position to move towards. */
     private static final int DELAY_MS = 110;
     private static final float SEND_INTERVAL = 1f / 30f;
@@ -62,15 +74,34 @@ final class NetPlay implements Race.Link {
         int car, color;
         String design = "";
         int status;
+        /** Free multiplayer tuning (tires, motor, battery, charger), 0..3 each. */
+        final int[] tune = new int[Settings.UP_KINDS];
+
+        boolean tuned() {
+            for (int k : tune) if (k > 0) return true;
+            return false;
+        }
+    }
+
+    /** A custom track a player shares in the room. */
+    static final class Share {
+        int owner, id, theme;
+        String title = "", author = "", layout = "";
+        boolean maySave;
     }
 
     /** What the host has chosen for the next race. */
     static final class Setup {
         int track, variant, weather, laps = 3, ai = 2, difficulty = 1;
         boolean items = true;
+        /** Whether the players' multiplayer tuning counts (else all cars as from the factory). */
+        boolean tuning;
+        /** A shared track instead of a built-in one: its owner (0 = none) and share id. */
+        int shareOwner, shareId;
 
         byte[] encode() {
-            return new Proto.Out(0).i8(track).i8(variant).i8(weather).i8(laps).i8(ai).i8(difficulty).bool(items).payload();
+            return new Proto.Out(0).i8(track).i8(variant).i8(weather).i8(laps).i8(ai).i8(difficulty).bool(items).bool(tuning)
+                    .i32(shareOwner).i32(shareId).payload();
         }
 
         void decode(byte[] b) {
@@ -84,6 +115,9 @@ final class NetPlay implements Race.Link {
                 ai = M.clamp(in.u8(), 0, 3);
                 difficulty = M.clamp(in.u8(), 0, 2);
                 items = in.bool();
+                tuning = in.bool();
+                shareOwner = in.i32();
+                shareId = in.i32();
             } catch (IOException ignored) {
             }
         }
@@ -98,6 +132,23 @@ final class NetPlay implements Race.Link {
     int hostId;
     final ArrayList<Peer> peers = new ArrayList<Peer>();
     final Setup setup = new Setup();
+
+    /** The tracks shared in the room: the own ones first, then those of the others. */
+    final ArrayList<Share> shares = new ArrayList<Share>();
+    /** Own library tracks that are shared (entry id, may the others save it), until the connection ends. */
+    private final LinkedHashMap<Integer, Boolean> myShares = new LinkedHashMap<Integer, Boolean>();
+    /** Shared lists that came in and are not looked at yet: the latest per player. */
+    private final LinkedHashMap<Integer, byte[]> shareInbox = new LinkedHashMap<Integer, byte[]>();
+    private float shareT;
+    /** Layouts already checked (so a list sent again costs nothing): layout -> drivable. */
+    private final LinkedHashMap<String, Boolean> checked = new LinkedHashMap<String, Boolean>(32, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, Boolean> e) {
+            return size() > 64;
+        }
+    };
+    /** Shared tracks received in total that were turned away (for the test). */
+    int sharesRejected;
 
     // the race
     boolean raceActive;
@@ -287,6 +338,8 @@ final class NetPlay implements Race.Link {
             client.send(new Proto.Out(Proto.LEAVE));
             inRoom = false;
             peers.clear();
+            shares.clear();
+            shareInbox.clear();
             listT = 0;
         } else {
             disconnect();
@@ -317,13 +370,18 @@ final class NetPlay implements Race.Link {
         joinFirstRoom = false;
         pendingJoin = null;
         pendingCreate = false;
+        myShares.clear();
+        shares.clear();
+        shareInbox.clear();
         if (raceActive) markAllGone();
     }
 
-    /** Own car and look for the others. */
+    /** Own car, look and multiplayer tuning for the others. */
     private byte[] profile() {
         Settings st = game.settings;
-        return new Proto.Out(0).i8(st.car).i8(st.color).str(game.designs[st.car].encode()).payload();
+        Proto.Out o = new Proto.Out(0).i8(st.car).i8(st.color).str(game.designs[st.car].encode());
+        for (int k = 0; k < Settings.UP_KINDS; k++) o.i8(st.mpUpgrade(st.car, k));
+        return o.payload();
     }
 
     /** The car or its look changed: tell the room. */
@@ -381,6 +439,13 @@ final class NetPlay implements Race.Link {
             }
             return;
         }
+        shareT -= dt;
+        if (!shareInbox.isEmpty() && shareT <= 0) {
+            shareT = SHARE_INTERVAL;
+            for (Map.Entry<Integer, byte[]> e : shareInbox.entrySet()) readShares(e.getKey(), e.getValue());
+            shareInbox.clear();
+            hostCheckShare();
+        }
         if (kind == SERVER && online() && !inRoom) {
             listT -= dt;
             if (listT <= 0) {
@@ -429,20 +494,20 @@ final class NetPlay implements Race.Link {
                 }
                 break;
             case Proto.ERROR:
-                say(m.str(), true);
+                say(Proto.cleanText(m.str(), 120), true);
                 break;
             case Proto.ROOMS: {
                 rooms.clear();
                 int n = m.u16();
                 for (int i = 0; i < n; i++) {
                     RoomInfo r = new RoomInfo();
-                    r.code = m.str();
-                    r.name = m.str();
+                    r.code = Proto.cleanCode(m.str());
+                    r.name = Proto.cleanName(m.str());
                     r.players = m.u8();
                     r.max = m.u8();
                     r.racing = m.bool();
-                    r.host = m.str();
-                    rooms.add(r);
+                    r.host = Proto.cleanName(m.str());
+                    if (rooms.size() < 50) rooms.add(r);
                 }
                 roomsKnown = true;
                 if (joinFirstRoom && !inRoom) {
@@ -460,9 +525,11 @@ final class NetPlay implements Race.Link {
                 room(m);
                 break;
             case Proto.CLOSED: {
-                String why = m.str();
+                String why = Proto.cleanText(m.str(), 120);
                 inRoom = false;
                 peers.clear();
+                shares.clear();
+                shareInbox.clear();
                 if (raceActive) markAllGone();
                 if (kind == SERVER) {
                     say(why, true);
@@ -486,8 +553,8 @@ final class NetPlay implements Race.Link {
 
     private void room(Proto.In m) throws IOException {
         boolean was = inRoom;
-        code = m.str();
-        roomName = m.str();
+        code = Proto.cleanCode(m.str());
+        roomName = Proto.cleanName(m.str());
         hostId = m.i32();
         byte[] set = m.bytes();
         int n = m.u8();
@@ -495,22 +562,42 @@ final class NetPlay implements Race.Link {
         for (int i = 0; i < n; i++) {
             Peer p = new Peer();
             p.id = m.i32();
-            p.name = m.str();
+            p.name = Proto.cleanName(m.str());
             byte[] prof = m.bytes();
             p.status = m.u8();
             if (prof.length >= 2) {
                 Proto.In pi = new Proto.In(0, prof);
                 p.car = M.clamp(pi.u8(), 0, CarSpec.ALL.length - 1);
                 p.color = M.clamp(pi.u8(), 0, CarSpec.COLORS.length - 1);
-                if (pi.more()) p.design = pi.str();
+                try {
+                    if (pi.more()) p.design = pi.str();
+                    for (int k = 0; k < Settings.UP_KINDS && pi.more(); k++) p.tune[k] = M.clamp(pi.u8(), 0, Settings.UP_MAX);
+                } catch (IOException e) {
+                    // the rest of a broken profile is left out
+                }
+                if (p.design.length() > 400) p.design = "";
             }
-            list.add(p);
+            if (list.size() < Proto.MAX_PLAYERS * 2) list.add(p);
         }
+        HashSet<Integer> before = new HashSet<Integer>();
+        for (Peer p : peers) before.add(p.id);
+        boolean newcomer = false;
+        for (Peer p : list) if (p.id != myId() && !before.contains(p.id)) newcomer = true;
         peers.clear();
         peers.addAll(list);
         inRoom = true;
+        // shared tracks of players who left go; somebody new gets the own ones
+        for (int i = shares.size() - 1; i >= 0; i--) {
+            int o = shares.get(i).owner;
+            if (o != myId() && peer(o) == null) shares.remove(i);
+        }
+        for (java.util.Iterator<Integer> it = shareInbox.keySet().iterator(); it.hasNext(); ) {
+            if (peer(it.next()) == null) it.remove();
+        }
+        if (newcomer && !myShares.isEmpty()) sendShares();
         if (hostId == myId()) {
             if (!was) setupChanged();
+            hostCheckShare();
         } else {
             setup.decode(set);
         }
@@ -531,11 +618,233 @@ final class NetPlay implements Race.Link {
         return h != null ? h.name : "?";
     }
 
+    String peerName(int id) {
+        Peer p = peer(id);
+        return p != null ? p.name : "?";
+    }
+
+    // ------------------------------------------------------------------ shared tracks
+
+    /** Whether an own library track is shared. */
+    boolean sharing(TrackLib.Entry e) {
+        return myShares.containsKey(e.id);
+    }
+
+    /** Whether the others may save an own shared track. */
+    boolean sharedMaySave(TrackLib.Entry e) {
+        Boolean b = myShares.get(e.id);
+        return b != null && b;
+    }
+
+    int sharedCount() {
+        return myShares.size();
+    }
+
+    /**
+     * Shares an own track with the room (or stops sharing it); maySave says whether the others may keep it.
+     * False (with a message) if it cannot be shared.
+     */
+    boolean setShared(TrackLib.Entry e, boolean on, boolean maySave) {
+        if (!on) {
+            if (myShares.remove(e.id) == null) return true;
+        } else {
+            if (!myShares.containsKey(e.id) && myShares.size() >= MAX_SHARES) {
+                say("Höchstens " + MAX_SHARES + " Strecken gleichzeitig freigeben.", true);
+                return false;
+            }
+            if (!drivable(e.layout)) {
+                say("„" + e.title + "“ ist noch nicht fahrbar.", true);
+                return false;
+            }
+            myShares.put(e.id, maySave);
+        }
+        sendShares();
+        return true;
+    }
+
+    /** The library changed (a track edited or deleted): the shared list follows. */
+    void libChanged() {
+        if (myShares.isEmpty()) return;
+        sendShares();
+    }
+
+    /** Builds the own shared list and sends it to the room. */
+    private void sendShares() {
+        TrackLib lib = game.settings.lib;
+        ArrayList<Share> own = new ArrayList<Share>();
+        for (java.util.Iterator<Map.Entry<Integer, Boolean>> it = myShares.entrySet().iterator(); it.hasNext(); ) {
+            Map.Entry<Integer, Boolean> me = it.next();
+            TrackLib.Entry e = lib.byId(me.getKey());
+            if (e == null || !drivable(e.layout)) {
+                it.remove();
+                continue;
+            }
+            Share sh = new Share();
+            sh.owner = myId();
+            sh.id = e.id;
+            sh.title = e.title;
+            sh.author = e.author.length() > 0 ? e.author : playerName();
+            sh.layout = e.layout;
+            sh.maySave = me.getValue();
+            Editor ed = Editor.decode(e.layout);
+            sh.theme = ed != null ? ed.theme : 0;
+            own.add(sh);
+        }
+        for (int i = shares.size() - 1; i >= 0; i--) if (shares.get(i).owner == myId()) shares.remove(i);
+        shares.addAll(0, own);
+        if (online() && inRoom) {
+            Proto.Out o = new Proto.Out(0).i8(R_SHARE).i8(own.size());
+            for (Share sh : own) o.i32(sh.id).str(sh.title).str(sh.author).bool(sh.maySave).str(sh.layout);
+            relay(o.payload(), false);
+        }
+        hostCheckShare();
+    }
+
+    /** A received list of shared tracks: checked entry by entry, the broken ones are left out. */
+    private void readShares(int from, byte[] data) {
+        if (from == myId() || peer(from) == null) return;
+        ArrayList<Share> list = new ArrayList<Share>();
+        try {
+            Proto.In in = new Proto.In(0, data);
+            in.u8();
+            int n = in.u8();
+            for (int i = 0; i < n && i < MAX_SHARES; i++) {
+                Share sh = new Share();
+                sh.owner = from;
+                sh.id = in.i32();
+                sh.title = Proto.cleanTitle(in.str());
+                String a = Proto.cleanOrEmpty(in.str());
+                sh.author = a.length() > 0 ? a : peerName(from);
+                sh.maySave = in.bool();
+                byte[] lb = in.bytes();
+                boolean dup = false;
+                for (Share o : list) dup |= o.id == sh.id;
+                if (dup || lb.length > TrackLib.MAX_LAYOUT) {
+                    sharesRejected++;
+                    continue;
+                }
+                sh.layout = new String(lb, "UTF-8");
+                if (!drivable(sh.layout)) {
+                    sharesRejected++;
+                    continue;
+                }
+                Editor ed = Editor.decode(sh.layout);
+                sh.theme = ed != null ? ed.theme : 0;
+                list.add(sh);
+            }
+        } catch (IOException e) {
+            // what was read so far counts
+        }
+        for (int i = shares.size() - 1; i >= 0; i--) if (shares.get(i).owner == from) shares.remove(i);
+        shares.addAll(list);
+    }
+
+    /** Whether a layout (own or received) can be driven: it decodes and passes the editor's checks. */
+    boolean drivable(String layout) {
+        if (layout == null || layout.length() > TrackLib.MAX_LAYOUT) return false;
+        Boolean b = checked.get(layout);
+        if (b == null) {
+            Editor ed = Editor.decode(layout);
+            b = ed != null && ed.validate() == null;
+            checked.put(layout, b);
+        }
+        return b;
+    }
+
+    Share share(int owner, int id) {
+        for (Share sh : shares) if (sh.owner == owner && sh.id == id) return sh;
+        return null;
+    }
+
+    /** The shared track the host chose, or null for a built-in track (or while it has not arrived yet). */
+    Share chosenShare() {
+        return setup.shareOwner != 0 ? share(setup.shareOwner, setup.shareId) : null;
+    }
+
+    /** Host: the choices of the track arrows, built-in tracks first, then the shared ones. */
+    int trackChoices() {
+        return TrackDefs.count() + shares.size();
+    }
+
+    int trackChoice() {
+        if (setup.shareOwner == 0) return setup.track;
+        for (int i = 0; i < shares.size(); i++) {
+            Share sh = shares.get(i);
+            if (sh.owner == setup.shareOwner && sh.id == setup.shareId) return TrackDefs.count() + i;
+        }
+        return setup.track;
+    }
+
+    /** Host: chooses a built-in track (index below their count) or a shared one. */
+    void chooseTrack(int k) {
+        int nb = TrackDefs.count();
+        int n = trackChoices();
+        k = ((k % n) + n) % n;
+        if (k < nb) {
+            setup.track = k;
+            setup.shareOwner = 0;
+            setup.shareId = 0;
+        } else {
+            Share sh = shares.get(k - nb);
+            setup.shareOwner = sh.owner;
+            setup.shareId = sh.id;
+        }
+        setupChanged();
+    }
+
+    /** Host: a chosen shared track that is no longer shared falls back to the built-in track chosen before. */
+    private void hostCheckShare() {
+        if (!isHost() || setup.shareOwner == 0 || chosenShare() != null) return;
+        setup.shareOwner = 0;
+        setup.shareId = 0;
+        setupChanged();
+    }
+
+    /** Whether a shared track is in the own library already. */
+    boolean saved(Share sh) {
+        return game.settings.lib.findLayout(sh.layout) != null;
+    }
+
+    /** Keeps a track somebody else shares in the own library (if its owner allows it). */
+    boolean saveShare(Share sh) {
+        TrackLib lib = game.settings.lib;
+        if (sh == null || sh.owner == myId()) return false;
+        if (!sh.maySave) {
+            say(sh.author + " erlaubt nicht, die Strecke zu speichern.", true);
+            return false;
+        }
+        if (saved(sh)) {
+            say("„" + sh.title + "“ ist schon gespeichert.", false);
+            return false;
+        }
+        if (lib.full()) {
+            say("Kein Platz mehr: bitte zuerst eine Strecke löschen.", true);
+            return false;
+        }
+        TrackLib.Entry e = lib.add(lib.freeTitle(sh.title), sh.author, true, sh.layout);
+        if (e == null) {
+            say("Die Strecke konnte nicht gespeichert werden.", true);
+            return false;
+        }
+        game.customChanged(e, true);
+        say("„" + e.title + "“ von " + sh.author + " ist jetzt bei deinen Strecken.", false);
+        return true;
+    }
+
     // ------------------------------------------------------------------ starting a race
 
     /** Host: starts the race for everybody in the room (with computer cars to fill up). */
     void hostStart() {
         if (!canStart()) return;
+        Share custom = null;
+        if (setup.shareOwner != 0) {
+            custom = chosenShare();
+            if (custom == null) {
+                hostCheckShare();
+                say("Die Strecke ist nicht mehr freigegeben.", true);
+                return;
+            }
+        }
         Random r = new Random();
         long sd = r.nextLong();
         int humans = Math.min(peers.size(), Proto.MAX_PLAYERS);
@@ -560,6 +869,10 @@ final class NetPlay implements Race.Link {
         }
         Proto.Out o = new Proto.Out(0).i8(R_START).i64(sd);
         o.i8(setup.track).i8(setup.variant).i8(setup.weather).i8(setup.laps).i8(setup.difficulty).bool(setup.items);
+        o.bool(setup.tuning).bool(custom != null);
+        if (custom != null) {
+            o.str(custom.layout).str(custom.title).str(custom.author).i32(custom.owner).i32(custom.id).bool(custom.maySave);
+        }
         o.i8(n);
         int[] humanColor = new int[humans];
         for (int k = 0; k < humans; k++) {
@@ -574,11 +887,12 @@ final class NetPlay implements Race.Link {
             while (c < usedColor.length - 1 && usedColor[c]) c++;
             usedColor[c] = true;
             o.i32(myId()).bool(true).str(CarSpec.AI_NAMES[names[a]]).i8(r.nextInt(CarSpec.ALL.length))
-                    .i32(CarSpec.COLORS[c]).str("");
+                    .i32(CarSpec.COLORS[c]).str("").i8(0).i8(0).i8(0).i8(0);
         }
         for (int k = 0; k < humans; k++) {
             Peer p = peers.get(order[k]);
             o.i32(p.id).bool(false).str(p.name).i8(p.car).i32(CarSpec.COLORS[humanColor[k]]).str(p.design);
+            for (int t = 0; t < Settings.UP_KINDS; t++) o.i8(setup.tuning ? p.tune[t] : 0);
         }
         relay(o.payload(), true);
     }
@@ -601,7 +915,10 @@ final class NetPlay implements Race.Link {
                 if (raceActive && snaps != null) states(from, in);
                 break;
             case R_ITEM:
-                if (raceActive && race != null) itemQueue.add(data);
+                if (raceActive && race != null && itemQueue.size() < 64) itemQueue.add(data);
+                break;
+            case R_SHARE:
+                if (from != myId()) shareInbox.put(from, data);
                 break;
             default:
                 break;
@@ -617,6 +934,24 @@ final class NetPlay implements Race.Link {
         s.laps = M.clamp(in.u8(), 1, 9);
         s.difficulty = M.clamp(in.u8(), 0, 2);
         s.items = in.bool();
+        s.tuning = in.bool();
+        int track = s.track;
+        if (in.bool()) {
+            // a shared track: it comes with the start, checked like any received one
+            byte[] lb = in.bytes();
+            String title = Proto.cleanTitle(in.str());
+            String author = Proto.cleanName(in.str());
+            in.i32();
+            in.i32();
+            in.bool();
+            String layout = lb.length <= TrackLib.MAX_LAYOUT ? new String(lb, "UTF-8") : null;
+            track = layout != null && drivable(layout) ? game.useNetTrack(layout, title, author) : -1;
+            if (track < 0) {
+                sharesRejected++;
+                say("Die Strecke des Gastgebers ist kaputt: dieses Rennen fährst du nicht mit.", true);
+                return;
+            }
+        }
         int n = M.clamp(in.u8(), 1, 8);
         roster = new Race.Entry[n];
         owner = new int[n];
@@ -627,11 +962,16 @@ final class NetPlay implements Race.Link {
             e.ai = in.bool();
             e.name = Proto.cleanName(in.str());
             int car = M.clamp(in.u8(), 0, CarSpec.ALL.length - 1);
-            // everybody drives the car as it comes from the factory: tuning is for the championship
-            e.spec = CarSpec.ALL[car];
             e.color = in.i32();
             String des = in.str();
-            e.design = e.ai || des.length() == 0 ? null : Design.decode(des, car);
+            int[] tune = new int[Settings.UP_KINDS];
+            for (int k = 0; k < tune.length; k++) {
+                int v = in.u8();
+                tune[k] = s.tuning && !e.ai ? M.clamp(v, 0, Settings.UP_MAX) : 0;
+            }
+            // the multiplayer tuning counts only if the host allows it; else all cars are as from the factory
+            e.spec = CarSpec.ALL[car].tuned(tune[0], tune[1], tune[2], tune[3]);
+            e.design = e.ai || des.length() == 0 || des.length() > 400 ? null : Design.decode(des, car);
             e.local = owner[i] == myId();
             if (e.local && !e.ai) mine = true;
             roster[i] = e;
@@ -647,7 +987,7 @@ final class NetPlay implements Race.Link {
         itemQueue.clear();
         lostShown = false;
         status(Proto.ST_LOADING);
-        game.startNetRace(s.track, s.variant, s.weather, s.laps, s.difficulty, seed);
+        game.startNetRace(track, s.variant, s.weather, s.laps, s.difficulty, seed);
     }
 
     /** The race of the start message (called by the game when it loads the track). */

@@ -129,7 +129,7 @@ public final class Discovery {
                     f = new Found(host, port);
                     found.add(f);
                 }
-                f.name = p[3];
+                f.name = Proto.cleanName(p[3]);
                 f.players = Integer.parseInt(p[4]);
                 f.rooms = Integer.parseInt(p[5]);
                 f.seen = NetClient.localMs();

@@ -1,20 +1,27 @@
 package de.rccars.flitzer.core;
 
 /**
- * Track editor: a plan of the garden with the circles the road winds around. Tap to add a circle,
- * drag its middle to move it, drag its rim to resize it; the panel switches the turning direction,
- * the road width, the theme, how the power-ups are placed (automatically or by tapping on the road)
- * and the save slot, and starts a test drive.
+ * Track editor. First the list of the player's custom tracks (any number, each with a title; tracks saved
+ * from other players are marked and can be driven or copied, not changed), then for one track a plan of
+ * the garden with the circles the road winds around. Tap to add a circle, drag its middle to move it,
+ * drag its rim to resize it; the panel switches the turning direction, the road width, the theme, how the
+ * power-ups are placed (automatically or by tapping on the road), renames the track and starts a test drive.
  */
 final class EditorScreen {
-    private static final int BACK = 1, SLOT = 10, THEME = 20, R_MINUS = 21, R_PLUS = 22, DIR = 23, REMOVE = 24, SAVE = 25,
-            DELETE = 26, TEST = 27, WIDTH = 28, ITEMS = 29;
+    private static final int BACK = 1, RENAME = 10, COPY = 11, THEME = 20, R_MINUS = 21, R_PLUS = 22, DIR = 23, REMOVE = 24,
+            SAVE = 25, DELETE = 26, TEST = 27, WIDTH = 28, ITEMS = 29, NEW = 30, PAGE_PREV = 31, PAGE_NEXT = 32, ENTRY = 100;
     private static final int NONE = 0, MOVE = 1, RADIUS = 2, ADD = 3;
+    /** Tracks on one page of the list. */
+    private static final int PER_PAGE = 8;
 
     final Ui ui = new Ui();
     private final Game game;
     private float t;
-    private int slot;
+    /** The list of tracks is shown (else the editor of one). */
+    boolean listMode = true;
+    private int page;
+    /** The track being edited. */
+    private TrackLib.Entry entry;
     private Editor model;
     private int selected = -1;
     private boolean changed;
@@ -27,6 +34,10 @@ final class EditorScreen {
     private boolean dirty = true;
     private float validateT;
     private float confirmT, flashT, savedT;
+    /** A hint at the bottom of the plan (what cannot be done and why). */
+    private String hint;
+    private float hintT;
+    private boolean hintOk;
 
     // world -> screen
     private float ox, oy, s;
@@ -39,17 +50,45 @@ final class EditorScreen {
     }
 
     void open() {
-        slot = M.clamp(game.settings.getInt("editor_slot", 0), 0, Editor.SLOTS - 1);
-        loadSlot();
+        listMode = true;
+        ui.press(-1);
+        TrackLib lib = game.settings.lib;
+        TrackLib.Entry last = lib.byId(game.settings.getInt("editor_track", -1));
+        page = last != null ? lib.indexOf(last) / PER_PAGE : 0;
+        clampPage();
     }
 
-    private void loadSlot() {
-        Editor e = Editor.load(game.settings, slot);
-        model = e != null ? e : Editor.starter(slot % Editor.THEME_NAMES.length);
+    private int pages() {
+        return Math.max(1, (game.settings.lib.size() + PER_PAGE - 1) / PER_PAGE);
+    }
+
+    private void clampPage() {
+        page = M.clamp(page, 0, pages() - 1);
+    }
+
+    /** Opens a track of the library in the editor. */
+    void edit(TrackLib.Entry e) {
+        entry = e;
+        Editor m = e.editor();
+        model = m != null ? m : Editor.starter(0);
         selected = -1;
         changed = false;
         confirmT = 0;
+        listMode = false;
+        ui.press(-1);
+        game.settings.putInt("editor_track", e.id);
         touch();
+    }
+
+    /** A track saved from somebody else: it can be driven and copied, not changed. */
+    private boolean locked() {
+        return entry != null && entry.foreign;
+    }
+
+    private void say(String s) {
+        hint = s;
+        hintT = 4f;
+        hintOk = false;
     }
 
     private void touch() {
@@ -93,6 +132,8 @@ final class EditorScreen {
 
     void update(float dt) {
         t += dt;
+        hintT = Math.max(0, hintT - dt);
+        if (listMode || model == null) return;
         validateT -= dt;
         confirmT = Math.max(0, confirmT - dt);
         flashT = Math.max(0, flashT - dt);
@@ -113,6 +154,10 @@ final class EditorScreen {
         g.setColor(0xFF1B2333);
         g.fillRect(0, 0, vw, Game.VH);
         Ui.backButton(g, ui, BACK);
+        if (listMode || model == null) {
+            list(g, vw);
+            return;
+        }
         Ui.text(g, "STRECKENEDITOR", 100, 64, 34, Gfx.ALIGN_LEFT, 0xFFFFD740);
 
         float right = vw - 300;
@@ -121,10 +166,74 @@ final class EditorScreen {
         ox = 16 + (aw - Editor.W * s) / 2;
         oy = 96;
         plan(g);
-        String help = model.autoItems ? "Tippen: Kreis setzen  ·  Mitte ziehen: verschieben  ·  Rand ziehen: Größe"
+        String help = locked() ? "Strecke von " + entry.author + ": fahren und kopieren, nicht ändern"
+                : model.autoItems ? "Tippen: Kreis setzen  ·  Mitte ziehen: verschieben  ·  Rand ziehen: Größe"
                 : "Auf die Straße tippen: Power-up setzen oder entfernen  ·  daneben: Kreis setzen";
-        Ui.plainText(g, help, ox + Editor.W * s / 2, Game.VH - 12, 16, Gfx.ALIGN_CENTER, 0xFF90A4AE, false);
+        if (hintT > 0) {
+            float a = M.clamp(hintT * 2f, 0f, 1f), tw = g.textWidth(hint, 18, true) + 40, hx = ox + Editor.W * s / 2;
+            g.setColor(M.alpha(hintOk ? 0xEE2E7D32 : 0xEEB71C1C, a));
+            g.fillRoundRect(hx - tw / 2, Game.VH - 36, hx + tw / 2, Game.VH - 4, 16);
+            Ui.plainText(g, hint, hx, Game.VH - 14, 18, Gfx.ALIGN_CENTER, M.alpha(0xFFFFFFFF, a), true);
+        } else {
+            Ui.plainText(g, help, ox + Editor.W * s / 2, Game.VH - 12, 16, Gfx.ALIGN_CENTER, 0xFF90A4AE, false);
+        }
         panel(g, vw - 286, vw - 16);
+    }
+
+    // ------------------------------------------------------------------ the list of tracks
+
+    private void list(Gfx g, float vw) {
+        TrackLib lib = game.settings.lib;
+        clampPage();
+        float cx = vw / 2;
+        Ui.text(g, "STRECKENEDITOR", cx, 64, 40, Gfx.ALIGN_CENTER, 0xFFFFD740);
+        Ui.plainText(g, lib.size() == 0 ? "Noch keine eigene Strecke" : (lib.size() == 1 ? "1 Strecke" : lib.size() + " Strecken")
+                + "  ·  antippen zum Bearbeiten", cx, 98, 18, Gfx.ALIGN_CENTER, 0xFFB0BEC5, true);
+        float cw = 268, ch = 228, gap = 18;
+        float x0 = cx - (cw * 4 + gap * 3) / 2, y0 = 120;
+        if (lib.size() == 0) {
+            Ui.panel(g, cx - 380, 200, cx + 380, 440, 0xE6F5F7FA);
+            Ui.plainText(g, "Hier entstehen deine eigenen Strecken.", cx, 272, 24, Gfx.ALIGN_CENTER, 0xFF263238, true);
+            Ui.plainText(g, "Tippe auf „Neue Strecke“, gib ihr einen Namen", cx, 318, 19, Gfx.ALIGN_CENTER, 0xFF546E7A, false);
+            Ui.plainText(g, "und leg die Kurven fest. Es gibt keine Grenze.", cx, 346, 19, Gfx.ALIGN_CENTER, 0xFF546E7A, false);
+            Ui.plainText(g, "Strecken anderer Spieler, die du im Mehrspieler", cx, 392, 16, Gfx.ALIGN_CENTER, 0xFF78909C, false);
+            Ui.plainText(g, "speicherst, landen auch hier.", cx, 414, 16, Gfx.ALIGN_CENTER, 0xFF78909C, false);
+        }
+        for (int k = 0; k < PER_PAGE; k++) {
+            int i = page * PER_PAGE + k;
+            if (i >= lib.size()) break;
+            TrackLib.Entry e = lib.get(i);
+            float l = x0 + (k % 4) * (cw + gap), top = y0 + (k / 4) * (ch + gap);
+            ui.add(ENTRY + i, l, top, l + cw, top + ch);
+            boolean down = ui.pressed() == ENTRY + i;
+            Ui.panel(g, l, top, l + cw, top + ch, down ? 0xFFDDE3EA : 0xF2F5F7FA);
+            Editor m = e.editor();
+            int theme = m != null ? m.theme : 0;
+            TrackSketch.draw(g, e.layout, theme, l + 14, top + 12, l + cw - 14, top + 144);
+            String title = e.title;
+            float size = 21;
+            while (size > 14 && g.textWidth(title, size, true) > cw - 28) size -= 1;
+            Ui.plainText(g, title, l + 14, top + 172, size, Gfx.ALIGN_LEFT, 0xFF263238, true);
+            float tw = Ui.ownerTag(g, e.foreign, e.author, l + 14, top + 204, 13, Gfx.ALIGN_LEFT);
+            boolean ok = game.hasTrack(game.trackIndex(e));
+            String sub = ok ? Editor.THEME_NAMES[theme] : "noch nicht fahrbar";
+            Ui.plainText(g, sub, l + 24 + tw, top + 203, 15, Gfx.ALIGN_LEFT, ok ? 0xFF607D8B : 0xFFC62828, !ok);
+        }
+        float by = 610, bh = 64;
+        if (pages() > 1) {
+            Ui.arrowButton(g, ui, PAGE_PREV, cx - 470, by + bh / 2, 30, false);
+            Ui.plainText(g, "Seite " + (page + 1) + "/" + pages(), cx - 410, by + 40, 20, Gfx.ALIGN_LEFT, 0xFFCFD8DC, true);
+            Ui.arrowButton(g, ui, PAGE_NEXT, cx - 250, by + bh / 2, 30, true);
+        }
+        Ui.pill(g, ui, NEW, cx - 160, by, cx + 160, by + bh, "Neue Strecke", lib.full() ? 0xFFB0BEC5 : 0xFF43A047, 0xFFFFFFFF, 28);
+        Ui.plainText(g, "Fertige Strecken stehen im Menü", cx + 330, by + 26, 15, Gfx.ALIGN_CENTER, 0xFF90A4AE, false);
+        Ui.plainText(g, "nach den acht festen.", cx + 330, by + 46, 15, Gfx.ALIGN_CENTER, 0xFF90A4AE, false);
+        if (hintT > 0) {
+            float a = M.clamp(hintT * 2f, 0f, 1f), tw = g.textWidth(hint, 18, true) + 40;
+            g.setColor(M.alpha(0xEEB71C1C, a));
+            g.fillRoundRect(cx - tw / 2, 686, cx + tw / 2, 716, 15);
+            Ui.plainText(g, hint, cx, 707, 18, Gfx.ALIGN_CENTER, M.alpha(0xFFFFFFFF, a), true);
+        }
     }
 
     private void plan(Gfx g) {
@@ -284,18 +393,18 @@ final class EditorScreen {
         Ui.panel(g, l, 22, r, 704, 0xE6F5F7FA);
         float cx = (l + r) / 2, x0 = l + 14, x1 = r - 14;
         int dark = 0xFF37474F, off = 0xFFB0BEC5;
-        Ui.plainText(g, "Speicherplatz", x0, 46, 16, Gfx.ALIGN_LEFT, 0xFF546E7A, true);
-        float pw = (x1 - x0 - 16) / 3;
-        for (int i = 0; i < Editor.SLOTS; i++) {
-            float pl = x0 + i * (pw + 8);
-            boolean has = game.hasTrack(TrackDefs.count() + i);
-            Ui.pill(g, ui, SLOT + i, pl, 54, pl + pw, 92, String.valueOf(i + 1), i == slot ? 0xFF00897B : (has ? 0xFF607D8B : 0xFFB0BEC5),
-                    0xFFFFFFFF, 20);
-            if (has) {
-                g.setColor(0xFFFFD740);
-                g.fillCircle(pl + pw - 14, 66, 4.5f);
-            }
-        }
+        // the track's title (tap to rename) and whose it is
+        Ui.ownerTag(g, entry.foreign, entry.author, x1, 48, 13, Gfx.ALIGN_RIGHT);
+        Ui.plainText(g, "Strecke", x0, 46, 16, Gfx.ALIGN_LEFT, 0xFF546E7A, true);
+        if (!locked()) ui.add(RENAME, x0, 54, x1, 92);
+        boolean rdown = ui.pressed() == RENAME;
+        g.setColor(rdown ? 0x30000000 : 0x14000000);
+        g.fillRoundRect(x0, 54, x1, 92, 19);
+        String title = entry.title;
+        float ts = 19;
+        while (ts > 13 && g.textWidth(title, ts, true) > x1 - x0 - (locked() ? 24 : 60)) ts -= 1;
+        Ui.plainText(g, title, x0 + 14, 80, ts, Gfx.ALIGN_LEFT, 0xFF263238, true);
+        if (!locked()) Ui.pencil(g, x1 - 24, 73, 1f);
         Ui.plainText(g, "Thema", x0, 116, 16, Gfx.ALIGN_LEFT, 0xFF546E7A, true);
         Ui.pill(g, ui, THEME, x0, 124, x1, 162, Editor.THEME_NAMES[model.theme], dark, 0xFFFFFFFF, 19);
 
@@ -335,12 +444,18 @@ final class EditorScreen {
             Ui.plainText(g, "Noch nicht fahrbar", cx, sy + 28, 20, Gfx.ALIGN_CENTER, 0xFFC62828, true);
             wrap(g, problem, cx, sy + 52, 16, 0xFF455A64);
         }
-        Ui.pill(g, ui, SAVE, x0, 504, x0 + hw, 546, "Speichern", ok ? 0xFF1565C0 : off, 0xFFFFFFFF, 19);
+        if (locked()) Ui.pill(g, ui, COPY, x0, 504, x0 + hw, 546, "Kopie", 0xFF1565C0, 0xFFFFFFFF, 19);
+        else Ui.pill(g, ui, SAVE, x0, 504, x0 + hw, 546, "Speichern", ok ? 0xFF1565C0 : off, 0xFFFFFFFF, 19);
         Ui.pill(g, ui, DELETE, x1 - hw, 504, x1, 546, confirmT > 0 ? "Sicher?" : "Löschen", confirmT > 0 ? 0xFFC62828 : 0xFF78909C,
                 0xFFFFFFFF, 19);
         Ui.pill(g, ui, TEST, x0, 558, x1, 620, "Testfahrt", ok ? 0xFF43A047 : off, 0xFFFFFFFF, 30);
-        Ui.plainText(g, "Gespeicherte Strecken stehen", cx, 660, 14, Gfx.ALIGN_CENTER, 0xFF78909C, false);
-        Ui.plainText(g, "im Menü nach den acht festen.", cx, 680, 14, Gfx.ALIGN_CENTER, 0xFF78909C, false);
+        if (locked()) {
+            Ui.plainText(g, "Fremde Strecke: zum Ändern", cx, 660, 14, Gfx.ALIGN_CENTER, 0xFF78909C, false);
+            Ui.plainText(g, "eine eigene Kopie anlegen.", cx, 680, 14, Gfx.ALIGN_CENTER, 0xFF78909C, false);
+        } else {
+            Ui.plainText(g, "Gespeicherte Strecken stehen", cx, 660, 14, Gfx.ALIGN_CENTER, 0xFF78909C, false);
+            Ui.plainText(g, "im Menü nach den acht festen.", cx, 680, 14, Gfx.ALIGN_CENTER, 0xFF78909C, false);
+        }
     }
 
     /** Draws a message on up to two lines. */
@@ -358,11 +473,26 @@ final class EditorScreen {
     // ------------------------------------------------------------------ input
 
     void click(int id) {
-        Settings st = game.settings;
+        if (id == BACK) {
+            back();
+            return;
+        }
+        if (listMode || model == null) {
+            listClick(id);
+            return;
+        }
         boolean sel = selected >= 0 && selected < model.circles.size();
+        if (locked() && id >= THEME && id <= ITEMS && id != SAVE && id != DELETE && id != TEST) {
+            deny();
+            say("Fremde Strecke: tippe auf „Kopie“, um sie zu ändern.");
+            return;
+        }
         switch (id) {
-            case BACK:
-                back();
+            case RENAME:
+                rename();
+                return;
+            case COPY:
+                copy();
                 return;
             case THEME:
                 model.theme = (model.theme + 1) % Editor.THEME_NAMES.length;
@@ -431,12 +561,11 @@ final class EditorScreen {
                     break;
                 }
                 confirmT = 0;
-                Editor.delete(st, slot);
-                game.customChanged(slot);
-                model = Editor.starter(model.theme);
-                selected = -1;
-                changed = false;
-                touch();
+                game.deleteCustom(entry);
+                entry = null;
+                model = null;
+                listMode = true;
+                clampPage();
                 break;
             case TEST:
                 if (dirty) {
@@ -448,19 +577,95 @@ final class EditorScreen {
                     return;
                 }
                 save(false);
-                game.startTestDrive(slot);
+                if (!game.hasTrack(game.trackIndex(entry))) {
+                    deny();
+                    return;
+                }
+                game.startTestDrive(entry);
                 return;
             default:
-                if (id >= SLOT && id < SLOT + Editor.SLOTS) {
-                    if (id - SLOT == slot) break;
-                    saveIfChanged();
-                    slot = id - SLOT;
-                    st.putInt("editor_slot", slot);
-                    loadSlot();
-                }
                 break;
         }
         game.sfx(Sfx.CLICK, 0.8f);
+    }
+
+    private void listClick(int id) {
+        TrackLib lib = game.settings.lib;
+        if (id == NEW) {
+            newTrack();
+            return;
+        } else if (id == PAGE_PREV) {
+            page = (page + pages() - 1) % pages();
+        } else if (id == PAGE_NEXT) {
+            page = (page + 1) % pages();
+        } else if (id >= ENTRY && id - ENTRY < lib.size()) {
+            edit(lib.get(id - ENTRY));
+        } else {
+            return;
+        }
+        game.sfx(Sfx.CLICK, 0.8f);
+    }
+
+    /** Asks for a title and opens a new track (a simple oval to start from). */
+    private void newTrack() {
+        final TrackLib lib = game.settings.lib;
+        if (lib.full()) {
+            deny();
+            say("Die Liste ist voll (" + TrackLib.MAX + " Strecken). Lösche zuerst eine.");
+            return;
+        }
+        game.sfx(Sfx.CLICK, 0.8f);
+        game.platform.askText("Neue Strecke", "Wie soll die Strecke heißen?", lib.freeTitle("Meine Strecke"),
+                new Platform.TextReply() {
+                    @Override
+                    public void text(String v) {
+                        if (v == null) return;
+                        String title = lib.freeTitle(v);
+                        Editor start = Editor.starter(lib.size() % Editor.THEME_NAMES.length);
+                        TrackLib.Entry e = lib.add(title, game.net.playerName(), false, start.encode());
+                        if (e == null) return;
+                        game.customChanged(e, true);
+                        page = lib.indexOf(e) / PER_PAGE;
+                        edit(e);
+                    }
+                });
+    }
+
+    private void rename() {
+        if (locked() || entry == null) return;
+        game.sfx(Sfx.CLICK, 0.8f);
+        final TrackLib.Entry e = entry;
+        game.platform.askText("Strecke umbenennen", "Neuer Titel (höchstens " + de.rccars.flitzer.core.net.Proto.MAX_TITLE
+                + " Zeichen)", e.title, new Platform.TextReply() {
+            @Override
+            public void text(String v) {
+                if (v == null || v.trim().length() == 0) return;
+                String title = de.rccars.flitzer.core.net.Proto.cleanTitle(v);
+                TrackLib lib = game.settings.lib;
+                if (lib.titleUsed(title, e)) title = lib.freeTitle(title);
+                e.title = title;
+                lib.save(e);
+                game.customChanged(e, false);
+            }
+        });
+    }
+
+    /** A foreign track becomes an own copy that can be changed. */
+    private void copy() {
+        TrackLib lib = game.settings.lib;
+        if (entry == null) return;
+        if (lib.full()) {
+            deny();
+            say("Die Liste ist voll. Lösche zuerst eine Strecke.");
+            return;
+        }
+        TrackLib.Entry e = lib.add(lib.freeTitle(entry.title + " Kopie"), game.net.playerName(), false, entry.layout);
+        if (e == null) return;
+        game.customChanged(e, true);
+        game.sfx(Sfx.GOT, 0.7f);
+        edit(e);
+        say("Kopie angelegt: jetzt kannst du sie ändern.");
+        hintOk = true;
     }
 
     private void deny() {
@@ -468,12 +673,14 @@ final class EditorScreen {
         game.sfx(Sfx.BUMP, 0.5f);
     }
 
-    /** Stores the layout; the menu's track list is rebuilt when a drivable track changed. */
+    /** Stores the layout; the menu's track list is rebuilt when the track changed. */
     private void save(boolean feedback) {
-        String old = game.settings.getString("editor_" + slot, "");
-        model.save(game.settings, slot);
-        boolean differs = !old.equals(model.encode());
-        if (differs || !game.hasTrack(TrackDefs.count() + slot)) game.customChanged(slot);
+        if (locked() || entry == null) return;
+        String layout = model.encode();
+        boolean differs = !layout.equals(entry.layout);
+        entry.layout = layout;
+        game.settings.lib.save(entry);
+        if (differs) game.customChanged(entry, true);
         changed = false;
         if (feedback) {
             savedT = 2f;
@@ -486,13 +693,19 @@ final class EditorScreen {
     }
 
     void key(int code) {
-        if (code == Game.KEY_ENTER) click(TEST);
+        if (code == Game.KEY_ENTER) click(listMode ? NEW : TEST);
     }
 
     void back() {
-        saveIfChanged();
-        game.show(Game.MENU);
         game.sfx(Sfx.CLICK, 0.8f);
+        if (!listMode && model != null) {
+            saveIfChanged();
+            listMode = true;
+            ui.press(-1);
+            clampPage();
+            return;
+        }
+        game.show(Game.MENU);
     }
 
     private float wx(float x) {
@@ -504,7 +717,7 @@ final class EditorScreen {
     }
 
     void pointerDown(int id, float x, float y) {
-        if (dragId >= 0 || s <= 0) return;
+        if (listMode || model == null || locked() || dragId >= 0 || s <= 0) return;
         float px = wx(x), py = wy(y);
         if (px < -40 / s || py < -40 / s || px > Editor.W + 40 / s || py > Editor.H + 40 / s) return;
         dragId = id;
@@ -541,7 +754,7 @@ final class EditorScreen {
     }
 
     void pointerMove(int id, float x, float y) {
-        if (id != dragId || selected < 0 || selected >= model.circles.size()) return;
+        if (listMode || model == null || id != dragId || selected < 0 || selected >= model.circles.size()) return;
         float px = wx(x), py = wy(y);
         float[] c = model.circles.get(selected);
         if (dragMode == MOVE) {
